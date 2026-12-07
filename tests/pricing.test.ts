@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import { estimateTurn } from '../src/shared/auto-model'
+import { trimCatalog } from '../src/main/model-facts'
+import type { ModelInfo, ModelPricing } from '../src/shared/types'
+import { effectivePrice, usageCost } from '../src/shared/usage'
+
+const tiered: ModelPricing = {
+  input: 3,
+  output: 15,
+  cacheRead: 0.3,
+  cacheWrite: 3.75,
+  tiers: [{ above: 200_000, input: 6, output: 22.5, cacheRead: 0.6 }]
+}
+
+describe('preço por faixa de contexto', () => {
+  it('uses the base price up to the threshold and the tier above it', () => {
+    expect(effectivePrice(tiered, 200_000)).toMatchObject({ input: 3, output: 15 })
+    expect(effectivePrice(tiered, 200_001)).toMatchObject({ input: 6, output: 22.5, cacheRead: 0.6 })
+  })
+
+  it('keeps the base cache write price when the tier does not set one', () => {
+    expect(effectivePrice(tiered, 300_000).cacheWrite).toBe(3.75)
+  })
+
+  it('picks the highest tier that applies', () => {
+    const price: ModelPricing = {
+      input: 1,
+      output: 2,
+      tiers: [
+        { above: 100_000, input: 2, output: 4 },
+        { above: 500_000, input: 3, output: 6 }
+      ]
+    }
+    expect(effectivePrice(price, 50_000).input).toBe(1)
+    expect(effectivePrice(price, 200_000).input).toBe(2)
+    expect(effectivePrice(price, 600_000).input).toBe(3)
+  })
+})
+
+describe('custo de um uso', () => {
+  it('charges cache reads and cache writes at their own prices', () => {
+    // 1000 prompt tokens: 600 read from cache, 100 written, 300 fresh.
+    const cost = usageCost({ input: 1000, output: 200, cached: 600, cacheWrite: 100 }, tiered)
+    expect(cost).toBeCloseTo((300 * 3 + 600 * 0.3 + 100 * 3.75 + 200 * 15) / 1_000_000, 10)
+  })
+
+  it('charges the whole prompt at the dearer tier once it passes the threshold', () => {
+    const cost = usageCost({ input: 250_000, output: 1000 }, tiered)
+    expect(cost).toBeCloseTo((250_000 * 6 + 1000 * 22.5) / 1_000_000, 10)
+  })
+
+  it('falls back to the input price when the cache prices are unknown', () => {
+    const cost = usageCost({ input: 1000, output: 0, cached: 500, cacheWrite: 100 }, { input: 2, output: 8 })
+    expect(cost).toBeCloseTo(1000 * 2 / 1_000_000, 10)
+  })
+})
+
+describe('estimativa de turno', () => {
+  const model = (pricing: ModelPricing): ModelInfo => ({ id: 'm', provider: 'p', label: 'm', providerName: 'p', pricing })
+
+  it('prices a big prompt at the tier that applies', () => {
+    const small = estimateTurn(model(tiered), { text: 'oi', contextTokens: 1000 })
+    const big = estimateTurn(model(tiered), { text: 'oi', contextTokens: 250_000 })
+    expect(big.cost! / small.cost!).toBeGreaterThan(100)
+    expect(big.cost!).toBeGreaterThan((250_000 * 6) / 1_000_000)
+  })
+})
+
+describe('catálogo: faixas e escrita de cache', () => {
+  it('reads cache_write and tiers', () => {
+    const trimmed = trimCatalog({
+      anthropic: {
+        models: {
+          a: {
+            limit: { context: 1_000_000, output: 64_000 },
+            cost: {
+              input: 3,
+              output: 15,
+              cache_read: 0.3,
+              cache_write: 3.75,
+              tiers: [{ tier: { type: 'context', size: 200_000 }, input: 6, output: 22.5, cache_read: 0.6, cache_write: 7.5 }]
+            }
+          }
+        }
+      }
+    })
+    expect(trimmed.anthropic.a.pricing).toEqual({
+      input: 3,
+      output: 15,
+      cacheRead: 0.3,
+      cacheWrite: 3.75,
+      tiers: [{ above: 200_000, input: 6, output: 22.5, cacheRead: 0.6, cacheWrite: 7.5 }]
+    })
+  })
+
+  it('understands the older context_over_200k shape', () => {
+    const trimmed = trimCatalog({
+      google: { models: { g: { cost: { input: 1, output: 4, context_over_200k: { input: 2, output: 8 } } } } }
+    })
+    expect(trimmed.google.g.pricing?.tiers).toEqual([{ above: 200_000, input: 2, output: 8, cacheRead: undefined, cacheWrite: undefined }])
+  })
+
+  it('ignores tiers with missing prices', () => {
+    const trimmed = trimCatalog({ x: { models: { m: { cost: { input: 1, output: 2, tiers: [{ tier: { type: 'context', size: 100 }, input: 3 }] } } } } })
+    expect(trimmed.x.m.pricing?.tiers).toBeUndefined()
+  })
+})

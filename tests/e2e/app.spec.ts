@@ -420,9 +420,11 @@ test('one thread through four providers, with markdown rendered safely', async (
   await send(page, 'Primeira pergunta: como organizo este projeto?')
   await expect(page.getByText('[anthropic]')).toBeVisible({ timeout: 15_000 })
   await idle(page)
-  await expect(page.getByText('Custo estimado desta resposta:', { exact: false }).first()).toBeVisible()
-  await expect(page.locator('.turn-note', { hasText: 'Custo estimado desta resposta:' }).first()).toContainText('Tempo:')
-  await expect(page.locator('.turn-note', { hasText: 'Custo estimado desta resposta:' }).first()).toContainText('10 entrada · 12 saída')
+  const footer = page.locator('.turn-note', { hasText: '10 entrada · 12 saída' }).first()
+  await expect(footer).toBeVisible()
+  await expect(footer).toContainText(/\ds · 10 entrada · 12 saída · /)
+  // Tokens appear once per answer: the header no longer repeats them.
+  await expect(page.locator('.turn-header .usage')).toHaveCount(0)
   await expect(page.getByText('Estimativa desta mensagem:', { exact: false })).toHaveCount(0)
 
   await pickModel(page, 'gpt-mock')
@@ -576,6 +578,124 @@ test('agent: asks before acting, edits files, runs commands, and can be interrup
 
   expect(problems).toEqual([])
   await app.close()
+})
+
+test('restore points: the agent\'s file changes can be undone, one file or all, never over your own edits', async () => {
+  await seedProviders()
+  await writeFile(path.join(workspace, 'velho.txt'), 'conteúdo original')
+  await writeFile(path.join(workspace, '.env'), 'CHAVE=1')
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+
+  const panel = page.getByRole('region', { name: 'Alterações do agente' })
+  await expect(panel).toHaveCount(0)
+
+  for (const call of [
+    'write_file {"path":"velho.txt","content":"reescrito pelo agente"}',
+    'write_file {"path":"novo.txt","content":"criado pelo agente"}',
+    'write_file {"path":".env","content":"CHAVE=2"}'
+  ]) {
+    await send(page, `ferramenta: ${call}`)
+    await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 15_000 })
+    await idle(page)
+  }
+
+  await expect(panel).toContainText('3 arquivos alterados pelo agente')
+  await panel.getByRole('button', { name: /arquivos alterados/ }).click()
+  await expect(panel.getByText('sem como desfazer')).toBeVisible()
+  await shot(page, '06-restauracao')
+
+  // One file: it takes a second click, and then the original comes back.
+  await panel.getByRole('button', { name: 'Desfazer alterações em velho.txt' }).click()
+  expect(await readFile(path.join(workspace, 'velho.txt'), 'utf8')).toBe('reescrito pelo agente')
+  await panel.getByRole('button', { name: 'Confirmar: Desfazer alterações em velho.txt' }).click()
+  await expect(panel).toContainText('1 alteração desfeita')
+  expect(await readFile(path.join(workspace, 'velho.txt'), 'utf8')).toBe('conteúdo original')
+
+  // Your own edit after the agent is never overwritten.
+  await writeFile(path.join(workspace, 'novo.txt'), 'criado pelo agente, e eu mexi depois')
+  await panel.getByRole('button', { name: 'Desfazer todas as alterações do agente' }).click()
+  await panel.getByRole('button', { name: 'Confirmar: Desfazer todas as alterações do agente' }).click()
+  await expect(panel.getByRole('status')).toContainText('novo.txt (mudou depois do agente)')
+  await expect(panel.getByRole('status')).toContainText('.env (não dá para desfazer)')
+  expect(await readFile(path.join(workspace, 'novo.txt'), 'utf8')).toBe('criado pelo agente, e eu mexi depois')
+  expect(await readFile(path.join(workspace, '.env'), 'utf8')).toBe('CHAVE=2')
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+})
+
+test('compaction: older rounds become a summary for the model, and stay visible for you', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  const filler = ' com bastante texto para que o resumo seja bem menor do que o trecho original inteiro'
+
+  const meter = page.getByRole('button', { name: /Uso da conversa/ })
+  await meter.click()
+  await expect(page.getByRole('button', { name: 'Compactar conversa' })).toBeDisabled()
+  await expect(page.getByRole('dialog', { name: 'Uso da conversa' })).toContainText('só uma rodada')
+  await page.keyboard.press('Escape')
+
+  for (const name of ['PRIMEIRA', 'SEGUNDA', 'TERCEIRA']) {
+    await send(page, `${name}-PERGUNTA${filler}`)
+    await idle(page)
+  }
+
+  await meter.click()
+  await page.getByRole('button', { name: 'Compactar conversa' }).click()
+  const divider = page.locator('.compaction-divider')
+  await expect(divider).toBeVisible({ timeout: 15_000 })
+  await idle(page)
+  await divider.locator('summary').click()
+  await expect(divider).toContainText('RESUMO-SIMULADO')
+  await shot(page, '07-compactacao')
+
+  // Everything is still on screen.
+  for (const name of ['PRIMEIRA', 'SEGUNDA', 'TERCEIRA']) await expect(page.getByText(`${name}-PERGUNTA`).first()).toBeVisible()
+
+  // The model gets the summary and the last round, not the compacted ones.
+  await send(page, `QUARTA-PERGUNTA${filler}`)
+  await idle(page)
+  const body = JSON.stringify(llm.last('anthropic')!.body)
+  expect(body).toContain('RESUMO-SIMULADO')
+  expect(body).toContain('TERCEIRA-PERGUNTA')
+  expect(body).not.toContain('PRIMEIRA-PERGUNTA')
+  expect(body).not.toContain('SEGUNDA-PERGUNTA')
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+})
+
+test('activity tab: what the agent did, decided and cost, from the conversation\'s own log', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+
+  await page.getByRole('tab', { name: 'Atividade' }).click()
+  await expect(page.getByText('Nada registrado nesta conversa ainda.')).toBeVisible()
+
+  await send(page, 'ferramenta: write_file {"path":"a.txt","content":"um"}')
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 15_000 })
+  await idle(page)
+  await send(page, 'ferramenta: write_file {"path":"b.txt","content":"dois"}')
+  await page.getByRole('button', { name: 'Negar' }).click({ timeout: 15_000 })
+  await idle(page)
+
+  const activity = page.getByLabel('Atividade da conversa')
+  await expect(activity.getByText('Execuções', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('2')
+  await expect(activity.getByText('Aprovadas por você').locator('xpath=following-sibling::dd[1]')).toHaveText('1')
+  await expect(activity.getByText('Negadas ou bloqueadas').locator('xpath=following-sibling::dd[1]')).toHaveText('1')
+  await expect(activity.getByText('Arquivos alterados').locator('xpath=following-sibling::dd[1]')).toHaveText('1')
+  await expect(activity.getByRole('table')).toContainText('Claude Simulado')
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · aprovado' })).toContainText('a.txt')
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · negado' })).toContainText('b.txt')
+  await shot(page, '08-atividade')
+
+  // The filter keeps what needs a look: here, the refusal.
+  await activity.getByLabel('Só negadas, bloqueadas e erros').check()
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · negado' })).toBeVisible()
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · aprovado' })).toHaveCount(0)
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
 })
 
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {
@@ -1782,6 +1902,94 @@ test('update settings show installed version without network access in developme
   await page.getByRole('button', { name: 'Reiniciar e atualizar', exact: true }).click()
   // Synthetic UI events cannot bypass the main process download requirement.
   await expect(page.getByRole('alert')).toContainText('Baixe a atualização antes de instalar.')
+  await app.close()
+})
+
+test('prices typed by hand fill in models the catalog does not know, and can be removed', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await page.getByRole('button', { name: 'Custos', exact: true }).click()
+
+  // Only the model without a catalog price is offered, and it starts without a price.
+  await expect(page.getByRole('heading', { name: 'Preços dos modelos' })).toBeVisible()
+  await expect(page.locator('.price-row')).toHaveCount(1)
+  await expect(page.locator('.price-row')).toContainText('chat-sem-preco')
+
+  // A price that isn't a number is explained instead of saved.
+  await page.locator('.price-row').getByLabel(/^Entrada de/).fill('abc')
+  await page.locator('.price-row').getByLabel(/^Saída de/).fill('2')
+  await page.getByRole('button', { name: /^Salvar preço de/ }).click()
+  await expect(page.locator('.price-problem')).toBeVisible()
+  expect((await page.evaluate(() => window.uni.prefs.get())).priceOverrides ?? {}).toEqual({})
+
+  await page.locator('.price-row').getByLabel(/^Entrada de/).fill('0.5')
+  await page.locator('.price-row').getByLabel(/^Saída de/).fill('2')
+  await page.getByRole('button', { name: /^Salvar preço de/ }).click()
+  await expect(page.getByRole('button', { name: /^Remover preço de/ })).toBeVisible()
+
+  // The price reaches the model list, so cost stops being partial and automatic choice can use it.
+  const priced = async () =>
+    (await page.evaluate(() => window.uni.models.list())).models.find((model: { id: string }) => model.id === 'chat-sem-preco')?.pricing
+  await expect.poll(priced).toMatchObject({ input: 0.5, output: 2 })
+
+  // And it survives a restart.
+  await app.close()
+  const again = await launch()
+  await expect.poll(async () => (await again.page.evaluate(() => window.uni.models.list())).models.find((model: { id: string }) => model.id === 'chat-sem-preco')?.pricing).toMatchObject({ input: 0.5, output: 2 })
+
+  await again.page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await again.page.getByRole('button', { name: 'Custos', exact: true }).click()
+  await again.page.getByRole('button', { name: /^Remover preço de/ }).click()
+  await expect.poll(async () => (await again.page.evaluate(() => window.uni.models.list())).models.find((model: { id: string }) => model.id === 'chat-sem-preco')?.pricing).toBeUndefined()
+  expect([...problems, ...again.problems]).toEqual([])
+  await again.app.close()
+})
+
+test('spending tab totals saved conversations by period and by project', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  await send(page, 'primeira pergunta')
+  await idle(page)
+  await send(page, 'segunda pergunta')
+  await idle(page)
+
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await page.getByRole('button', { name: 'Gastos', exact: true }).click()
+  const days = page.getByRole('table', { name: 'Gastos por período' })
+  await expect(days.getByRole('row', { name: /Hoje/ })).toContainText('2 resp.')
+  await expect(days.getByRole('row', { name: /Hoje/ })).toContainText('US$')
+  await expect(days.getByRole('row', { name: /Total/ })).toContainText('2 resp.')
+
+  // The same answers fall in this week and this month, and in the project folder.
+  await page.getByRole('button', { name: 'Semana', exact: true }).click()
+  await expect(page.getByRole('table', { name: 'Gastos por período' }).getByRole('row', { name: /Total/ })).toContainText('2 resp.')
+  await page.getByRole('button', { name: 'Mês', exact: true }).click()
+  await expect(page.getByRole('table', { name: 'Gastos por período' }).getByRole('row', { name: /Total/ })).toContainText('2 resp.')
+  const projects = page.getByRole('table', { name: 'Gastos por projeto' })
+  await expect(projects.getByRole('row')).toHaveCount(1)
+  await expect(projects).toContainText(path.basename(workspace))
+  await expect(projects).toContainText('1 conversa')
+  // Each request of the person is a task with the cost of all its responses.
+  const tasks = page.getByRole('table', { name: 'Tarefas mais caras' })
+  await expect(tasks.getByRole('row')).toHaveCount(2)
+  await expect(tasks.getByRole('row', { name: /primeira pergunta/ })).toContainText('1 resp.')
+  await expect(page.getByText('2 tarefas;')).toBeVisible()
+
+  // The monthly plan is compared with this month's API cost, and is kept after a restart.
+  await expect(page.getByLabel('Comparação com o plano')).toHaveCount(0)
+  await page.getByLabel('Plano, em US$ por mês').fill('abc')
+  await expect(page.getByRole('button', { name: 'Salvar plano' })).toBeDisabled()
+  await page.getByLabel('Plano, em US$ por mês').fill('100')
+  await page.getByRole('button', { name: 'Salvar plano' }).click()
+  const comparison = page.getByLabel('Comparação com o plano')
+  await expect(comparison).toContainText('Uso deste mês pela API')
+  await expect(comparison).toContainText('Seu plano')
+  await expect(comparison).toContainText('US$')
+  expect((await page.evaluate(() => window.uni.prefs.get())).planUsd).toBe(100)
+  expect(problems).toEqual([])
   await app.close()
 })
 

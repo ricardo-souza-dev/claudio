@@ -1,4 +1,4 @@
-import { modelKey, type Effort, type ModelInfo, type ModelRef, type Usage } from '../../shared/types'
+import { modelKey, type Effort, type ModelInfo, type ModelRef } from '../../shared/types'
 
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 })
 const usd = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 })
@@ -47,11 +47,6 @@ export function formatElapsed(ms: number): string {
 /** Number and unit stay together ("2,5mil"), so a row of figures reads as pairs. */
 export function formatTokens(count: number): string {
   return compact.format(count).replace(/\s/g, '')
-}
-
-export function usageLabel(usage: Usage | undefined): string | null {
-  if (!usage) return null
-  return `${formatTokens(usage.input)} entrada · ${formatTokens(usage.output)} saída`
 }
 
 export function modelLabel(ref: ModelRef | null | undefined, models: ModelInfo[]): string {

@@ -37,7 +37,8 @@ Nenhum teste chama API real nem gera custo.
 | Caminho | O que tem |
 |---|---|
 | `src/shared/types.ts` | Formato canônico da conversa e contrato entre os processos (`UniApi`, `UniEvent`) |
-| `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado |
+| `src/shared/spending.ts`, `src/renderer/src/SpendingTab.tsx` | Gastos por dia, semana, mês e projeto (Ajustes → Gastos) |
+| `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado (`effectivePrice` escolhe a faixa de preço pelo tamanho do prompt) |
 | `src/shared/auto-model.ts` | Escolha automática de modelo e estimativas de custo e tempo |
 | `src/main/index.ts` | Janela, segurança do Electron e canais IPC |
 | `src/main/store.ts` | Chaves criptografadas, preferências e conversas em JSON |
@@ -49,6 +50,10 @@ Nenhum teste chama API real nem gera custo.
 | `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
 | `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
+| `src/main/agent/compaction.ts`, `src/shared/compaction.ts` | Compactação: onde cortar, o que o modelo recebe (`viewOf`) e o pedido do resumo |
+| `src/main/restore.ts` | Cópias do conteúdo anterior por hash e desfazer alterações do agente |
+| `src/main/activity.ts`, `src/shared/activity.ts` | Registro de atividade (um JSONL de acréscimo por conversa) e, em `shared`, os tipos, `summarizeActivity` e `describeEntry` |
+| `src/renderer/src/ActivityTab.tsx` | Aba Atividade do painel do projeto |
 | `src/main/providers/catalog.ts` | Provedores prontos e escolha do adaptador |
 | `src/main/providers/history.ts` | Regras de contexto: chamadas sem resposta, histórico em texto e ids |
 | `src/main/providers/anthropic.ts` | Protocolo Anthropic Messages |
@@ -64,6 +69,7 @@ Nenhum teste chama API real nem gera custo.
 | `src/renderer/src/App.tsx` | Estrutura da tela, projetos, fila e modelo automático |
 | `src/renderer/src/Composer.tsx` | Caixa de mensagem, anexos, modelo, força e permissões |
 | `src/renderer/src/ModelPicker.tsx` | Seletor de modelos, com recomendação e estimativas |
+| `src/renderer/src/ChangesPanel.tsx` | Arquivos alterados pelo agente e botões de desfazer |
 | `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |
 | `src/renderer/src/ContextMeter.tsx` | Medidor de contexto, tokens e custo |
 | `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |
@@ -117,6 +123,36 @@ Estas decisões não são óbvias lendo o código, e quebrá-las causa falhas s�
 
 O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (com a razão e quantos tokens faltam, via `contextShortfall`) e avisa antes de o contexto chegar ao limite. `estimateTurn` calcula custo e tempo aproximados. A velocidade vem das respostas reais de cada modelo (`recordSpeed`). A classificação é por palavras-chave e tamanho, então é simples de propósito.
 
+### Preços e custo
+
+- `ModelPricing` pode ter `cacheWrite` e `tiers` (`above`: acima desse tamanho de prompt, vale o preço da faixa; a faixa mais alta aplicável ganha). O prompt inteiro é cobrado na faixa, não só o excedente. `usageCost` e `estimateTurn` usam `effectivePrice`.
+- `Usage.input` já inclui os tokens lidos do cache e os escritos nele; `cached` e `cacheWrite` são partes dele, cobradas a preço próprio. Só a Anthropic informa `cacheWrite` hoje.
+- O catálogo (`trimCatalog`) lê `cache_write`, `tiers` (formato `tier: { type: 'context', size }`) e o antigo `context_over_200k`. Mudou o que se guarda, então `FACTS_VERSION` subiu para 2 e o cache antigo é refeito.
+- `prefs.priceOverrides` (chave `modelKey`) vale mais que a API e o catálogo, e é editado em Ajustes → Custos (só entrada, saída e cache lido; faixas e escrita de cache não são editáveis na tela). Mudar emite `models-changed`.
+- **Gastos (Ajustes → Gastos):** `ThreadStore.spendRecords` lê o `usage` de cada resposta e de cada resumo de compactação nas conversas salvas (IPC `spending.list`), e `spendByPeriod`/`spendByProject` somam em hora local (semana começa na segunda). Os preços de hoje valem para respostas antigas, e modelos sem preço marcam o total como "parcial" em vez de contar zero. Respostas excluídas (recusadas) também entram, porque foram cobradas. Apagar uma conversa tira o gasto dela do total. **Tarefa** é cada mensagem do usuário: `spendByTask` soma as respostas até a mensagem seguinte (o resumo da compactação não pertence a nenhuma) e a aba lista as mais caras, com o custo médio das que têm preço completo. **Plano:** `prefs.planUsd` (dólares por mês, digitado pela pessoa) é comparado com o gasto do mês (`comparePlan`); a projeção até o fim do mês só aparece a partir do 3º dia, porque antes disso o ritmo não diz nada.
+- **Não verificado:** preços e faixas vêm do models.dev e não foram conferidos contra a fatura de nenhum provedor.
+
+### Compactação de conversa
+
+- **`thread.messages` nunca muda.** `thread.compactions` (só de acréscimo) diz que `[0, upTo)` está coberto por um resumo, e `viewOf(thread)` monta o que os modelos recebem: as mensagens de `upTo` em diante, com o resumo no começo da primeira (sempre uma mensagem do usuário). Desenho em `docs/adr-0002-compactacao-de-conversa.md`.
+- **O corte é sempre no começo de uma mensagem do usuário** (a última, que fica inteira), então nenhuma chamada de ferramenta se separa da resposta. Uma conversa de uma única execução enorme não pode ser compactada ainda.
+- O Runner usa `viewOf(thread)` a cada passo e `compact()` segura o mesmo bloqueio de uma execução. O resumo é escrito sem ferramentas, com a conversa como dado (nunca instrução). O custo da chamada entra em `summarizeUsage`, e o medidor mostra uma estimativa do contexto até a próxima resposta real.
+- Hoje é só manual (botão no medidor de contexto) e com o modelo escolhido pela pessoa. Compactar sozinho e usar um modelo barato ficam para depois. **A qualidade do resumo não foi verificada com modelo real.**
+
+### Registro de atividade
+
+- Um arquivo `activity/<threadId>.jsonl` por conversa, só de acréscimo, fora do JSON da conversa e **nunca enviado a modelos**. Desenho em `docs/adr-0001-registro-de-atividade.md`.
+- Grava decisões (`auto`, `approved`, `approved-always`, `denied`, `blocked`, `invalid`), não conteúdo: textos longos viram `[N caracteres]` e, para risco `sensitive`, só o `path` é gravado. Falha de gravação nunca derruba o agente.
+- Apagar a conversa apaga o registro. A aba **Atividade** (painel do projeto) lê as últimas 2000 entradas por `activity.list`: resumo (execuções, ferramentas por decisão, arquivos alterados e desfeitos), custo por modelo com os preços de cada um (inclui a chamada do resumo da compactação) e linha do tempo com filtro para negadas, bloqueadas e erros. Recusas e bloqueios não entram na conta de "erros", porque já têm contagem própria. Conversas anteriores ao registro aparecem vazias.
+
+### Pontos de restauração
+
+- `write_file` e `edit_file` devolvem `changes` (caminho, hash antes e depois). O Runner grava um evento `change` por arquivo, e o conteúdo anterior vai para `restore/<sha256>` (`RestoreStore`).
+- **Desfazer só toca no arquivo se ele ainda tem o hash gravado pelo agente.** Se a pessoa editou depois, é `changed-since` e nada é sobrescrito. Percorre o registro do fim para o começo.
+- **Arquivos de segredo nunca são copiados** (`restorable: false`). `run_command` não é desfeito.
+- **Cada alteração tem `id` próprio, e é ele que o desfazer usa.** O `callId` das ferramentas pode se repetir entre turnos (o servidor simulado e alguns provedores fazem isso), então usá-lo como chave desfazia arquivos errados.
+- IPC `restore.list` e `restore.revert` (recusa enquanto a conversa roda). `ChangesPanel.tsx` fica acima da caixa de mensagem: uma linha por arquivo, "Desfazer" com segundo clique para confirmar, e aviso do que não pôde ser desfeito e por quê.
+
 ### Anexos
 
 - Os bytes ficam em `attachments/<sha256>`, fora do JSON da conversa, que é regravado a cada etapa. A conversa guarda só a referência.
@@ -157,7 +193,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - Tokens exatos só chegam quando cada etapa termina. Durante a etapa, o contador é uma estimativa de 4 caracteres por token.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
-- Abaixo de 1100 px, o painel do projeto só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
+- O painel do projeto tem 360 px, para caber as três abas (Git, Arquivos, Atividade) ao lado dos controles da janela. Abaixo de 1100 px ele só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
 
 ## Convenções
 
@@ -250,7 +286,7 @@ Em ordem de prioridade:
 
 1. **Testar a edição com um modelo real,** em uma pasta descartável com Git, e depois com Anthropic e Gemini. Vem primeiro porque pode invalidar partes do que já existe.
 2. **Desfazer alterações.** Pontos de restauração para reverter o que um modelo mudou, inclusive sem Git. Sem isso, ninguém deixa um agente editar sem supervisão.
-3. **Conversas longas.** Hoje não há compactação, então uma conversa extensa acaba em erro ao atingir o limite de contexto do modelo.
+3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real.
 4. **Saída de comandos ao vivo.** Os terminais da pessoa já mostram a saída ao vivo, mas o `run_command` do agente só devolve o resultado quando o comando termina.
 5. **Chrome de primeira classe.** Validar os atalhos, repassar imagens de ferramentas MCP aos modelos, que hoje são omitidas, e avaliar uma extensão própria, com permissão por site e capturas de tela na conversa.
 6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.

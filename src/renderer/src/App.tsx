@@ -2,7 +2,9 @@ import { ChevronRight, Folder, FolderOpen, Monitor, Moon, PanelRight, Pencil, Pl
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
 import { modelKey, NEW_THREAD_TITLE, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
+import { chooseCut } from '../../shared/compaction'
 import { summarizeUsage } from '../../shared/usage'
+import { ChangesPanel } from './ChangesPanel'
 import { ClaudioIllustration } from './ClaudioIllustration'
 import { Composer, type ComposerHandle } from './Composer'
 import { ContextMeter } from './ContextMeter'
@@ -112,6 +114,7 @@ export function App() {
     }
   }
   const [projectError, setProjectError] = useState<string | null>(null)
+  const [compactError, setCompactError] = useState<string | null>(null)
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string | null>>(() => new Set())
   const projectGroupsId = useId()
   // Switching to or creating a conversation reveals it, without preventing manual collapse.
@@ -484,6 +487,13 @@ export function App() {
 
         {thread.workspace !== null && (
           <>
+            {compactError && (
+              <div className="compact-error" role="alert">
+                <span>{compactError}</span>
+                <button className="icon-button" aria-label="Dispensar" onClick={() => setCompactError(null)}>×</button>
+              </div>
+            )}
+            <ChangesPanel threadId={thread.id} running={running} version={thread.messages.length} />
             <LivePanel
               thread={thread}
               live={state.live[thread.id]}
@@ -505,7 +515,15 @@ export function App() {
               permission={prefs.permissionMode}
               running={running}
               hasTools={toolCount > 0}
-              meter={<ContextMeter messages={thread.messages} models={listing.models} model={listing.models.find((entry) => model && modelKey(entry) === modelKey(model))} effort={prefs.effort} />}
+              meter={<ContextMeter messages={thread.messages} models={listing.models} model={listing.models.find((entry) => model && modelKey(entry) === modelKey(model))} effort={prefs.effort}
+                compactions={thread.compactions}
+                compactBlocked={running ? 'Aguarde a execução terminar.' : !model ? 'Escolha um modelo para escrever o resumo.' : 'reason' in chooseCut(thread) ? (chooseCut(thread) as { reason: string }).reason : null}
+                onCompact={() => {
+                  if (!model) return
+                  setCompactError(null)
+                  void api.chat.compact(thread.id, model).catch((error) => setCompactError(remoteErrorMessage(error)))
+                }}
+              />}
               onPickModel={openPicker}
               onDraftChange={setPickerDraft}
               onEffortChange={(effort) => void store.setPrefs({ effort })}
@@ -518,7 +536,7 @@ export function App() {
         )}
       </main>
 
-      {showPanel && <ProjectPanel threadId={thread.id} workspace={thread.workspace!} running={running} commitModel={commitModel} onRunScript={async (path) => {
+      {showPanel && <ProjectPanel threadId={thread.id} workspace={thread.workspace!} running={running} commitModel={commitModel} models={listing.models} onRunScript={async (path) => {
         const session = await api.terminal.create(thread.id, path)
         if (activeThreadId.current === session.threadId) setTerminalOpen(true)
       }} onClose={() => setPanelOpen(false)} />}

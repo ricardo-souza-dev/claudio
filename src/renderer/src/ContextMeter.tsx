@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Effort, Message, ModelInfo } from '../../shared/types'
+import type { Compaction, Effort, Message, ModelInfo } from '../../shared/types'
 import { summarizeUsage } from '../../shared/usage'
 import { EFFORT_LABELS, formatTokens, formatUsd } from './format'
 
@@ -28,13 +28,17 @@ interface ContextMeterProps {
   models: ModelInfo[]
   model: ModelInfo | undefined
   effort: Effort | null
+  compactions?: Compaction[]
+  /** Why it can't be done now, or null when it can. */
+  compactBlocked?: string | null
+  onCompact?(): void
 }
 
 /** How full the context is, and everything a developer wants to know about what the conversation has used. */
-export function ContextMeter({ messages, models, model, effort }: ContextMeterProps) {
+export function ContextMeter({ messages, models, model, effort, compactions, compactBlocked = null, onCompact }: ContextMeterProps) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  const usage = summarizeUsage(messages, models)
+  const usage = summarizeUsage(messages, models, compactions)
   const limit = model?.contextWindow
   const fraction = limit ? Math.min(usage.context / limit, 1) : null
   const percent = fraction === null ? null : fraction > 0 && fraction < 0.01 ? '<1%' : `${Math.round(fraction * 100)}%`
@@ -106,10 +110,25 @@ export function ContextMeter({ messages, models, model, effort }: ContextMeterPr
                 <dt>Preço do modelo</dt>
                 <dd>
                   {formatUsd(model.pricing.input)} entrada · {formatUsd(model.pricing.output)} saída, por milhão
+                  {model.pricing.tiers?.map((tier) => (
+                    <span key={tier.above} className="meter-tier">
+                      Acima de {formatTokens(tier.above)} de contexto: {formatUsd(tier.input)} entrada · {formatUsd(tier.output)} saída
+                    </span>
+                  ))}
                 </dd>
               </>
             )}
           </dl>
+          {onCompact && (
+            <div className="meter-compact">
+              <button className={`button${fraction !== null && fraction >= WARNING_AT ? ' primary' : ''}`} disabled={compactBlocked !== null} title={compactBlocked ?? undefined} onClick={() => { setOpen(false); onCompact() }}>
+                Compactar conversa
+              </button>
+              <span className="meter-note">
+                {compactBlocked ?? (fraction !== null && fraction >= WARNING_AT ? 'O contexto está quase cheio. Resumir o começo libera espaço e custa menos nos próximos turnos.' : 'Resume o começo da conversa. Nada é apagado da tela.')}
+              </span>
+            </div>
+          )}
           <p className="meter-note">Tokens informados pelos provedores. Limites e preços vêm do models.dev e podem variar.</p>
         </div>
       )}

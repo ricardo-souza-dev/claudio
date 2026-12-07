@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ModelPricing, Protocol } from '../shared/types'
+import type { ModelPricing, PriceTier, Protocol } from '../shared/types'
 
 const DEFAULT_URL = 'https://models.dev/api.json'
 const CACHE_FILE = 'model-facts.json'
@@ -21,9 +21,32 @@ export interface ModelFacts {
   textOutput: boolean
 }
 
+/** Bumped when what is kept from the catalog changes, so an older saved copy is fetched again. */
+const FACTS_VERSION = 2
+
 interface FactsFile {
+  version?: number
   fetchedAt: number
   providers: Record<string, Record<string, ModelFacts>>
+}
+
+const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
+
+/** Prices that kick in for larger prompts: the catalog's `tiers`, or its older `context_over_200k`. */
+function tiersOf(cost: any): PriceTier[] | undefined {
+  const tiers: PriceTier[] = []
+  for (const tier of Array.isArray(cost?.tiers) ? cost.tiers : []) {
+    const above = tier?.tier?.type === 'context' ? num(tier.tier.size) : undefined
+    const input = num(tier?.input)
+    const output = num(tier?.output)
+    if (above !== undefined && input !== undefined && output !== undefined) tiers.push({ above, input, output, cacheRead: num(tier.cache_read), cacheWrite: num(tier.cache_write) })
+  }
+  if (tiers.length === 0 && cost?.context_over_200k) {
+    const input = num(cost.context_over_200k.input)
+    const output = num(cost.context_over_200k.output)
+    if (input !== undefined && output !== undefined) tiers.push({ above: 200_000, input, output, cacheRead: num(cost.context_over_200k.cache_read), cacheWrite: num(cost.context_over_200k.cache_write) })
+  }
+  return tiers.length > 0 ? tiers.sort((a, b) => a.above - b.above) : undefined
 }
 
 /** Keeps only what is used: the public file is several megabytes. */
@@ -39,7 +62,7 @@ export function trimCatalog(raw: unknown): FactsFile['providers'] {
         output: typeof entry?.limit?.output === 'number' ? entry.limit.output : undefined,
         pricing:
           typeof cost?.input === 'number' && typeof cost?.output === 'number'
-            ? { input: cost.input, output: cost.output, cacheRead: typeof cost.cache_read === 'number' ? cost.cache_read : undefined }
+            ? { input: cost.input, output: cost.output, cacheRead: num(cost.cache_read), cacheWrite: num(cost.cache_write), tiers: tiersOf(cost) }
             : undefined,
         reasoning: typeof entry?.reasoning === 'boolean' ? entry.reasoning : undefined,
         tools: typeof entry?.tool_call === 'boolean' ? entry.tool_call : undefined,
@@ -85,7 +108,7 @@ export class ModelFactsStore {
       .then((text) => JSON.parse(text) as FactsFile)
       .catch(() => null)
     if (cached?.providers) this.adopt(cached.providers)
-    if (cached && Date.now() - cached.fetchedAt < MAX_AGE_MS) return
+    if (cached && cached.version === FACTS_VERSION && Date.now() - cached.fetchedAt < MAX_AGE_MS) return
     void this.refresh(file)
   }
 
@@ -97,7 +120,7 @@ export class ModelFactsStore {
       if (Object.keys(providers).length === 0) return
       this.adopt(providers)
       await mkdir(this.dir, { recursive: true })
-      await writeFile(file, JSON.stringify({ fetchedAt: Date.now(), providers } satisfies FactsFile))
+      await writeFile(file, JSON.stringify({ version: FACTS_VERSION, fetchedAt: Date.now(), providers } satisfies FactsFile))
       this.onUpdated()
     } catch {
       // Offline, or the catalog is unavailable: keep what we have and try again next launch.

@@ -188,7 +188,8 @@ export function createAnthropicAdapter(connection: ProviderConnection): Provider
       usage: {
         input: final.usage.input_tokens + (final.usage.cache_read_input_tokens ?? 0) + (final.usage.cache_creation_input_tokens ?? 0),
         output: final.usage.output_tokens,
-        cached: final.usage.cache_read_input_tokens ?? undefined
+        cached: final.usage.cache_read_input_tokens ?? undefined,
+        cacheWrite: final.usage.cache_creation_input_tokens || undefined
       },
       raw: blocks,
       servedModel: final.model

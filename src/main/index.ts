@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { ApprovalDecision, ApprovalRequest, GitAction, ModelRef, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
+import { ActivityLog } from './activity'
+import { changesFrom, revertChanges, RestoreStore } from './restore'
 import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
@@ -96,6 +98,8 @@ async function start(): Promise<void> {
   await threads.load()
 
   const attachments = new AttachmentStore(dataDir)
+  const activity = new ActivityLog(dataDir)
+  const restore = new RestoreStore(dataDir)
   const facts = new ModelFactsStore(dataDir, undefined, () => emit({ type: 'models-changed' }))
   await facts.load()
   const models = new ModelDirectory(settings, facts)
@@ -127,7 +131,7 @@ async function start(): Promise<void> {
   const pendingApprovals = new Map<string, (decision: ApprovalDecision) => void>()
   const pendingQuestions = new Map<string, (answers: QuestionAnswer[] | null) => void>()
 
-  const toolsFor = (workspace: string | null) => [...(workspace ? workspaceTools(workspace) : []), ...mcp.tools()]
+  const toolsFor = (workspace: string | null) => [...(workspace ? workspaceTools(workspace, restore) : []), ...mcp.tools()]
 
   const runner = new Runner({
     resolveModel: (ref) => models.resolve(ref),
@@ -137,6 +141,7 @@ async function start(): Promise<void> {
     save: (thread) => threads.save(thread),
     saveAttachments: (files) => attachments.save(files),
     loadAttachments: (messages, model) => attachments.load(messages, model),
+    activity: (threadId, entry) => void activity.record(threadId, entry),
     recordSpeed: (ref, firstTokenMs, generatingMs, outputTokens) => settings.recordSpeed(ref, firstTokenMs, generatingMs, outputTokens),
     requestApproval: (threadId: string, request: ApprovalRequest, signal: AbortSignal) =>
       new Promise<ApprovalDecision>((resolve) => {
@@ -180,6 +185,7 @@ async function start(): Promise<void> {
   handle('prefs.get', () => settings.prefs())
   handle('prefs.set', async (patch: Parameters<SettingsStore['setPrefs']>[0]) => {
     const prefs = await settings.setPrefs(patch)
+    if (patch.priceOverrides) emit({ type: 'models-changed' })
     nativeTheme.themeSource = prefs.theme
     return prefs
   })
@@ -218,6 +224,7 @@ async function start(): Promise<void> {
     runner.stop(id)
     terminals.closeThread(id)
     await threads.remove(id)
+    await activity.remove(id)
     return threads.list()
   })
   handle('threads.rename', async (id: string, title: string) => {
@@ -253,6 +260,23 @@ async function start(): Promise<void> {
     if (updates.isInstalling) throw new Error('O Claudio está reiniciando para atualizar. Aguarde a reabertura.')
     if (runner.isRunning(thread.id)) throw new Error('Esta conversa já está em andamento.')
     void runner.send(thread, request).then(() => emit({ type: 'threads', threads: threads.list() }))
+  })
+  handle('spending.list', () => threads.spendRecords())
+  handle('activity.list', async (threadId: string) => (await activity.read(threadId)).slice(-2000))
+  handle('restore.list', async (threadId: string) => changesFrom(await activity.read(threadId)))
+  handle('restore.revert', async (threadId: string, changeIds?: string[]) => {
+    if (runner.isRunning(threadId)) throw new Error('Pare a execução antes de desfazer alterações.')
+    const thread = await threads.get(threadId)
+    if (!thread?.workspace) throw new Error('Esta conversa não tem pasta de projeto.')
+    const wanted = changeIds ? new Set(changeIds) : null
+    const changes = changesFrom(await activity.read(threadId)).filter((change) => !wanted || wanted.has(change.id))
+    return revertChanges(thread.workspace, restore, changes, (entry) => void activity.record(threadId, entry))
+  })
+  handle('chat.compact', async (threadId: string, model: ModelRef) => {
+    const thread = await threads.get(threadId)
+    if (!thread) throw new Error('Conversa não encontrada.')
+    await runner.compact(thread, model)
+    emit({ type: 'threads', threads: threads.list() })
   })
   handle('chat.stop', (threadId: string) => runner.stop(threadId))
   handle('chat.respond', (_threadId: string, approvalId: string, decision: ApprovalDecision) => {

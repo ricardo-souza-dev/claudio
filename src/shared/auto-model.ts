@@ -1,3 +1,4 @@
+import { effectivePrice } from './usage'
 import { modelKey, type ModelInfo, type ModelRef } from './types'
 
 export type TaskWeight = 'light' | 'normal' | 'heavy'
@@ -96,7 +97,10 @@ export interface TurnEstimate {
 /** Rough on purpose: the real answer's length isn't known until it is written. */
 export function estimateTurn(model: ModelInfo, task: TaskInfo): TurnEstimate {
   const output = OUTPUT_GUESS[weighTask(task)]
-  const cost = model.pricing ? (inputTokensOf(task) * model.pricing.input + output * model.pricing.output) / 1_000_000 : null
+  // A big prompt can fall in a dearer tier, which is exactly when the estimate matters most.
+  const input = inputTokensOf(task)
+  const rate = model.pricing ? effectivePrice(model.pricing, input) : null
+  const cost = rate ? (input * rate.input + output * rate.output) / 1_000_000 : null
   const seconds = model.speed ? model.speed.firstTokenMs / 1000 + output / model.speed.tokensPerSecond : null
   return { cost, seconds }
 }

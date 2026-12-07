@@ -1,6 +1,9 @@
 // The canonical model of a conversation. Every provider adapter translates to
 // and from these types, which is what lets one thread pass between models.
 
+import type { ActivityEntry } from './activity'
+import type { SpendData } from './spending'
+
 export type Protocol = 'anthropic' | 'openai-responses' | 'openai-chat' | 'gemini'
 
 export interface ModelRef {
@@ -23,6 +26,19 @@ export interface ModelPricing {
   input: number
   output: number
   cacheRead?: number
+  /** Writing a prompt to the cache, where the provider charges for it (Anthropic does). */
+  cacheWrite?: number
+  /** Dearer prices that apply once the prompt is larger than `above` tokens. Ascending. */
+  tiers?: PriceTier[]
+}
+
+export interface PriceTier {
+  /** The tier applies when the prompt has more tokens than this. */
+  above: number
+  input: number
+  output: number
+  cacheRead?: number
+  cacheWrite?: number
 }
 
 export interface ModelInfo extends ModelRef {
@@ -57,6 +73,8 @@ export interface Usage {
   input: number
   output: number
   cached?: number
+  /** Prompt tokens written to the cache. Counted inside `input`, and dearer than plain input on Anthropic. */
+  cacheWrite?: number
 }
 
 export type StopReason = 'end' | 'tool_use' | 'length' | 'refusal' | 'aborted' | 'error'
@@ -125,6 +143,24 @@ export interface Message {
   excluded?: boolean
 }
 
+/**
+ * The older part of a conversation, replaced by a summary in what models receive. Messages are
+ * never removed or changed: the history only grows, and this only says what to send instead.
+ */
+export interface Compaction {
+  /** Messages [0, upTo) are covered by the summary. Always the start of a user message. */
+  upTo: number
+  summary: string
+  createdAt: number
+  /** How many messages the conversation had when this was made. */
+  messageCount: number
+  model: ModelRef
+  /** What the summary call itself used, so it counts toward cost. */
+  usage?: Usage
+  /** Rough size of what the next request carries, until a real response says otherwise. */
+  contextAfter: number
+}
+
 export interface Thread {
   id: string
   title: string
@@ -138,6 +174,8 @@ export interface Thread {
   /** Tools the user allowed for the rest of this conversation. */
   allowedTools: string[]
   messages: Message[]
+  /** Oldest first, the last one in force. See Compaction. */
+  compactions?: Compaction[]
   /** The task list the current model keeps while it works. Never sent back to models. */
   plan?: PlanItem[]
   /** Completed executions, separate from the append-only provider history. */
@@ -396,9 +434,36 @@ export interface Preferences {
   performanceProfile?: 'economy' | 'balanced' | 'performance'
   /** Ask before starting a turn whose estimated cost reaches this value. */
   warnCostUsd: number
+  /** Prices typed in by hand, by `provider/model`, for models the public catalog doesn't know. They win over the catalog. */
+  priceOverrides?: Record<string, ModelPricing>
+  /** What the person pays each month for a subscription, in US dollars, to compare with API prices. */
+  planUsd?: number
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */
+export type RevertStatus = 'restored' | 'removed' | 'changed-since' | 'no-backup' | 'unrestorable' | 'already' | 'error'
+
+export interface RevertResult {
+  /** Id of the change, which is unique: tool call ids can repeat across turns. */
+  id: string
+  path: string
+  status: RevertStatus
+  message?: string
+}
+
+/** A file the agent changed, with enough to undo it. Hashes are of the bytes; null means no file. */
+export interface ChangeRecord {
+  id: string
+  callId: string
+  tool: string
+  at: number
+  path: string
+  before: string | null
+  after: string | null
+  restorable: boolean
+  reverted: boolean
+}
+
 export interface UniApi {
   platform: string
   updates: {
@@ -431,8 +496,23 @@ export interface UniApi {
     setWorkspace(id: string, workspace: string | null): Promise<Thread>
     setModel(id: string, model: ModelRef): Promise<void>
   }
+  spending: {
+    /** Every paid model call in every saved conversation; prices are applied by the screen. */
+    list(): Promise<SpendData>
+  }
+  activity: {
+    /** The most recent entries of the conversation's activity log, oldest first. */
+    list(threadId: string): Promise<ActivityEntry[]>
+  }
+  restore: {
+    list(threadId: string): Promise<ChangeRecord[]>
+    /** Undoes the given changes, or every change not yet undone when no ids are given. */
+    revert(threadId: string, changeIds?: string[]): Promise<RevertResult[]>
+  }
   chat: {
     send(request: SendRequest): Promise<void>
+    /** Summarizes the older part of the conversation. Rejects with the reason when it can't. */
+    compact(threadId: string, model: ModelRef): Promise<void>
     stop(threadId: string): Promise<void>
     respond(threadId: string, approvalId: string, decision: ApprovalDecision): Promise<void>
     /** Null means the person skipped the questions. */

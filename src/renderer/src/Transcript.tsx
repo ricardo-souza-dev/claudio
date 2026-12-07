@@ -17,7 +17,7 @@ import {
   type ToolResultPart
 } from '../../shared/types'
 import { summarizeUsage } from '../../shared/usage'
-import { formatFileSize, formatElapsed, formatEstimatedUsd, formatTokens, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary, usageLabel } from './format'
+import { formatFileSize, formatElapsed, formatEstimatedUsd, formatTokens, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
 import { Markdown } from './Markdown'
 import { api, type LiveTurn } from './store'
 
@@ -56,8 +56,14 @@ function SentAttachment({ part }: { part: AttachmentPart }) {
   )
 }
 
+const SHORT_REASONING = 120
+
 function Reasoning({ text, active }: { text: string; active?: boolean }) {
   const [open, setOpen] = useState(false)
+  const trimmed = text.trim()
+  // Nothing to expand: an empty one is hidden, and a one-line one is just shown.
+  if (!active && !trimmed) return null
+  if (!active && trimmed.length <= SHORT_REASONING && !trimmed.includes('\n')) return <div className="reasoning-inline">{trimmed}</div>
   return (
     <div className={`reasoning${open ? ' open' : ''}`}>
       <button className="reasoning-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -320,7 +326,6 @@ function renderPart(part: Part, index: number) {
 
 const AssistantMessage = memo(function AssistantMessage(props: AssistantProps) {
   const { message, showHeader, handoff, models } = props
-  const usage = usageLabel(message.usage)
   return (
     <article className={`turn assistant${showHeader ? '' : ' continued'}${message.excluded ? ' refused' : ''}`}>
       {showHeader && (
@@ -329,11 +334,6 @@ const AssistantMessage = memo(function AssistantMessage(props: AssistantProps) {
           <span className="author">{modelLabel(message.model, models)}</span>
           <span className="provider">{providerLabel(message.model, models)}</span>
           {handoff && <span className="handoff-tag">assumiu aqui</span>}
-          {usage && (
-            <span className="usage" title="Tokens usados nesta resposta">
-              {usage}
-            </span>
-          )}
         </header>
       )}
       {assistantParts(props)}
@@ -365,6 +365,16 @@ function resultsByMessage(messages: Message[]): Map<string, Map<string, ToolResu
 
 const NO_RESULTS = new Map<string, ToolResultPart>()
 
+/** Where the older messages stopped being sent to models, with the summary that stands in for them. */
+function CompactionDivider({ summary }: { summary: string }) {
+  return (
+    <details className="compaction-divider">
+      <summary>Compactada aqui · ver resumo</summary>
+      <div className="compaction-summary">{summary}</div>
+    </details>
+  )
+}
+
 export function Transcript({ thread, models, live, running, approvals, questions, notices, error, onRetry, onChangeModel }: TranscriptProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const stuck = useRef(true)
@@ -381,6 +391,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
     if (element && stuck.current) element.scrollTop = element.scrollHeight
   })
 
+  const cuts = new Map((thread.compactions ?? []).map((compaction) => [compaction.upTo, compaction]))
   let previousAuthor: ModelRef | null = null
   let previousRole: Message['role'] | null = null
   // The model whose name is showing for the current turn, so later steps can skip repeating it.
@@ -442,11 +453,10 @@ export function Transcript({ thread, models, live, running, approvals, questions
         running={running}
       />
       {(run || (lastInTurn && (nextUser >= 0 || !running))) && (hasUsage || run) && (
-        <div className="turn-note" title="Calculado com os tokens informados pelo provedor e os preços disponíveis; pode diferir da cobrança.">
-          {run && <span>Tempo: {formatElapsed(run.durationMs)} · </span>}
-          {hasUsage && <span>Tokens: {formatTokens(turnUsage.input)} entrada · {formatTokens(turnUsage.output)} saída{missingUsage ? ' (parcial)' : ''} · </span>}
-          {!hasUsage && <span>Tokens indisponíveis · </span>}
-          Custo estimado desta resposta: {!hasUsage || (!turnUsage.costComplete && turnUsage.cost === 0) ? 'preço indisponível' : `${formatEstimatedUsd(turnUsage.cost)}${turnUsage.costComplete ? '' : ' (parcial)'}`}
+        <div className="turn-note" title="Tempo, tokens e custo estimado desta resposta. Calculado com os tokens informados pelo provedor e os preços disponíveis; pode diferir da cobrança.">
+          {run && <span>{formatElapsed(run.durationMs)} · </span>}
+          {hasUsage ? <span>{formatTokens(turnUsage.input)} entrada · {formatTokens(turnUsage.output)} saída{missingUsage ? ' (parcial)' : ''} · </span> : <span>tokens indisponíveis · </span>}
+          {!hasUsage || (!turnUsage.costComplete && turnUsage.cost === 0) ? 'preço indisponível' : `${formatEstimatedUsd(turnUsage.cost)}${turnUsage.costComplete ? '' : ' (parcial)'}`}
         </div>
       )}
       </div>
@@ -457,6 +467,11 @@ export function Transcript({ thread, models, live, running, approvals, questions
   const nextModel = thread.model
   const liveHandoff = previousAuthor !== null && !sameModel(previousAuthor, nextModel)
   const liveContinues = thread.messages.at(-1)?.role === 'tool' && sameModel(namedInTurn, nextModel)
+
+  const withDividers = items.flatMap((item, index) => {
+    const cut = cuts.get(index)
+    return cut ? [<CompactionDivider key={`compaction-${cut.createdAt}`} summary={cut.summary} />, item] : [item]
+  })
 
   return (
     <div
@@ -469,7 +484,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
       }}
     >
       <div className="transcript-inner">
-        {items}
+        {withDividers}
 
         {liveTurn && (
           <article className={`turn assistant live${liveContinues ? ' continued' : ''}`}>

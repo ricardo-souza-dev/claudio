@@ -11,6 +11,7 @@ import {
   type Part,
   type PermissionMode,
   type PlanItem,
+  type Risk,
   type Question,
   type QuestionAnswer,
   type QuestionRequest,
@@ -20,10 +21,13 @@ import {
   type ToolResultPart,
   type UniEvent
 } from '../../shared/types'
-import { flattenHistory, newId, toolCallsOf } from '../providers/history'
+import { flattenHistory, newId, textOf, toolCallsOf } from '../providers/history'
 import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
-import { ASK_TOOL, permissionFor, PLAN_TOOL, type Tool } from '../tools/types'
+import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
+import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
 import { buildSystemPrompt } from './context'
+import { chooseCut, compactionOf } from '../../shared/compaction'
+import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcriptOf, viewOf } from './compaction'
 
 const MAX_AGENT_STEPS = 40
 const TITLE_LENGTH = 60
@@ -43,6 +47,15 @@ export interface RunnerDeps {
   loadAttachments?(messages: Message[], model: ModelInfo): Promise<Message[]>
   /** Called after each answer, so time estimates come from how this model really performs here. */
   recordSpeed?(ref: ModelRef, firstTokenMs: number, generatingMs: number, outputTokens: number): void
+  /** Appends a decision to the conversation's activity log. Must not throw. */
+  activity?(threadId: string, entry: ActivityInput): void
+}
+
+/** What an approval or a block decided about one call, filled in as the call moves through the checks. */
+interface CallTrace {
+  decision: ToolDecision
+  risk?: Risk
+  changes?: FileChange[]
 }
 
 interface TurnOptions {
@@ -158,6 +171,7 @@ export class Runner {
       await deps.save(thread)
       if (request.note) deps.emit({ type: 'notice', threadId: thread.id, text: request.note })
 
+      deps.activity?.(thread.id, { type: 'run', phase: 'start', model: request.model, mode: request.permissionMode })
       await this.runAgent(thread, request.model, request.permissionMode, request.effort, controller.signal)
     } catch (error) {
       if (!(error instanceof AbortedError) && !controller.signal.aborted) {
@@ -168,9 +182,51 @@ export class Runner {
       const assistantIds = thread.messages.slice(firstNewMessage).filter((message) => message.role === 'assistant').map((message) => message.id)
       if (assistantIds.length) (thread.runs ??= []).push({ assistantIds, durationMs: Math.max(0, Date.now() - runStartedAt) })
       thread.lastRun = controller.signal.aborted ? 'aborted' : failed ? 'error' : 'completed'
+      if (thread.messages.length > firstNewMessage || failed) deps.activity?.(thread.id, { type: 'run', phase: 'end', outcome: thread.lastRun, durationMs: Math.max(0, Date.now() - runStartedAt) })
       thread.updatedAt = Date.now()
       this.publish(thread)
       await deps.save(thread).catch(() => undefined)
+      this.active.delete(thread.id)
+      deps.emit({ type: 'run', threadId: thread.id, running: false })
+    }
+  }
+
+  /**
+   * Replaces the older part of the conversation with a summary, in what models receive. Nothing
+   * is removed from the thread. It holds the same lock as a run, so the two never overlap.
+   */
+  async compact(thread: Thread, ref: ModelRef): Promise<void> {
+    if (this.active.has(thread.id)) throw new Error('Esta conversa está em andamento. Pare a execução antes de compactar.')
+    const cut = chooseCut(thread)
+    if ('reason' in cut) throw new Error(cut.reason)
+    const controller = new AbortController()
+    this.active.set(thread.id, controller)
+    const { deps } = this
+    deps.emit({ type: 'run', threadId: thread.id, running: true })
+    try {
+      const { adapter, info } = await deps.resolveModel(ref)
+      const previous = compactionOf(thread)
+      const segment = thread.messages.slice(previous?.upTo ?? 0, cut.upTo)
+      const request: Message = { id: newId('m_'), role: 'user', createdAt: Date.now(), parts: [{ type: 'text', text: compactionRequestText(segment, previous?.summary ?? null, info) }] }
+      const result = await adapter.stream({ model: info, system: COMPACTION_SYSTEM, messages: [request], tools: [], replayRaw: false, effort: null, signal: controller.signal }, () => undefined)
+      if (controller.signal.aborted) return
+      const summary = textOf(result.parts).trim()
+      if (result.stop === 'refusal') throw new Error(`${info.label} recusou resumir esta conversa. Tente com outro modelo.`)
+      if (!summary) throw new Error(`${info.label} não devolveu um resumo. Tente com outro modelo.`)
+      if (summary.length >= transcriptOf(segment).length) throw new Error('O resumo não ficou menor que o trecho original, então nada foi alterado.')
+      const now = Date.now()
+      ;(thread.compactions ??= []).push({
+        upTo: cut.upTo, summary, createdAt: now, messageCount: thread.messages.length, model: ref, usage: result.usage,
+        contextAfter: estimateContextAfter(thread, cut.upTo, summary)
+      })
+      thread.updatedAt = now
+      this.publish(thread)
+      await deps.save(thread)
+      deps.activity?.(thread.id, { type: 'compact', upTo: cut.upTo, summarized: cut.upTo - (previous?.upTo ?? 0), model: ref, usage: result.usage })
+    } catch (error) {
+      if (error instanceof AbortedError || controller.signal.aborted) return
+      throw error
+    } finally {
       this.active.delete(thread.id)
       deps.emit({ type: 'run', threadId: thread.id, running: false })
     }
@@ -290,7 +346,7 @@ export class Runner {
         info,
         adapter,
         system: thread.system!,
-        messages: thread.messages,
+        messages: viewOf(thread),
         tools: turnTools,
         replayRaw: true,
         threadId: thread.id,
@@ -306,6 +362,7 @@ export class Runner {
       }
       const message = this.assistantMessage(outcome, ref, thread.id, !outcome.toolsDropped)
       thread.messages.push(message)
+      this.deps.activity?.(thread.id, { type: 'turn', model: message.model ?? ref, usage: message.usage, stop: message.stop })
       this.publish(thread)
       await this.deps.save(thread)
 
@@ -371,17 +428,29 @@ export class Runner {
     const message: Message = { id: newId('m_'), role: 'tool', parts: [], createdAt: Date.now() }
     thread.messages.push(message)
     for (const call of calls) {
+      const trace: CallTrace = { decision: 'auto' }
+      const startedAt = Date.now()
       const result = signal.aborted
         ? this.errorResult(call, 'Cancelado pelo usuário.')
-        : await this.executeCall(thread, call, tools, mode, signal)
+        : await this.executeCall(thread, call, tools, mode, signal, trace)
+      this.deps.activity?.(thread.id, {
+        type: 'tool', callId: call.id, tool: call.name, risk: trace.risk,
+        decision: signal.aborted && trace.decision === 'auto' && result.isError ? 'denied' : trace.decision,
+        input: call.invalid === undefined ? inputForLog(trace.risk, (call.input ?? undefined) as Record<string, unknown> | undefined) : undefined,
+        isError: result.isError === true, durationMs: Math.max(0, Date.now() - startedAt)
+      })
+      for (const change of trace.changes ?? []) this.deps.activity?.(thread.id, { type: 'change', id: newId('ch_'), callId: call.id, tool: call.name, ...change })
       message.parts.push(result)
       this.publish(thread)
     }
   }
 
-  private async executeCall(thread: Thread, call: ToolCallPart, tools: Tool[], mode: PermissionMode, signal: AbortSignal): Promise<ToolResultPart> {
+  private async executeCall(thread: Thread, call: ToolCallPart, tools: Tool[], mode: PermissionMode, signal: AbortSignal, trace: CallTrace): Promise<ToolResultPart> {
     const checked = this.checkCall(call, tools)
-    if ('error' in checked) return this.errorResult(call, checked.error)
+    if ('error' in checked) {
+      trace.decision = 'invalid'
+      return this.errorResult(call, checked.error)
+    }
     const { tool, input } = checked
     // Asking is itself waiting for the person, so it needs no permission, in any mode.
     if (tool.name === ASK_TOOL && this.deps.askUser) return this.ask(thread.id, call, (input as { questions: Question[] }).questions, signal)
@@ -389,27 +458,32 @@ export class Runner {
     // Sensitive writes share a risk category with sensitive reads. Planning must
     // block the operation itself, not just rely on its risk or earlier grants.
     if ((mode === 'plan' || mode === 'read-only') && !['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL].includes(tool.name)) {
+      trace.decision = 'blocked'
       return { ...this.errorResult(call, mode === 'plan'
         ? 'Bloqueado: apresente um plano e aguarde a aprovação antes de executar ações.'
         : 'Bloqueado: esta conversa está no modo somente leitura.'), denied: true }
     }
     const risk = tool.risk(input)
+    trace.risk = risk
     const permission = permissionFor(risk, mode, thread.allowedTools.includes(tool.name))
     if (permission === 'deny') {
+      trace.decision = 'blocked'
       return { ...this.errorResult(call, mode === 'plan' ? 'Bloqueado: apresente um plano e aguarde a aprovação antes de executar ações.' : 'Bloqueado: esta conversa está no modo somente leitura.'), denied: true }
     }
     if (permission === 'ask') {
       const approval: ApprovalRequest = { id: newId('a_'), callId: call.id, tool: tool.name, risk, preview: tool.preview(input) }
       const decision = await this.deps.requestApproval(thread.id, approval, signal)
       if (decision === 'deny') {
+        trace.decision = 'denied'
         return { ...this.errorResult(call, signal.aborted ? 'Cancelado pelo usuário.' : 'O usuário negou esta ação.'), denied: true }
       }
       if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
+      trace.decision = decision === 'allow-always' ? 'approved-always' : 'approved'
       if (decision === 'allow-always') thread.allowedTools.push(tool.name)
     }
     if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
     if (tool.name === PLAN_TOOL) thread.plan = (input as { items: PlanItem[] }).items
-    return this.run(tool, call, input, signal)
+    return this.run(tool, call, input, signal, trace)
   }
 
   private checkCall(call: ToolCallPart, tools: Tool[]): { tool: Tool; input: Record<string, unknown> } | { error: string } {
@@ -429,8 +503,9 @@ export class Runner {
     return { type: 'tool_result', callId: call.id, name: call.name, content }
   }
 
-  private async run(tool: Tool, call: ToolCallPart, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResultPart> {
-    const output = await tool.run(input, signal).catch((error: Error) => ({ content: error.message, isError: true }))
+  private async run(tool: Tool, call: ToolCallPart, input: Record<string, unknown>, signal: AbortSignal, trace: CallTrace): Promise<ToolResultPart> {
+    const output: ToolResult = await tool.run(input, signal).catch((error: Error) => ({ content: error.message, isError: true }))
+    if (output.changes?.length) trace.changes = output.changes
     return { type: 'tool_result', callId: call.id, name: call.name, content: output.content, ...(output.isError ? { isError: true } : {}) }
   }
 

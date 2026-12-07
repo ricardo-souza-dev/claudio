@@ -19,6 +19,12 @@ const api: UniApi = {
     test: call('providers.test')
   },
   models: { list: call('models.list') },
+  activity: { list: call('activity.list') },
+  spending: { list: call('spending.list') },
+  restore: {
+    list: call('restore.list'),
+    revert: call('restore.revert')
+  },
   threads: {
     list: call('threads.list'),
     get: call('threads.get'),
@@ -28,7 +34,7 @@ const api: UniApi = {
     setWorkspace: call('threads.setWorkspace'),
     setModel: call('threads.setModel')
   },
-  chat: { send: call('chat.send'), stop: call('chat.stop'), respond: call('chat.respond'), answer: call('chat.answer') },
+  chat: { send: call('chat.send'), compact: call('chat.compact'), stop: call('chat.stop'), respond: call('chat.respond'), answer: call('chat.answer') },
   mcp: { list: call('mcp.list'), add: call('mcp.add'), remove: call('mcp.remove'), reconnect: call('mcp.reconnect') },
   terminal: {
     list: call('terminal.list'), create: call('terminal.create'), read: call('terminal.read'),

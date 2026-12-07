@@ -3,9 +3,19 @@ import type { ToolSpec } from '../providers/types'
 
 export { ASK_TOOL, PLAN_TOOL } from '../../shared/types'
 
+/** A file the tool changed. Hashes are of the bytes; null means the file did not exist. */
+export interface FileChange {
+  path: string
+  before: string | null
+  after: string | null
+  /** False when the earlier content was not kept, so the change can't be undone. */
+  restorable: boolean
+}
+
 export interface ToolResult {
   content: string
   isError?: boolean
+  changes?: FileChange[]
 }
 
 export interface Tool extends ToolSpec {

@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FileText, Folder, FolderGit2, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { GitAction, GitFile, GitStatus, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
+import type { GitAction, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
+import { ActivityTab } from './ActivityTab'
 import { folderName, remoteErrorMessage, timeAgo } from './format'
 import { api } from './store'
 
@@ -856,10 +857,10 @@ function RepoBlock({
   )
 }
 
-export function ProjectPanel({ threadId, workspace, running, commitModel, onClose, onRunScript }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; onClose(): void; onRunScript(path: string): Promise<void> }) {
+export function ProjectPanel({ threadId, workspace, running, commitModel, models, onClose, onRunScript }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; onClose(): void; onRunScript(path: string): Promise<void> }) {
   const [found, setFound] = useState<ProjectRepos | null>(null)
   const [statuses, setStatuses] = useState<Record<string, GitStatus>>({})
-  const [tab, setTab] = useState<'git' | 'files'>('git')
+  const [tab, setTab] = useState<'git' | 'files' | 'activity'>('git')
   const [viewing, setViewing] = useState<Viewing | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
@@ -891,7 +892,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, onClos
 
   const repos = found?.repos ?? []
   const hasGit = repos.length > 0
-  const activeTab = hasGit ? tab : 'files'
+  const activeTab = hasGit || tab === 'activity' ? tab : 'files'
   const changes = repos.reduce((sum, repo) => sum + (statuses[repo.path]?.files.length ?? 0), 0)
   const missing = found?.uninitializedSubmodules ?? []
 
@@ -921,6 +922,9 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, onClos
           )}
           <button role="tab" aria-selected={activeTab === 'files'} className={activeTab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
             Arquivos
+          </button>
+          <button role="tab" aria-selected={activeTab === 'activity'} className={activeTab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>
+            Atividade
           </button>
         </div>
         <button className="icon-button" aria-label="Atualizar painel" title="Atualizar" onClick={() => void refresh()}>
@@ -958,6 +962,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, onClos
           repos.map((repo) => (
             <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} onStatus={reportStatus} onView={setViewing} />
           ))}
+        {activeTab === 'activity' && <ActivityTab threadId={threadId} running={running} refreshKey={refreshKey} models={models} />}
         {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
       </div>
       {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} />}
