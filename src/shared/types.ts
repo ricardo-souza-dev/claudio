@@ -25,6 +25,19 @@ export interface ModelPricing {
   input: number
   output: number
   cacheRead?: number
+  /** Writing a prompt to the cache, where the provider charges for it (Anthropic does). */
+  cacheWrite?: number
+  /** Dearer prices that apply once the prompt is larger than `above` tokens. Ascending. */
+  tiers?: PriceTier[]
+}
+
+export interface PriceTier {
+  /** The tier applies when the prompt has more tokens than this. */
+  above: number
+  input: number
+  output: number
+  cacheRead?: number
+  cacheWrite?: number
 }
 
 export interface ModelInfo extends ModelRef {
@@ -59,6 +72,8 @@ export interface Usage {
   input: number
   output: number
   cached?: number
+  /** Prompt tokens written to the cache. Counted inside `input`, and dearer than plain input on Anthropic. */
+  cacheWrite?: number
 }
 
 export type StopReason = 'end' | 'tool_use' | 'length' | 'refusal' | 'aborted' | 'error'
@@ -418,6 +433,8 @@ export interface Preferences {
   performanceProfile?: 'economy' | 'balanced' | 'performance'
   /** Ask before starting a turn whose estimated cost reaches this value. */
   warnCostUsd: number
+  /** Prices typed in by hand, by `provider/model`, for models the public catalog doesn't know. They win over the catalog. */
+  priceOverrides?: Record<string, ModelPricing>
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */

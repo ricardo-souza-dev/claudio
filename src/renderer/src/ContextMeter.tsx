@@ -110,6 +110,11 @@ export function ContextMeter({ messages, models, model, effort, compactions, com
                 <dt>Preço do modelo</dt>
                 <dd>
                   {formatUsd(model.pricing.input)} entrada · {formatUsd(model.pricing.output)} saída, por milhão
+                  {model.pricing.tiers?.map((tier) => (
+                    <span key={tier.above} className="meter-tier">
+                      Acima de {formatTokens(tier.above)} de contexto: {formatUsd(tier.input)} entrada · {formatUsd(tier.output)} saída
+                    </span>
+                  ))}
                 </dd>
               </>
             )}

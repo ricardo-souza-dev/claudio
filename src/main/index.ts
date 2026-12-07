@@ -185,6 +185,7 @@ async function start(): Promise<void> {
   handle('prefs.get', () => settings.prefs())
   handle('prefs.set', async (patch: Parameters<SettingsStore['setPrefs']>[0]) => {
     const prefs = await settings.setPrefs(patch)
+    if (patch.priceOverrides) emit({ type: 'models-changed' })
     nativeTheme.themeSource = prefs.theme
     return prefs
   })

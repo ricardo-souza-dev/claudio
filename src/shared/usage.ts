@@ -1,4 +1,4 @@
-import { modelKey, type Compaction, type Message, type ModelInfo, type ModelRef, type Usage } from './types'
+import { modelKey, type Compaction, type Message, type ModelInfo, type ModelPricing, type ModelRef, type Usage } from './types'
 
 export interface UsageSummary {
   input: number
@@ -12,10 +12,26 @@ export interface UsageSummary {
   costComplete: boolean
 }
 
-/** Estimated US dollars for one response, from prices per million tokens. */
-export function usageCost(usage: Usage, price: NonNullable<ModelInfo['pricing']>): number {
+export type EffectivePrice = Omit<ModelPricing, 'tiers'>
+
+/** The prices that apply to a prompt of this size: a larger prompt can fall in a dearer tier. */
+export function effectivePrice(price: ModelPricing, promptTokens: number): EffectivePrice {
+  const { tiers, ...base } = price
+  const tier = tiers?.findLast((candidate) => promptTokens > candidate.above)
+  if (!tier) return base
+  return { input: tier.input, output: tier.output, cacheRead: tier.cacheRead ?? base.cacheRead, cacheWrite: tier.cacheWrite ?? base.cacheWrite }
+}
+
+/**
+ * Estimated US dollars for one response, from prices per million tokens. `input` counts every
+ * prompt token, so cached reads and cache writes are taken out of it and priced on their own.
+ */
+export function usageCost(usage: Usage, price: ModelPricing): number {
+  const rate = effectivePrice(price, usage.input)
   const cached = usage.cached ?? 0
-  return ((usage.input - cached) * price.input + cached * (price.cacheRead ?? price.input) + usage.output * price.output) / 1_000_000
+  const written = usage.cacheWrite ?? 0
+  const fresh = Math.max(0, usage.input - cached - written)
+  return (fresh * rate.input + cached * (rate.cacheRead ?? rate.input) + written * (rate.cacheWrite ?? rate.input) + usage.output * rate.output) / 1_000_000
 }
 
 /** Every adapter reports `input` as all prompt tokens, cached or not, so one formula fits all. */

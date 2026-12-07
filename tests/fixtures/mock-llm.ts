@@ -287,7 +287,7 @@ export async function startMockLlm(): Promise<MockLlm> {
           })
         }
         if (path === '/openai/v1/models') return json(res, { object: 'list', data: [{ id: 'gpt-mock', object: 'model' }, { id: 'text-embedding-mock', object: 'model' }] })
-        if (path === '/compat/v1/models') return json(res, { object: 'list', data: [{ id: 'chat-mock', object: 'model' }, { id: 'chat-sem-ferramentas', object: 'model' }, { id: 'chat-sem-forca', object: 'model' }] })
+        if (path === '/compat/v1/models') return json(res, { object: 'list', data: [{ id: 'chat-mock', object: 'model' }, { id: 'chat-sem-ferramentas', object: 'model' }, { id: 'chat-sem-forca', object: 'model' }, { id: 'chat-sem-preco', object: 'model' }] })
         if (path === '/facts.json') return json(res, MODEL_FACTS)
         if (/^\/gemini\/v1(beta)?\/models$/.test(path)) {
           return json(res, { models: [{ name: 'models/gemini-mock', displayName: 'Gemini Simulado', supportedGenerationMethods: ['generateContent'], inputTokenLimit: 100000, outputTokenLimit: 8000 }] })

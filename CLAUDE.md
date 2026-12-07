@@ -37,7 +37,7 @@ Nenhum teste chama API real nem gera custo.
 | Caminho | O que tem |
 |---|---|
 | `src/shared/types.ts` | Formato canônico da conversa e contrato entre os processos (`UniApi`, `UniEvent`) |
-| `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado |
+| `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado (`effectivePrice` escolhe a faixa de preço pelo tamanho do prompt) |
 | `src/shared/auto-model.ts` | Escolha automática de modelo e estimativas de custo e tempo |
 | `src/main/index.ts` | Janela, segurança do Electron e canais IPC |
 | `src/main/store.ts` | Chaves criptografadas, preferências e conversas em JSON |
@@ -121,6 +121,14 @@ Estas decisões não são óbvias lendo o código, e quebrá-las causa falhas s�
 **Perfis:** `economy`, `balanced` e `performance` (`AutoModelOptions.profile`; `economyMode` antigo vira `economy`). Economia escolhe uma faixa mais barata e pode descer de modelo em trabalho leve ou normal quando o ativo custa mais que o dobro. Desempenho usa o mais forte dentro do teto. **Só no automático com perfil econômico** o pedido leva a instrução de resposta compacta (`COMPACT_RESPONSE_CONTEXT`) e a saída de comandos é reduzida. A força do modelo é independente do perfil.
 
 O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (com a razão e quantos tokens faltam, via `contextShortfall`) e avisa antes de o contexto chegar ao limite. `estimateTurn` calcula custo e tempo aproximados. A velocidade vem das respostas reais de cada modelo (`recordSpeed`). A classificação é por palavras-chave e tamanho, então é simples de propósito.
+
+### Preços e custo
+
+- `ModelPricing` pode ter `cacheWrite` e `tiers` (`above`: acima desse tamanho de prompt, vale o preço da faixa; a faixa mais alta aplicável ganha). O prompt inteiro é cobrado na faixa, não só o excedente. `usageCost` e `estimateTurn` usam `effectivePrice`.
+- `Usage.input` já inclui os tokens lidos do cache e os escritos nele; `cached` e `cacheWrite` são partes dele, cobradas a preço próprio. Só a Anthropic informa `cacheWrite` hoje.
+- O catálogo (`trimCatalog`) lê `cache_write`, `tiers` (formato `tier: { type: 'context', size }`) e o antigo `context_over_200k`. Mudou o que se guarda, então `FACTS_VERSION` subiu para 2 e o cache antigo é refeito.
+- `prefs.priceOverrides` (chave `modelKey`) vale mais que a API e o catálogo, e é editado em Ajustes → Custos (só entrada, saída e cache lido; faixas e escrita de cache não são editáveis na tela). Mudar emite `models-changed`.
+- **Não verificado:** preços e faixas vêm do models.dev e não foram conferidos contra a fatura de nenhum provedor.
 
 ### Compactação de conversa
 

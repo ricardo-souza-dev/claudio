@@ -1,4 +1,4 @@
-import type { ModelInfo, ModelListing, ModelRef, ProviderTest } from '../shared/types'
+import { modelKey, type ModelInfo, type ModelListing, type ModelRef, type ProviderTest } from '../shared/types'
 import { defaultEfforts, type ModelFactsStore } from './model-facts'
 import { createAdapter } from './providers/catalog'
 import type { ProviderAdapter } from './providers/types'
@@ -40,14 +40,16 @@ export class ModelDirectory {
   private async enrich(listed: ModelInfo): Promise<ModelInfo> {
     const speed = this.settings.speedOf(listed)
     const model = speed ? { ...listed, speed } : listed
+    // A price typed by hand wins over the catalog, which doesn't know every provider's models.
+    const typed = this.settings.prefs().priceOverrides?.[modelKey(model)]
     const facts = this.facts.lookup(model.provider, model.id)
-    if (!facts) return model
+    if (!facts) return typed ? { ...model, pricing: typed } : model
     const protocol = (await this.settings.connection(model.provider))?.protocol ?? 'openai-chat'
     return {
       ...model,
       contextWindow: model.contextWindow ?? facts.context,
       maxOutput: model.maxOutput ?? facts.output,
-      pricing: facts.pricing,
+      pricing: typed ?? facts.pricing,
       reasoning: facts.reasoning,
       supportsTools: facts.tools,
       imageInput: facts.imageInput,

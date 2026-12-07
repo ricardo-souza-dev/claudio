@@ -1905,6 +1905,47 @@ test('update settings show installed version without network access in developme
   await app.close()
 })
 
+test('prices typed by hand fill in models the catalog does not know, and can be removed', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await page.getByRole('button', { name: 'Custos', exact: true }).click()
+
+  // Only the model without a catalog price is offered, and it starts without a price.
+  await expect(page.getByRole('heading', { name: 'Preços dos modelos' })).toBeVisible()
+  await expect(page.locator('.price-row')).toHaveCount(1)
+  await expect(page.locator('.price-row')).toContainText('chat-sem-preco')
+
+  // A price that isn't a number is explained instead of saved.
+  await page.locator('.price-row').getByLabel(/^Entrada de/).fill('abc')
+  await page.locator('.price-row').getByLabel(/^Saída de/).fill('2')
+  await page.getByRole('button', { name: /^Salvar preço de/ }).click()
+  await expect(page.locator('.price-problem')).toBeVisible()
+  expect((await page.evaluate(() => window.uni.prefs.get())).priceOverrides ?? {}).toEqual({})
+
+  await page.locator('.price-row').getByLabel(/^Entrada de/).fill('0.5')
+  await page.locator('.price-row').getByLabel(/^Saída de/).fill('2')
+  await page.getByRole('button', { name: /^Salvar preço de/ }).click()
+  await expect(page.getByRole('button', { name: /^Remover preço de/ })).toBeVisible()
+
+  // The price reaches the model list, so cost stops being partial and automatic choice can use it.
+  const priced = async () =>
+    (await page.evaluate(() => window.uni.models.list())).models.find((model: { id: string }) => model.id === 'chat-sem-preco')?.pricing
+  await expect.poll(priced).toMatchObject({ input: 0.5, output: 2 })
+
+  // And it survives a restart.
+  await app.close()
+  const again = await launch()
+  await expect.poll(async () => (await again.page.evaluate(() => window.uni.models.list())).models.find((model: { id: string }) => model.id === 'chat-sem-preco')?.pricing).toMatchObject({ input: 0.5, output: 2 })
+
+  await again.page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await again.page.getByRole('button', { name: 'Custos', exact: true }).click()
+  await again.page.getByRole('button', { name: /^Remover preço de/ }).click()
+  await expect.poll(async () => (await again.page.evaluate(() => window.uni.models.list())).models.find((model: { id: string }) => model.id === 'chat-sem-preco')?.pricing).toBeUndefined()
+  expect([...problems, ...again.problems]).toEqual([])
+  await again.app.close()
+})
+
 test('PowerShell scripts: run buttons in the tree and filter open dedicated interactive terminals', async () => {
   test.skip(process.platform !== 'win32', 'Requires Windows PowerShell.')
   await mkdir(path.join(workspace, 'scripts'))
