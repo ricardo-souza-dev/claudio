@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { ApprovalDecision, ApprovalRequest, GitAction, ModelRef, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
+import { ActivityLog } from './activity'
 import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
@@ -96,6 +97,7 @@ async function start(): Promise<void> {
   await threads.load()
 
   const attachments = new AttachmentStore(dataDir)
+  const activity = new ActivityLog(dataDir)
   const facts = new ModelFactsStore(dataDir, undefined, () => emit({ type: 'models-changed' }))
   await facts.load()
   const models = new ModelDirectory(settings, facts)
@@ -137,6 +139,7 @@ async function start(): Promise<void> {
     save: (thread) => threads.save(thread),
     saveAttachments: (files) => attachments.save(files),
     loadAttachments: (messages, model) => attachments.load(messages, model),
+    activity: (threadId, entry) => void activity.record(threadId, entry),
     recordSpeed: (ref, firstTokenMs, generatingMs, outputTokens) => settings.recordSpeed(ref, firstTokenMs, generatingMs, outputTokens),
     requestApproval: (threadId: string, request: ApprovalRequest, signal: AbortSignal) =>
       new Promise<ApprovalDecision>((resolve) => {
@@ -218,6 +221,7 @@ async function start(): Promise<void> {
     runner.stop(id)
     terminals.closeThread(id)
     await threads.remove(id)
+    await activity.remove(id)
     return threads.list()
   })
   handle('threads.rename', async (id: string, title: string) => {

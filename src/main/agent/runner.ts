@@ -11,6 +11,7 @@ import {
   type Part,
   type PermissionMode,
   type PlanItem,
+  type Risk,
   type Question,
   type QuestionAnswer,
   type QuestionRequest,
@@ -23,6 +24,7 @@ import {
 import { flattenHistory, newId, toolCallsOf } from '../providers/history'
 import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
 import { ASK_TOOL, permissionFor, PLAN_TOOL, type Tool } from '../tools/types'
+import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
 import { buildSystemPrompt } from './context'
 
 const MAX_AGENT_STEPS = 40
@@ -43,6 +45,14 @@ export interface RunnerDeps {
   loadAttachments?(messages: Message[], model: ModelInfo): Promise<Message[]>
   /** Called after each answer, so time estimates come from how this model really performs here. */
   recordSpeed?(ref: ModelRef, firstTokenMs: number, generatingMs: number, outputTokens: number): void
+  /** Appends a decision to the conversation's activity log. Must not throw. */
+  activity?(threadId: string, entry: ActivityInput): void
+}
+
+/** What an approval or a block decided about one call, filled in as the call moves through the checks. */
+interface CallTrace {
+  decision: ToolDecision
+  risk?: Risk
 }
 
 interface TurnOptions {
@@ -158,6 +168,7 @@ export class Runner {
       await deps.save(thread)
       if (request.note) deps.emit({ type: 'notice', threadId: thread.id, text: request.note })
 
+      deps.activity?.(thread.id, { type: 'run', phase: 'start', model: request.model, mode: request.permissionMode })
       await this.runAgent(thread, request.model, request.permissionMode, request.effort, controller.signal)
     } catch (error) {
       if (!(error instanceof AbortedError) && !controller.signal.aborted) {
@@ -168,6 +179,7 @@ export class Runner {
       const assistantIds = thread.messages.slice(firstNewMessage).filter((message) => message.role === 'assistant').map((message) => message.id)
       if (assistantIds.length) (thread.runs ??= []).push({ assistantIds, durationMs: Math.max(0, Date.now() - runStartedAt) })
       thread.lastRun = controller.signal.aborted ? 'aborted' : failed ? 'error' : 'completed'
+      if (thread.messages.length > firstNewMessage || failed) deps.activity?.(thread.id, { type: 'run', phase: 'end', outcome: thread.lastRun, durationMs: Math.max(0, Date.now() - runStartedAt) })
       thread.updatedAt = Date.now()
       this.publish(thread)
       await deps.save(thread).catch(() => undefined)
@@ -306,6 +318,7 @@ export class Runner {
       }
       const message = this.assistantMessage(outcome, ref, thread.id, !outcome.toolsDropped)
       thread.messages.push(message)
+      this.deps.activity?.(thread.id, { type: 'turn', model: message.model ?? ref, usage: message.usage, stop: message.stop })
       this.publish(thread)
       await this.deps.save(thread)
 
@@ -371,17 +384,28 @@ export class Runner {
     const message: Message = { id: newId('m_'), role: 'tool', parts: [], createdAt: Date.now() }
     thread.messages.push(message)
     for (const call of calls) {
+      const trace: CallTrace = { decision: 'auto' }
+      const startedAt = Date.now()
       const result = signal.aborted
         ? this.errorResult(call, 'Cancelado pelo usuário.')
-        : await this.executeCall(thread, call, tools, mode, signal)
+        : await this.executeCall(thread, call, tools, mode, signal, trace)
+      this.deps.activity?.(thread.id, {
+        type: 'tool', callId: call.id, tool: call.name, risk: trace.risk,
+        decision: signal.aborted && trace.decision === 'auto' && result.isError ? 'denied' : trace.decision,
+        input: call.invalid === undefined ? inputForLog(trace.risk, (call.input ?? undefined) as Record<string, unknown> | undefined) : undefined,
+        isError: result.isError === true, durationMs: Math.max(0, Date.now() - startedAt)
+      })
       message.parts.push(result)
       this.publish(thread)
     }
   }
 
-  private async executeCall(thread: Thread, call: ToolCallPart, tools: Tool[], mode: PermissionMode, signal: AbortSignal): Promise<ToolResultPart> {
+  private async executeCall(thread: Thread, call: ToolCallPart, tools: Tool[], mode: PermissionMode, signal: AbortSignal, trace: CallTrace): Promise<ToolResultPart> {
     const checked = this.checkCall(call, tools)
-    if ('error' in checked) return this.errorResult(call, checked.error)
+    if ('error' in checked) {
+      trace.decision = 'invalid'
+      return this.errorResult(call, checked.error)
+    }
     const { tool, input } = checked
     // Asking is itself waiting for the person, so it needs no permission, in any mode.
     if (tool.name === ASK_TOOL && this.deps.askUser) return this.ask(thread.id, call, (input as { questions: Question[] }).questions, signal)
@@ -389,22 +413,27 @@ export class Runner {
     // Sensitive writes share a risk category with sensitive reads. Planning must
     // block the operation itself, not just rely on its risk or earlier grants.
     if ((mode === 'plan' || mode === 'read-only') && !['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL].includes(tool.name)) {
+      trace.decision = 'blocked'
       return { ...this.errorResult(call, mode === 'plan'
         ? 'Bloqueado: apresente um plano e aguarde a aprovação antes de executar ações.'
         : 'Bloqueado: esta conversa está no modo somente leitura.'), denied: true }
     }
     const risk = tool.risk(input)
+    trace.risk = risk
     const permission = permissionFor(risk, mode, thread.allowedTools.includes(tool.name))
     if (permission === 'deny') {
+      trace.decision = 'blocked'
       return { ...this.errorResult(call, mode === 'plan' ? 'Bloqueado: apresente um plano e aguarde a aprovação antes de executar ações.' : 'Bloqueado: esta conversa está no modo somente leitura.'), denied: true }
     }
     if (permission === 'ask') {
       const approval: ApprovalRequest = { id: newId('a_'), callId: call.id, tool: tool.name, risk, preview: tool.preview(input) }
       const decision = await this.deps.requestApproval(thread.id, approval, signal)
       if (decision === 'deny') {
+        trace.decision = 'denied'
         return { ...this.errorResult(call, signal.aborted ? 'Cancelado pelo usuário.' : 'O usuário negou esta ação.'), denied: true }
       }
       if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
+      trace.decision = decision === 'allow-always' ? 'approved-always' : 'approved'
       if (decision === 'allow-always') thread.allowedTools.push(tool.name)
     }
     if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')

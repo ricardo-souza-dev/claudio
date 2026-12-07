@@ -49,6 +49,7 @@ Nenhum teste chama API real nem gera custo.
 | `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
 | `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
+| `src/main/activity.ts` | Registro de atividade: um JSONL de acréscimo por conversa (execuções, respostas, chamadas e decisões) |
 | `src/main/providers/catalog.ts` | Provedores prontos e escolha do adaptador |
 | `src/main/providers/history.ts` | Regras de contexto: chamadas sem resposta, histórico em texto e ids |
 | `src/main/providers/anthropic.ts` | Protocolo Anthropic Messages |
@@ -116,6 +117,12 @@ Estas decisões não são óbvias lendo o código, e quebrá-las causa falhas s�
 **Perfis:** `economy`, `balanced` e `performance` (`AutoModelOptions.profile`; `economyMode` antigo vira `economy`). Economia escolhe uma faixa mais barata e pode descer de modelo em trabalho leve ou normal quando o ativo custa mais que o dobro. Desempenho usa o mais forte dentro do teto. **Só no automático com perfil econômico** o pedido leva a instrução de resposta compacta (`COMPACT_RESPONSE_CONTEXT`) e a saída de comandos é reduzida. A força do modelo é independente do perfil.
 
 O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (com a razão e quantos tokens faltam, via `contextShortfall`) e avisa antes de o contexto chegar ao limite. `estimateTurn` calcula custo e tempo aproximados. A velocidade vem das respostas reais de cada modelo (`recordSpeed`). A classificação é por palavras-chave e tamanho, então é simples de propósito.
+
+### Registro de atividade
+
+- Um arquivo `activity/<threadId>.jsonl` por conversa, só de acréscimo, fora do JSON da conversa e **nunca enviado a modelos**. Desenho em `docs/adr-0001-registro-de-atividade.md`.
+- Grava decisões (`auto`, `approved`, `approved-always`, `denied`, `blocked`, `invalid`), não conteúdo: textos longos viram `[N caracteres]` e, para risco `sensitive`, só o `path` é gravado. Falha de gravação nunca derruba o agente.
+- Apagar a conversa apaga o registro. Ainda não há tela para ele nem pontos de restauração (parte 2 do ADR).
 
 ### Anexos
 
