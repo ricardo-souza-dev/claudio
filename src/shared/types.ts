@@ -2,7 +2,7 @@
 // and from these types, which is what lets one thread pass between models.
 
 import type { ActivityEntry } from './activity'
-import type { SpendRecord } from './spending'
+import type { SpendData } from './spending'
 
 export type Protocol = 'anthropic' | 'openai-responses' | 'openai-chat' | 'gemini'
 
@@ -436,6 +436,8 @@ export interface Preferences {
   warnCostUsd: number
   /** Prices typed in by hand, by `provider/model`, for models the public catalog doesn't know. They win over the catalog. */
   priceOverrides?: Record<string, ModelPricing>
+  /** What the person pays each month for a subscription, in US dollars, to compare with API prices. */
+  planUsd?: number
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */
@@ -496,7 +498,7 @@ export interface UniApi {
   }
   spending: {
     /** Every paid model call in every saved conversation; prices are applied by the screen. */
-    list(): Promise<SpendRecord[]>
+    list(): Promise<SpendData>
   }
   activity: {
     /** The most recent entries of the conversation's activity log, oldest first. */

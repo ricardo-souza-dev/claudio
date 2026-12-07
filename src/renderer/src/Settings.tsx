@@ -526,7 +526,7 @@ export function Settings(props: SettingsProps) {
           {tab === 'mcp' && <McpTab mcp={props.mcp} onMcp={props.onMcp} />}
           {tab === 'memory' && <MemoryTab prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'costs' && <CostsTab models={props.models} prefs={props.prefs} onPrefs={props.onPrefs} />}
-          {tab === 'spending' && <SpendingTab models={props.models} />}
+          {tab === 'spending' && <SpendingTab models={props.models} prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'updates' && <Updates />}
         </div>
       </div>

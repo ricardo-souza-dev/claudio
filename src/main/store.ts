@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { SpendRecord } from '../shared/spending'
+import type { SpendData, SpendRecord, SpendTask } from '../shared/spending'
 import { modelKey, NEW_THREAD_TITLE, type ModelRef, type ModelSpeed, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary } from '../shared/types'
 import { PROVIDER_CATALOG } from './providers/catalog'
 import type { ProviderConnection } from './providers/types'
@@ -287,21 +287,29 @@ export class ThreadStore {
     return thread
   }
 
-  /** Every paid model call in every saved conversation, summaries of compaction included. */
-  async spendRecords(): Promise<SpendRecord[]> {
+  /** Every paid model call in every saved conversation (compaction summaries included), and the requests they answer. */
+  async spendRecords(): Promise<SpendData> {
     const records: SpendRecord[] = []
+    const tasks: SpendTask[] = []
     for (const id of this.summaries.keys()) {
       const thread = await this.get(id).catch(() => null)
       if (!thread) continue
       const base = { threadId: thread.id, workspace: thread.workspace }
+      let taskId: string | null = null
       for (const message of thread.messages) {
-        if (message.role === 'assistant' && message.usage) records.push({ ...base, at: message.createdAt, model: message.model, usage: message.usage })
+        if (message.role === 'user') {
+          taskId = message.id
+          const text = message.parts.flatMap((part) => (part.type === 'text' && !part.appContext ? [part.text] : [])).join(' ').replace(/\s+/g, ' ').trim()
+          tasks.push({ id: message.id, threadId: thread.id, title: thread.title, text: text.slice(0, 160), at: message.createdAt })
+        } else if (message.role === 'assistant' && message.usage) {
+          records.push({ ...base, at: message.createdAt, model: message.model, usage: message.usage, taskId })
+        }
       }
       for (const compaction of thread.compactions ?? []) {
-        if (compaction.usage) records.push({ ...base, at: compaction.createdAt, model: compaction.model, usage: compaction.usage })
+        if (compaction.usage) records.push({ ...base, at: compaction.createdAt, model: compaction.model, usage: compaction.usage, taskId: null })
       }
     }
-    return records
+    return { records, tasks }
   }
 
   async create(workspace: string | null, model: ModelRef | null): Promise<Thread> {

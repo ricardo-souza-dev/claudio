@@ -3543,3 +3543,5 @@ button.chip:hover {
 .segmented { display: inline-flex; gap: 2px; margin: 8px 0; padding: 2px; border-radius: 8px; background: rgba(128,128,128,.15); }
 .segmented button { border: 0; background: transparent; color: inherit; padding: 4px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
 .segmented button.on { background: var(--accent, #3b82f6); color: #fff; }
+.plan-compare-form { display: flex; gap: 8px; align-items: flex-end; margin: 8px 0; }
+.spend-table th { max-width: 260px; }

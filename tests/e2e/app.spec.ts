@@ -1972,6 +1972,23 @@ test('spending tab totals saved conversations by period and by project', async (
   await expect(projects.getByRole('row')).toHaveCount(1)
   await expect(projects).toContainText(path.basename(workspace))
   await expect(projects).toContainText('1 conversa')
+  // Each request of the person is a task with the cost of all its responses.
+  const tasks = page.getByRole('table', { name: 'Tarefas mais caras' })
+  await expect(tasks.getByRole('row')).toHaveCount(2)
+  await expect(tasks.getByRole('row', { name: /primeira pergunta/ })).toContainText('1 resp.')
+  await expect(page.getByText('2 tarefas;')).toBeVisible()
+
+  // The monthly plan is compared with this month's API cost, and is kept after a restart.
+  await expect(page.getByLabel('Comparação com o plano')).toHaveCount(0)
+  await page.getByLabel('Plano, em US$ por mês').fill('abc')
+  await expect(page.getByRole('button', { name: 'Salvar plano' })).toBeDisabled()
+  await page.getByLabel('Plano, em US$ por mês').fill('100')
+  await page.getByRole('button', { name: 'Salvar plano' }).click()
+  const comparison = page.getByLabel('Comparação com o plano')
+  await expect(comparison).toContainText('Uso deste mês pela API')
+  await expect(comparison).toContainText('Seu plano')
+  await expect(comparison).toContainText('US$')
+  expect((await page.evaluate(() => window.uni.prefs.get())).planUsd).toBe(100)
   expect(problems).toEqual([])
   await app.close()
 })

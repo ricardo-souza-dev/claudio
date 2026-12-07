@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { previousStart, spendByPeriod, spendByProject, startOf, totalOf, type SpendRecord } from '../src/shared/spending'
+import { comparePlan, previousStart, spendByPeriod, spendByProject, spendByTask, startOf, totalOf, type SpendRecord } from '../src/shared/spending'
 import type { ModelInfo } from '../src/shared/types'
 
 const model = (id: string, input?: number): ModelInfo => ({ id, provider: 'p', label: id, providerName: 'P', pricing: input === undefined ? undefined : { input, output: input * 5 } })
 const models = [model('barato', 1), model('sem-preco')]
 const at = (y: number, m: number, d: number, h = 12): number => new Date(y, m - 1, d, h).getTime()
-const rec = (when: number, id: string, workspace: string | null, input = 1_000_000, output = 0, threadId = 't1'): SpendRecord => ({
-  at: when, threadId, workspace, model: { provider: 'p', id }, usage: { input, output }
+const rec = (when: number, id: string, workspace: string | null, input = 1_000_000, output = 0, threadId = 't1', taskId: string | null = null): SpendRecord => ({
+  at: when, threadId, workspace, taskId, model: { provider: 'p', id }, usage: { input, output }
 })
 
 describe('gastos por período', () => {
@@ -53,5 +53,54 @@ describe('gastos por período', () => {
     expect(projects[0].cost).toBeCloseTo(5, 6)
     expect(spendByProject(records, models, null)).toHaveLength(4)
     expect(totalOf(projects).responses).toBe(5)
+  })
+})
+
+describe('gastos por tarefa', () => {
+  const now = at(2026, 12, 9)
+  const task = (id: string, text: string, when = now) => ({ id, threadId: 't1', title: 'Conversa', text, at: when })
+
+  it('adds up every response of a request and ranks the dearest first', () => {
+    const records = [
+      rec(now, 'barato', 'a', 1_000_000, 0, 't1', 'u1'),
+      rec(now, 'barato', 'a', 1_000_000, 0, 't1', 'u1'),
+      rec(now, 'barato', 'a', 500_000, 0, 't1', 'u2'),
+      rec(now, 'barato', 'a', 700_000, 0, 't1', null)
+    ]
+    const report = spendByTask({ records, tasks: [task('u1', 'refatorar'), task('u2', 'oi')] }, models, null, 5)
+    expect(report.top.map((item) => [item.task.text, item.responses])).toEqual([['refatorar', 2], ['oi', 1]])
+    expect(report.top[0].cost).toBeCloseTo(2, 6)
+    expect(report.count).toBe(2)
+    expect(report.average).toBeCloseTo(1.25, 6)
+  })
+
+  it('limits the list, respects the interval and leaves out tasks without a price from the average', () => {
+    const records = [
+      rec(now, 'barato', 'a', 1_000_000, 0, 't1', 'u1'),
+      rec(now, 'sem-preco', 'a', 1_000_000, 0, 't1', 'u2'),
+      rec(at(2026, 10, 1), 'barato', 'a', 9_000_000, 0, 't1', 'u3')
+    ]
+    const data = { records, tasks: [task('u1', 'a'), task('u2', 'b'), task('u3', 'c')] }
+    const report = spendByTask(data, models, at(2026, 12, 1), 1)
+    expect(report.top).toHaveLength(1)
+    expect(report.count).toBe(2)
+    expect(report.average).toBeCloseTo(1, 6)
+    expect(spendByTask(data, models, at(2026, 12, 1), 5).top.find((item) => item.task.id === 'u2')?.unpriced).toBe(1)
+    expect(spendByTask({ records: [], tasks: [] }, models, null, 5)).toEqual({ top: [], count: 0, average: null })
+  })
+})
+
+describe('comparação com o plano', () => {
+  it('projects the month from the pace so far', () => {
+    // Ten days into a 31-day month: 50 dollars so far is 155 at this pace.
+    const result = comparePlan(50, 100, at(2026, 12, 11, 0))
+    expect(result.projected).toBeCloseTo(155, 6)
+    expect(result.difference).toBeCloseTo(55, 6)
+  })
+
+  it('does not project from the first days, and says how far from the plan the spending already is', () => {
+    const result = comparePlan(30, 100, at(2026, 12, 2, 0))
+    expect(result.projected).toBeNull()
+    expect(result.difference).toBe(-70)
   })
 })
