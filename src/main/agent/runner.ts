@@ -23,7 +23,7 @@ import {
 } from '../../shared/types'
 import { flattenHistory, newId, toolCallsOf } from '../providers/history'
 import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
-import { ASK_TOOL, permissionFor, PLAN_TOOL, type Tool } from '../tools/types'
+import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
 import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
 import { buildSystemPrompt } from './context'
 
@@ -53,6 +53,7 @@ export interface RunnerDeps {
 interface CallTrace {
   decision: ToolDecision
   risk?: Risk
+  changes?: FileChange[]
 }
 
 interface TurnOptions {
@@ -395,6 +396,7 @@ export class Runner {
         input: call.invalid === undefined ? inputForLog(trace.risk, (call.input ?? undefined) as Record<string, unknown> | undefined) : undefined,
         isError: result.isError === true, durationMs: Math.max(0, Date.now() - startedAt)
       })
+      for (const change of trace.changes ?? []) this.deps.activity?.(thread.id, { type: 'change', callId: call.id, tool: call.name, ...change })
       message.parts.push(result)
       this.publish(thread)
     }
@@ -438,7 +440,7 @@ export class Runner {
     }
     if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
     if (tool.name === PLAN_TOOL) thread.plan = (input as { items: PlanItem[] }).items
-    return this.run(tool, call, input, signal)
+    return this.run(tool, call, input, signal, trace)
   }
 
   private checkCall(call: ToolCallPart, tools: Tool[]): { tool: Tool; input: Record<string, unknown> } | { error: string } {
@@ -458,8 +460,9 @@ export class Runner {
     return { type: 'tool_result', callId: call.id, name: call.name, content }
   }
 
-  private async run(tool: Tool, call: ToolCallPart, input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResultPart> {
-    const output = await tool.run(input, signal).catch((error: Error) => ({ content: error.message, isError: true }))
+  private async run(tool: Tool, call: ToolCallPart, input: Record<string, unknown>, signal: AbortSignal, trace: CallTrace): Promise<ToolResultPart> {
+    const output: ToolResult = await tool.run(input, signal).catch((error: Error) => ({ content: error.message, isError: true }))
+    if (output.changes?.length) trace.changes = output.changes
     return { type: 'tool_result', callId: call.id, name: call.name, content: output.content, ...(output.isError ? { isError: true } : {}) }
   }
 

@@ -1,6 +1,6 @@
 # ADR 0001: Registro de atividade e pontos de restauração
 
-Status: proposto (2026-12-07). O registro (parte 1) está implementado; os pontos de restauração (parte 2) ainda não.
+Status: aceito (2026-12-07). O registro (parte 1) e o núcleo dos pontos de restauração (parte 2) estão implementados. Falta a tela.
 
 ## Contexto
 
@@ -25,12 +25,15 @@ Ideias de governança de IA (rastreabilidade, telemetria por agente, níveis de 
 - O registro acompanha a conversa: apagar a conversa apaga o registro.
 - Nada de rede e nada de telemetria para fora da máquina.
 
-### Parte 2: pontos de restauração (a fazer)
+### Parte 2: pontos de restauração (implementado, sem tela)
 
 - Antes de `write_file` e `edit_file`, guardar o conteúdo anterior em `restore/<sha256>` (nomeado pelo conteúdo, como os anexos) e um evento `change` no registro com caminho, hash antes e hash depois. Arquivo novo tem "antes" vazio.
 - Reverter um passo restaura o "antes", **só se** o arquivo ainda tem o hash "depois". Se a pessoa mexeu depois, avisa em vez de sobrescrever.
 - Comandos (`run_command`) não são revertidos: o registro só diz que rodaram. Isso fica explícito na interface.
 - Sem Git, funciona igual. Com Git, não substitui o `git`.
+- **Arquivos que costumam guardar segredos nunca são copiados** para `restore/`: a alteração é registrada com `restorable: false` e não pode ser desfeita. Preferimos isso a deixar uma cópia de um `.env` numa pasta que ninguém considera sensível.
+- Desfazer percorre o registro do fim para o começo, então uma cadeia de edições no mesmo arquivo volta ao estado inicial. Cada tentativa gera um evento `revert`, e uma alteração já desfeita não é desfeita de novo.
+- Os blocos em `restore/` são compartilhados entre conversas (nomeados por conteúdo) e hoje não são apagados com a conversa.
 
 ### Fora de escopo agora
 

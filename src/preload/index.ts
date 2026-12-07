@@ -19,6 +19,10 @@ const api: UniApi = {
     test: call('providers.test')
   },
   models: { list: call('models.list') },
+  restore: {
+    list: call('restore.list'),
+    revert: call('restore.revert')
+  },
   threads: {
     list: call('threads.list'),
     get: call('threads.get'),

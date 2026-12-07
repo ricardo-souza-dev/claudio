@@ -399,6 +399,27 @@ export interface Preferences {
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */
+export type RevertStatus = 'restored' | 'removed' | 'changed-since' | 'no-backup' | 'unrestorable' | 'already' | 'error'
+
+export interface RevertResult {
+  callId: string
+  path: string
+  status: RevertStatus
+  message?: string
+}
+
+/** A file the agent changed, with enough to undo it. Hashes are of the bytes; null means no file. */
+export interface ChangeRecord {
+  callId: string
+  tool: string
+  at: number
+  path: string
+  before: string | null
+  after: string | null
+  restorable: boolean
+  reverted: boolean
+}
+
 export interface UniApi {
   platform: string
   updates: {
@@ -430,6 +451,11 @@ export interface UniApi {
     rename(id: string, title: string): Promise<void>
     setWorkspace(id: string, workspace: string | null): Promise<Thread>
     setModel(id: string, model: ModelRef): Promise<void>
+  }
+  restore: {
+    list(threadId: string): Promise<ChangeRecord[]>
+    /** Undoes the given calls, or every change not yet undone when no ids are given. */
+    revert(threadId: string, callIds?: string[]): Promise<RevertResult[]>
   }
   chat: {
     send(request: SendRequest): Promise<void>

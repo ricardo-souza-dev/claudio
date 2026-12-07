@@ -128,6 +128,15 @@ describe('o agente registra o que decidiu', () => {
     expect(tools()[0]).toMatchObject({ decision: 'invalid', isError: true })
   })
 
+  it('records the files a write changed, with hashes and no content', async () => {
+    await writeFile(path.join(workspace, 'a.txt'), 'antes')
+    await run('allow', 'ferramenta: write_file {"path":"a.txt","content":"depois"}')
+    const change = log.find((entry) => entry.type === 'change')
+    expect(change).toMatchObject({ tool: 'write_file', path: 'a.txt', restorable: false })
+    expect(change).toMatchObject({ before: expect.stringMatching(/^[a-f0-9]{64}$/), after: expect.stringMatching(/^[a-f0-9]{64}$/) })
+    expect(JSON.stringify(change)).not.toContain('depois')
+  })
+
   it('never records what was inside a sensitive file write', async () => {
     await run('allow', 'ferramenta: write_file {"path":".env","content":"SEGREDO=1"}', 'auto')
     expect(tools()[0]).toMatchObject({ risk: 'sensitive', decision: 'approved', input: { path: '.env' } })

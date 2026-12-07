@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { ApprovalDecision, ApprovalRequest, GitAction, ModelRef, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
 import { ActivityLog } from './activity'
+import { changesFrom, revertChanges, RestoreStore } from './restore'
 import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
@@ -98,6 +99,7 @@ async function start(): Promise<void> {
 
   const attachments = new AttachmentStore(dataDir)
   const activity = new ActivityLog(dataDir)
+  const restore = new RestoreStore(dataDir)
   const facts = new ModelFactsStore(dataDir, undefined, () => emit({ type: 'models-changed' }))
   await facts.load()
   const models = new ModelDirectory(settings, facts)
@@ -129,7 +131,7 @@ async function start(): Promise<void> {
   const pendingApprovals = new Map<string, (decision: ApprovalDecision) => void>()
   const pendingQuestions = new Map<string, (answers: QuestionAnswer[] | null) => void>()
 
-  const toolsFor = (workspace: string | null) => [...(workspace ? workspaceTools(workspace) : []), ...mcp.tools()]
+  const toolsFor = (workspace: string | null) => [...(workspace ? workspaceTools(workspace, restore) : []), ...mcp.tools()]
 
   const runner = new Runner({
     resolveModel: (ref) => models.resolve(ref),
@@ -257,6 +259,15 @@ async function start(): Promise<void> {
     if (updates.isInstalling) throw new Error('O Claudio está reiniciando para atualizar. Aguarde a reabertura.')
     if (runner.isRunning(thread.id)) throw new Error('Esta conversa já está em andamento.')
     void runner.send(thread, request).then(() => emit({ type: 'threads', threads: threads.list() }))
+  })
+  handle('restore.list', async (threadId: string) => changesFrom(await activity.read(threadId)))
+  handle('restore.revert', async (threadId: string, callIds?: string[]) => {
+    if (runner.isRunning(threadId)) throw new Error('Pare a execução antes de desfazer alterações.')
+    const thread = await threads.get(threadId)
+    if (!thread?.workspace) throw new Error('Esta conversa não tem pasta de projeto.')
+    const wanted = callIds ? new Set(callIds) : null
+    const changes = changesFrom(await activity.read(threadId)).filter((change) => !wanted || wanted.has(change.callId))
+    return revertChanges(thread.workspace, restore, changes, (entry) => void activity.record(threadId, entry))
   })
   handle('chat.stop', (threadId: string) => runner.stop(threadId))
   handle('chat.respond', (_threadId: string, approvalId: string, decision: ApprovalDecision) => {

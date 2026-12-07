@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ApprovalPreview } from '../../shared/types'
-import { ASK_TOOL, PLAN_TOOL, type Tool, type ToolResult } from './types'
+import { createHash } from 'node:crypto'
+import { ASK_TOOL, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from './types'
 
 const DEFAULT_READ_LINES = 400
 const MAX_READ_LINES = 1000
@@ -237,7 +238,28 @@ function runCommand(command: string, cwd: string, timeoutMs: number, signal: Abo
 const pathPreview = (input: Record<string, unknown>): ApprovalPreview => ({ kind: 'path', path: asString(input, 'path') })
 
 /** The tools every model gets when a conversation has a folder. */
-export function workspaceTools(root: string): Tool[] {
+/** Where the earlier content of changed files goes, so the change can be undone. */
+export interface BackupSink {
+  put(bytes: Buffer): Promise<string>
+}
+
+const hashOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+
+/** Writes a file and describes the change. Files that often hold secrets are never copied aside. */
+async function writeTracked(file: string, shown: string, bytes: Buffer, backup: BackupSink | undefined): Promise<FileChange> {
+  const previous = await readFile(file).catch(() => null)
+  let before: string | null = null
+  let restorable = true
+  if (previous) {
+    before = hashOf(previous)
+    if (backup && !isSensitivePath(shown)) await backup.put(previous).catch(() => { restorable = false })
+    else restorable = false
+  }
+  await writeFile(file, bytes)
+  return { path: shown, before, after: hashOf(bytes), restorable }
+}
+
+export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
   const tools: Tool[] = [
     {
       name: PLAN_TOOL,
@@ -414,8 +436,8 @@ export function workspaceTools(root: string): Tool[] {
       async run(input) {
         const file = await resolveInside(root, asString(input, 'path'))
         await mkdir(path.dirname(file), { recursive: true })
-        await writeFile(file, asString(input, 'content'), 'utf8')
-        return { content: `Arquivo gravado: ${asString(input, 'path')}` }
+        const change = await writeTracked(file, asString(input, 'path'), Buffer.from(asString(input, 'content'), 'utf8'), backup)
+        return { content: `Arquivo gravado: ${asString(input, 'path')}`, changes: [change] }
       }
     },
     {
@@ -451,8 +473,8 @@ export function workspaceTools(root: string): Tool[] {
         // Function replacers keep "$&" and friends in new_string literal.
         const newText = asString(input, 'new_string')
         const updated = input.replace_all === true ? current.split(oldText).join(newText) : current.replace(oldText, () => newText)
-        await writeFile(file, updated, 'utf8')
-        return { content: `Arquivo editado: ${asString(input, 'path')} (${count} ${count === 1 ? 'troca' : 'trocas'})` }
+        const change = await writeTracked(file, asString(input, 'path'), Buffer.from(updated, 'utf8'), backup)
+        return { content: `Arquivo editado: ${asString(input, 'path')} (${count} ${count === 1 ? 'troca' : 'trocas'})`, changes: [change] }
       }
     },
     {

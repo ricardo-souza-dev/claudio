@@ -17,6 +17,8 @@ export type ActivityEntry =
   | (Base & { type: 'run'; phase: 'start'; model: ModelRef; mode: PermissionMode })
   | (Base & { type: 'run'; phase: 'end'; outcome: 'completed' | 'aborted' | 'error'; durationMs: number })
   | (Base & { type: 'turn'; model: ModelRef; usage?: Usage; stop?: StopReason })
+  | (Base & { type: 'change'; callId: string; tool: string; path: string; before: string | null; after: string | null; restorable: boolean })
+  | (Base & { type: 'revert'; callId: string; path: string; status: string })
   | (Base & { type: 'tool'; callId: string; tool: string; risk?: Risk; decision: ToolDecision; input?: unknown; isError: boolean; durationMs: number })
 
 /** What callers pass in: version and time are added when it is written. */
