@@ -4,7 +4,7 @@ App desktop em Electron para desenvolvedores que reúne vários provedores de IA
 
 **Meta do produto:** ser a ferramenta preferida dos desenvolvedores. Na hora de priorizar, pese o que faz um dev confiar e adotar: instalação, poder desfazer, sessões longas e custo visível.
 
-**Situação em 2026-11-22:** versão 1.0.18, tudo publicado na branch `main` (último commit em 2026-11-09). O agente foi testado de ponta a ponta contra um servidor simulado. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático e avisos de contexto.
+**Situação em 2026-12-07:** versão publicada 1.0.18 (2026-11-09). A 1.1.0 está preparada (pull request aberto, ainda não publicada) e traz pontos de restauração, registro de atividade, compactação, abas Atividade e Gastos, preço por faixa e notificações. Esses recursos só foram testados contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. O agente foi testado de ponta a ponta contra um servidor simulado. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático e avisos de contexto.
 
 ## Comandos
 
@@ -275,7 +275,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - **MCP por HTTP e SSE:** só o transporte stdio foi exercitado contra um servidor real.
 - **Fallback de recusa:** só o formato do pedido foi testado, não a resposta real da API.
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
-- **Primeira execução dos workflows no GitHub** (release e site), instalador e atualizador entre versões instaladas, e a assinatura do app.
+- **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (releases v1.0.2, v1.0.5, v1.0.11 e v1.0.18 publicadas, com várias tags intermediárias que falharam, causa não investigada), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
 
 **Falha intermitente em aberto (MCP):** em `MCP: a real server becomes available to any model, with approval`, a suíte completa no Linux falhou uma vez em `getByText('2 ferramentas')` no passo em que o app é reaberto e o servidor MCP salvo precisa reconectar (`tests/e2e/app.spec.ts:804`). Sozinho, o teste passou 3 de 3. A causa não foi investigada: pode ser corrida na reconexão sob carga ou o tempo de 20 s. Se aparecer em uso real, o sintoma seria o servidor não voltar depois de reabrir o app.
@@ -292,7 +292,7 @@ Em ordem de prioridade:
 4. **Saída de comandos ao vivo.** Os terminais da pessoa já mostram a saída ao vivo, mas o `run_command` do agente só devolve o resultado quando o comando termina.
 5. **Chrome de primeira classe.** Validar os atalhos, repassar imagens de ferramentas MCP aos modelos, que hoje são omitidas, e avaliar uma extensão própria, com permissão por site e capturas de tela na conversa.
 6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
-7. **Distribuição, o que falta.** O instalador e o atualizador do Windows existem, mas os workflows nunca rodaram no GitHub e ainda não há release publicada. Falta assinar o app e validar macOS e Linux.
+7. **Distribuição, o que falta.** O instalador e o atualizador do Windows existem, mas a release já foi publicada no GitHub (última: 1.0.18, de 2026-11-09), mas muitas execuções do workflow falharam e a causa não foi investigada. Falta assinar o app e validar macOS e Linux.
 8. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
 9. **Git mais completo.** Revisar e aprovar PRs, resolver conflitos e editar arquivos direto no painel.
 10. **OAuth para MCP remoto.** Hoje só há cabeçalhos fixos, e muitos servidores remotos exigem OAuth.

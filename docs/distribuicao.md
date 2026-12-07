@@ -8,7 +8,7 @@
 - Download e instalação dependem de cliques separados. Não instala ao fechar o app nem reinicia sozinho. A instalação é recusada enquanto qualquer agente estiver trabalhando, inclusive durante a gravação final da conversa.
 - Rascunhos e releases marcadas como pré-lançamento não entram no canal atual. A prévia usa versões numéricas, como `0.1.0`, publicadas como releases normais e identificadas como versão de testes no texto.
 
-**Preparado não significa publicado:** é necessário enviar o código ao GitHub, habilitar Pages e publicar uma release antes de oferecer download. Os workflows ainda precisam de uma primeira execução no GitHub.
+**Preparado não significa publicado:** é necessário enviar o código ao GitHub, habilitar Pages e publicar uma release antes de oferecer download. O workflow de release já rodou no GitHub e publicou as versões 1.0.2, 1.0.5, 1.0.11 e 1.0.18; várias tags intermediárias falharam e a causa não foi investigada. O workflow de site e a atualização entre versões instaladas ainda não foram conferidos.
 
 ## Ver o site localmente
 
