@@ -16,6 +16,29 @@ it('builds without electron-builder publishing and uploads only through the cont
   expect(uploader).not.toContain('--clobber')
 })
 
+it('can be started by hand on main, and creates the tag only after the checks and the build', async () => {
+  const workflow = await readFile('.github/workflows/release.yml', 'utf8')
+  expect(workflow).toContain('workflow_dispatch:')
+  expect(workflow).toContain("refs/heads/main")
+  const at = (text: string): number => {
+    const index = workflow.indexOf(text)
+    expect(index, text).toBeGreaterThan(-1)
+    return index
+  }
+  const checks = at('run: npm run test:e2e')
+  const build = at('electron-builder --win nsis --x64 --publish never')
+  const tag = at('git push origin "refs/tags/$env:RELEASE_TAG"')
+  const upload = at('run: ./scripts/upload-release.ps1')
+  expect(checks).toBeLessThan(build)
+  expect(build).toBeLessThan(tag)
+  expect(tag).toBeLessThan(upload)
+  // Only the manual start creates a tag: a pushed tag already exists.
+  expect(workflow).toContain("if: github.event_name == 'workflow_dispatch'")
+  // The tag never moves: one that exists on another commit stops the run.
+  expect(workflow).toContain('já existe em outro commit')
+  expect(await readFile('scripts/upload-release.ps1', 'utf8')).toContain('$env:RELEASE_TAG')
+})
+
 // Exercise the real Windows PowerShell 5.1 parser and control flow, never GitHub or git pushes.
 describe.skipIf(process.platform !== 'win32')('Windows release script', () => {
   let root: string

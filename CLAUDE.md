@@ -187,7 +187,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 
 - **Terminais são só da pessoa:** `TerminalService` não é ferramenta do agente. O ambiente do shell perde `*_API_KEY`, `*_AUTH_TOKEN`, `*_SECRET`, `ELECTRON_*` e `CLAUDIO_*`. O diretório inicial passa por `resolveInside`, o limite é de 16 sessões e elas acompanham a conversa: fecham quando o projeto muda.
 - **Atualização é por clique:** `autoDownload` e `autoInstallOnAppQuit` ficam desligados, pré-lançamentos e rascunhos não entram no canal, e a instalação é recusada enquanto qualquer agente trabalha, inclusive durante a gravação final da conversa.
-- **Release:** a tag precisa ser `v` + a versão estável do `package.json`. O upload cria ou reaproveita um único rascunho e nunca sobrescreve assets.
+- **Release:** a tag precisa ser `v` + a versão estável do `package.json`. O workflow também pode ser iniciado à mão (Actions → Instalador Windows → Run workflow, no `main`): ele cria a tag **só depois** de typecheck, testes e build passarem, e para se a tag já existir em outro commit. **Não verificado:** esse caminho nunca rodou no GitHub. O upload cria ou reaproveita um único rascunho e nunca sobrescreve assets.
 
 ### Execução na tela
 

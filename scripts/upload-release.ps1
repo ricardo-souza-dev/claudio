@@ -4,7 +4,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (Test-Path variable:PSNativeCommandUseErrorActionPreference) { $PSNativeCommandUseErrorActionPreference = $false }
 
-$tag = $env:GITHUB_REF_NAME
+# The workflow sets RELEASE_TAG (also when it was started by hand on main, where the ref is a branch).
+$tag = if ($env:RELEASE_TAG) { $env:RELEASE_TAG } else { $env:GITHUB_REF_NAME }
 $repository = $env:GITHUB_REPOSITORY
 if ($tag -notmatch '^v(\d+\.\d+\.\d+)$' -or $repository -notmatch '^[\w.-]+/[\w.-]+$') {
     throw 'Tag ou repositorio de release invalido.'

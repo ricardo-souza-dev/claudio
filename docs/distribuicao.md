@@ -155,9 +155,11 @@ Para cada versão:
 
 1. Atualize a versão e o lockfile juntos, por exemplo: `npm version 0.1.1 --no-git-tag-version`.
 2. Revise as mudanças, execute as validações e faça o commit.
-3. Crie uma tag que corresponda exatamente à versão: `git tag v0.1.1`.
-4. Envie o commit e a tag ao GitHub, quando estiver pronto para publicar.
-5. O workflow **Instalador Windows** valida tipos, testes e Electron e gera o instalador com `--publish never`. Depois, um passo separado cria ou reutiliza um único rascunho e envia somente os arquivos ausentes. Arquivos existentes precisam ter conteúdo idêntico; releases já publicadas ou rascunhos duplicados interrompem o processo sem substituir nada.
+3. Com o commit no `main`, publique de um destes jeitos:
+   - **Pelo GitHub (sem terminal):** **Actions → Instalador Windows → Run workflow**, na branch `main`. O workflow lê a versão do `package.json`, roda as validações e o build e **só então cria a tag `v` + versão**. Se a tag já existe em outro commit, ele para sem mover nada.
+   - **Pelo terminal:** crie a tag que corresponda exatamente à versão (`git tag v0.1.1`) e envie ao GitHub com `git push origin v0.1.1`. O workflow roda ao receber a tag.
+4. Em qualquer caso, o que vem a seguir é igual. Uma tag criada pelo próprio workflow não dispara uma segunda execução.
+5. O workflow **Instalador Windows** (uma execução, com a tag criada por ele ou recebida) valida tipos, testes e Electron e gera o instalador com `--publish never`. Depois, um passo separado cria ou reutiliza um único rascunho e envia somente os arquivos ausentes. Arquivos existentes precisam ter conteúdo idêntico; releases já publicadas ou rascunhos duplicados interrompem o processo sem substituir nada.
 6. Revise a release no GitHub: confirme `.exe`, `.blockmap` e `latest.yml`, escreva as notas e teste os arquivos numa máquina de testes.
 7. Publique a release como versão normal, sem marcar **pre-release**. Só então o site e o app instalado passam a oferecê-la.
 
