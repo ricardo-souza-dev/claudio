@@ -260,6 +260,7 @@ async function start(): Promise<void> {
     if (runner.isRunning(thread.id)) throw new Error('Esta conversa já está em andamento.')
     void runner.send(thread, request).then(() => emit({ type: 'threads', threads: threads.list() }))
   })
+  handle('activity.list', async (threadId: string) => (await activity.read(threadId)).slice(-2000))
   handle('restore.list', async (threadId: string) => changesFrom(await activity.read(threadId)))
   handle('restore.revert', async (threadId: string, changeIds?: string[]) => {
     if (runner.isRunning(threadId)) throw new Error('Pare a execução antes de desfazer alterações.')

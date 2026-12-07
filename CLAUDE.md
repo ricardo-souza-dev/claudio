@@ -51,7 +51,8 @@ Nenhum teste chama API real nem gera custo.
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
 | `src/main/agent/compaction.ts`, `src/shared/compaction.ts` | Compactação: onde cortar, o que o modelo recebe (`viewOf`) e o pedido do resumo |
 | `src/main/restore.ts` | Cópias do conteúdo anterior por hash e desfazer alterações do agente |
-| `src/main/activity.ts` | Registro de atividade: um JSONL de acréscimo por conversa (execuções, respostas, chamadas e decisões) |
+| `src/main/activity.ts`, `src/shared/activity.ts` | Registro de atividade (um JSONL de acréscimo por conversa) e, em `shared`, os tipos, `summarizeActivity` e `describeEntry` |
+| `src/renderer/src/ActivityTab.tsx` | Aba Atividade do painel do projeto |
 | `src/main/providers/catalog.ts` | Provedores prontos e escolha do adaptador |
 | `src/main/providers/history.ts` | Regras de contexto: chamadas sem resposta, histórico em texto e ids |
 | `src/main/providers/anthropic.ts` | Protocolo Anthropic Messages |
@@ -132,7 +133,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 
 - Um arquivo `activity/<threadId>.jsonl` por conversa, só de acréscimo, fora do JSON da conversa e **nunca enviado a modelos**. Desenho em `docs/adr-0001-registro-de-atividade.md`.
 - Grava decisões (`auto`, `approved`, `approved-always`, `denied`, `blocked`, `invalid`), não conteúdo: textos longos viram `[N caracteres]` e, para risco `sensitive`, só o `path` é gravado. Falha de gravação nunca derruba o agente.
-- Apagar a conversa apaga o registro. Ainda não há tela para ele.
+- Apagar a conversa apaga o registro. A aba **Atividade** (painel do projeto) lê as últimas 2000 entradas por `activity.list`: resumo (execuções, ferramentas por decisão, arquivos alterados e desfeitos), custo por modelo com os preços de cada um (inclui a chamada do resumo da compactação) e linha do tempo com filtro para negadas, bloqueadas e erros. Recusas e bloqueios não entram na conta de "erros", porque já têm contagem própria. Conversas anteriores ao registro aparecem vazias.
 
 ### Pontos de restauração
 
@@ -182,7 +183,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - Tokens exatos só chegam quando cada etapa termina. Durante a etapa, o contador é uma estimativa de 4 caracteres por token.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
-- Abaixo de 1100 px, o painel do projeto só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
+- O painel do projeto tem 360 px, para caber as três abas (Git, Arquivos, Atividade) ao lado dos controles da janela. Abaixo de 1100 px ele só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
 
 ## Convenções
 

@@ -665,6 +665,39 @@ test('compaction: older rounds become a summary for the model, and stay visible 
   expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
 })
 
+test('activity tab: what the agent did, decided and cost, from the conversation\'s own log', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+
+  await page.getByRole('tab', { name: 'Atividade' }).click()
+  await expect(page.getByText('Nada registrado nesta conversa ainda.')).toBeVisible()
+
+  await send(page, 'ferramenta: write_file {"path":"a.txt","content":"um"}')
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 15_000 })
+  await idle(page)
+  await send(page, 'ferramenta: write_file {"path":"b.txt","content":"dois"}')
+  await page.getByRole('button', { name: 'Negar' }).click({ timeout: 15_000 })
+  await idle(page)
+
+  const activity = page.getByLabel('Atividade da conversa')
+  await expect(activity.getByText('Execuções', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('2')
+  await expect(activity.getByText('Aprovadas por você').locator('xpath=following-sibling::dd[1]')).toHaveText('1')
+  await expect(activity.getByText('Negadas ou bloqueadas').locator('xpath=following-sibling::dd[1]')).toHaveText('1')
+  await expect(activity.getByText('Arquivos alterados').locator('xpath=following-sibling::dd[1]')).toHaveText('1')
+  await expect(activity.getByRole('table')).toContainText('Claude Simulado')
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · aprovado' })).toContainText('a.txt')
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · negado' })).toContainText('b.txt')
+  await shot(page, '08-atividade')
+
+  // The filter keeps what needs a look: here, the refusal.
+  await activity.getByLabel('Só negadas, bloqueadas e erros').check()
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · negado' })).toBeVisible()
+  await expect(activity.locator('.activity-timeline li', { hasText: 'write_file · aprovado' })).toHaveCount(0)
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+})
+
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()

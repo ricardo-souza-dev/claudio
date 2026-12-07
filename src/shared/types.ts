@@ -1,6 +1,8 @@
 // The canonical model of a conversation. Every provider adapter translates to
 // and from these types, which is what lets one thread pass between models.
 
+import type { ActivityEntry } from './activity'
+
 export type Protocol = 'anthropic' | 'openai-responses' | 'openai-chat' | 'gemini'
 
 export interface ModelRef {
@@ -473,6 +475,10 @@ export interface UniApi {
     rename(id: string, title: string): Promise<void>
     setWorkspace(id: string, workspace: string | null): Promise<Thread>
     setModel(id: string, model: ModelRef): Promise<void>
+  }
+  activity: {
+    /** The most recent entries of the conversation's activity log, oldest first. */
+    list(threadId: string): Promise<ActivityEntry[]>
   }
   restore: {
     list(threadId: string): Promise<ChangeRecord[]>

@@ -12,6 +12,12 @@ export interface UsageSummary {
   costComplete: boolean
 }
 
+/** Estimated US dollars for one response, from prices per million tokens. */
+export function usageCost(usage: Usage, price: NonNullable<ModelInfo['pricing']>): number {
+  const cached = usage.cached ?? 0
+  return ((usage.input - cached) * price.input + cached * (price.cacheRead ?? price.input) + usage.output * price.output) / 1_000_000
+}
+
 /** Every adapter reports `input` as all prompt tokens, cached or not, so one formula fits all. */
 export function summarizeUsage(messages: Message[], models: ModelInfo[], compactions: Compaction[] = []): UsageSummary {
   const prices = new Map(models.map((model) => [modelKey(model), model.pricing]))
@@ -27,8 +33,7 @@ export function summarizeUsage(messages: Message[], models: ModelInfo[], compact
       summary.costComplete = false
       return
     }
-    summary.cost +=
-      ((usage.input - cached) * price.input + cached * (price.cacheRead ?? price.input) + usage.output * price.output) / 1_000_000
+    summary.cost += usageCost(usage, price)
   }
 
   for (const message of messages) {

@@ -536,7 +536,7 @@ export function App() {
         )}
       </main>
 
-      {showPanel && <ProjectPanel threadId={thread.id} workspace={thread.workspace!} running={running} commitModel={commitModel} onRunScript={async (path) => {
+      {showPanel && <ProjectPanel threadId={thread.id} workspace={thread.workspace!} running={running} commitModel={commitModel} models={listing.models} onRunScript={async (path) => {
         const session = await api.terminal.create(thread.id, path)
         if (activeThreadId.current === session.threadId) setTerminalOpen(true)
       }} onClose={() => setPanelOpen(false)} />}
