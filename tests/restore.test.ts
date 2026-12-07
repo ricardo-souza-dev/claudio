@@ -33,11 +33,11 @@ let call = 0
 async function act(name: string, input: Record<string, unknown>): Promise<FileChange[]> {
   const result = await tool(name).run(input, signal)
   const id = `c${++call}`
-  for (const change of result.changes ?? []) log.push({ v: 1, at: Date.now(), type: 'change', callId: id, tool: name, ...change })
+  for (const change of result.changes ?? []) log.push({ v: 1, at: Date.now(), type: 'change', id: `${id}-${change.path}`, callId: 'call_repetido', tool: name, ...change })
   return result.changes ?? []
 }
 const record = (entry: ActivityInput): void => { log.push({ v: 1, at: Date.now(), ...entry } as ActivityEntry) }
-const undo = (ids?: string[]) => revertChanges(root, store, changesFrom(log).filter((change) => !ids || ids.includes(change.callId)), record)
+const undo = (ids?: string[]) => revertChanges(root, store, changesFrom(log).filter((change) => !ids || ids.includes(change.id)), record)
 
 describe('pontos de restauração', () => {
   it('puts an overwritten file back exactly as it was', async () => {
@@ -77,7 +77,7 @@ describe('pontos de restauração', () => {
     await writeFile(path.join(root, 'b.txt'), 'B')
     await act('write_file', { path: 'a.txt', content: 'A2' })
     await act('write_file', { path: 'b.txt', content: 'B2' })
-    await undo(['c' + call]) // only the last one
+    await undo([`c${call}-b.txt`]) // only the last one, though every call shares one tool call id
     expect(await read('a.txt')).toBe('A2')
     expect(await read('b.txt')).toBe('B')
     const second = await undo()
@@ -104,7 +104,7 @@ describe('pontos de restauração', () => {
   })
 
   it('refuses paths that escape the folder', async () => {
-    log.push({ v: 1, at: 1, type: 'change', callId: 'x', tool: 'write_file', path: '../fora.txt', before: null, after: sha256(Buffer.from('')), restorable: true })
+    log.push({ v: 1, at: 1, type: 'change', id: 'x', callId: 'x', tool: 'write_file', path: '../fora.txt', before: null, after: sha256(Buffer.from('')), restorable: true })
     expect((await undo())[0].status).toBe('error')
   })
 

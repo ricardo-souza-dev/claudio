@@ -3247,3 +3247,86 @@ button.chip:hover {
 
 .sidebar-footer .update-banner { padding: 0 0 10px; border-bottom: 1px solid var(--rule); background: transparent; overflow-wrap: anywhere; }
 .sidebar-footer .update-banner .button { display: block; width: 100%; margin: 8px 0 0; }
+
+/* Files the agent changed, with a way back */
+
+.changes-panel {
+  flex: none;
+  width: 100%;
+  max-width: calc(var(--column) + var(--gutter) + 48px);
+  margin: 0 auto;
+  padding: 6px 24px 0 calc(24px + var(--gutter));
+  font-size: 12px;
+}
+.changes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.changes-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.changes-toggle:hover:not(span) {
+  color: var(--ink);
+}
+.changes-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.changes-undo:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+.changes-undo:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.changes-message,
+.changes-foot {
+  margin: 2px 0 4px;
+  color: var(--ink-3);
+}
+.changes-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 4px 8px;
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.changes-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+.changes-tag {
+  flex: none;
+  width: 44px;
+  color: var(--ink-3);
+}
+.changes-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.changes-note {
+  flex: none;
+  color: var(--warn);
+}

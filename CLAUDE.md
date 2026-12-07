@@ -66,6 +66,7 @@ Nenhum teste chama API real nem gera custo.
 | `src/renderer/src/App.tsx` | Estrutura da tela, projetos, fila e modelo automático |
 | `src/renderer/src/Composer.tsx` | Caixa de mensagem, anexos, modelo, força e permissões |
 | `src/renderer/src/ModelPicker.tsx` | Seletor de modelos, com recomendação e estimativas |
+| `src/renderer/src/ChangesPanel.tsx` | Arquivos alterados pelo agente e botões de desfazer |
 | `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |
 | `src/renderer/src/ContextMeter.tsx` | Medidor de contexto, tokens e custo |
 | `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |
@@ -130,7 +131,8 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - `write_file` e `edit_file` devolvem `changes` (caminho, hash antes e depois). O Runner grava um evento `change` por arquivo, e o conteúdo anterior vai para `restore/<sha256>` (`RestoreStore`).
 - **Desfazer só toca no arquivo se ele ainda tem o hash gravado pelo agente.** Se a pessoa editou depois, é `changed-since` e nada é sobrescrito. Percorre o registro do fim para o começo.
 - **Arquivos de segredo nunca são copiados** (`restorable: false`). `run_command` não é desfeito.
-- IPC `restore.list` e `restore.revert` (recusa enquanto a conversa roda). Ainda não há botão na interface.
+- **Cada alteração tem `id` próprio, e é ele que o desfazer usa.** O `callId` das ferramentas pode se repetir entre turnos (o servidor simulado e alguns provedores fazem isso), então usá-lo como chave desfazia arquivos errados.
+- IPC `restore.list` e `restore.revert` (recusa enquanto a conversa roda). `ChangesPanel.tsx` fica acima da caixa de mensagem: uma linha por arquivo, "Desfazer" com segundo clique para confirmar, e aviso do que não pôde ser desfeito e por quê.
 
 ### Anexos
 

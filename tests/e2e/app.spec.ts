@@ -578,6 +578,50 @@ test('agent: asks before acting, edits files, runs commands, and can be interrup
   await app.close()
 })
 
+test('restore points: the agent\'s file changes can be undone, one file or all, never over your own edits', async () => {
+  await seedProviders()
+  await writeFile(path.join(workspace, 'velho.txt'), 'conteúdo original')
+  await writeFile(path.join(workspace, '.env'), 'CHAVE=1')
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+
+  const panel = page.getByRole('region', { name: 'Alterações do agente' })
+  await expect(panel).toHaveCount(0)
+
+  for (const call of [
+    'write_file {"path":"velho.txt","content":"reescrito pelo agente"}',
+    'write_file {"path":"novo.txt","content":"criado pelo agente"}',
+    'write_file {"path":".env","content":"CHAVE=2"}'
+  ]) {
+    await send(page, `ferramenta: ${call}`)
+    await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 15_000 })
+    await idle(page)
+  }
+
+  await expect(panel).toContainText('3 arquivos alterados pelo agente')
+  await panel.getByRole('button', { name: /arquivos alterados/ }).click()
+  await expect(panel.getByText('sem como desfazer')).toBeVisible()
+  await shot(page, '06-restauracao')
+
+  // One file: it takes a second click, and then the original comes back.
+  await panel.getByRole('button', { name: 'Desfazer alterações em velho.txt' }).click()
+  expect(await readFile(path.join(workspace, 'velho.txt'), 'utf8')).toBe('reescrito pelo agente')
+  await panel.getByRole('button', { name: 'Confirmar: Desfazer alterações em velho.txt' }).click()
+  await expect(panel).toContainText('1 alteração desfeita')
+  expect(await readFile(path.join(workspace, 'velho.txt'), 'utf8')).toBe('conteúdo original')
+
+  // Your own edit after the agent is never overwritten.
+  await writeFile(path.join(workspace, 'novo.txt'), 'criado pelo agente, e eu mexi depois')
+  await panel.getByRole('button', { name: 'Desfazer todas as alterações do agente' }).click()
+  await panel.getByRole('button', { name: 'Confirmar: Desfazer todas as alterações do agente' }).click()
+  await expect(panel.getByRole('status')).toContainText('novo.txt (mudou depois do agente)')
+  await expect(panel.getByRole('status')).toContainText('.env (não dá para desfazer)')
+  expect(await readFile(path.join(workspace, 'novo.txt'), 'utf8')).toBe('criado pelo agente, e eu mexi depois')
+  expect(await readFile(path.join(workspace, '.env'), 'utf8')).toBe('CHAVE=2')
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+})
+
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()

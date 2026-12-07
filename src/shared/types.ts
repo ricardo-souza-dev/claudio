@@ -402,7 +402,8 @@ export interface Preferences {
 export type RevertStatus = 'restored' | 'removed' | 'changed-since' | 'no-backup' | 'unrestorable' | 'already' | 'error'
 
 export interface RevertResult {
-  callId: string
+  /** Id of the change, which is unique: tool call ids can repeat across turns. */
+  id: string
   path: string
   status: RevertStatus
   message?: string
@@ -410,6 +411,7 @@ export interface RevertResult {
 
 /** A file the agent changed, with enough to undo it. Hashes are of the bytes; null means no file. */
 export interface ChangeRecord {
+  id: string
   callId: string
   tool: string
   at: number
@@ -454,8 +456,8 @@ export interface UniApi {
   }
   restore: {
     list(threadId: string): Promise<ChangeRecord[]>
-    /** Undoes the given calls, or every change not yet undone when no ids are given. */
-    revert(threadId: string, callIds?: string[]): Promise<RevertResult[]>
+    /** Undoes the given changes, or every change not yet undone when no ids are given. */
+    revert(threadId: string, changeIds?: string[]): Promise<RevertResult[]>
   }
   chat: {
     send(request: SendRequest): Promise<void>

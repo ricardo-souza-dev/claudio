@@ -39,10 +39,10 @@ export class RestoreStore {
 
 /** The changes the agent made, oldest first, each marked when a revert already undid it. */
 export function changesFrom(entries: ActivityEntry[]): ChangeRecord[] {
-  const done = new Set(entries.flatMap((entry) => (entry.type === 'revert' && (entry.status === 'restored' || entry.status === 'removed') ? [`${entry.callId}\0${entry.path}`] : [])))
+  const done = new Set(entries.flatMap((entry) => (entry.type === 'revert' && (entry.status === 'restored' || entry.status === 'removed') ? [entry.id] : [])))
   return entries.flatMap((entry) =>
     entry.type === 'change'
-      ? [{ callId: entry.callId, tool: entry.tool, at: entry.at, path: entry.path, before: entry.before, after: entry.after, restorable: entry.restorable, reverted: done.has(`${entry.callId}\0${entry.path}`) }]
+      ? [{ id: entry.id, callId: entry.callId, tool: entry.tool, at: entry.at, path: entry.path, before: entry.before, after: entry.after, restorable: entry.restorable, reverted: done.has(entry.id) }]
       : []
   )
 }
@@ -61,14 +61,14 @@ export async function revertChanges(
   // The log is in the order things happened (timestamps can tie), so undoing is simply the reverse.
   for (const change of [...changes].reverse()) {
     const result = await revertOne(root, store, change)
-    if (result.status !== 'already') record({ type: 'revert', callId: change.callId, path: change.path, status: result.status })
+    if (result.status !== 'already') record({ type: 'revert', id: change.id, path: change.path, status: result.status })
     results.push(result)
   }
   return results
 }
 
 async function revertOne(root: string, store: RestoreStore, change: ChangeRecord): Promise<RevertResult> {
-  const base = { callId: change.callId, path: change.path }
+  const base = { id: change.id, path: change.path }
   if (change.reverted) return { ...base, status: 'already' }
   if (!change.restorable) return { ...base, status: 'unrestorable', message: 'O conteúdo anterior não foi guardado.' }
   try {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
 import { modelKey, NEW_THREAD_TITLE, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { summarizeUsage } from '../../shared/usage'
+import { ChangesPanel } from './ChangesPanel'
 import { ClaudioIllustration } from './ClaudioIllustration'
 import { Composer, type ComposerHandle } from './Composer'
 import { ContextMeter } from './ContextMeter'
@@ -484,6 +485,7 @@ export function App() {
 
         {thread.workspace !== null && (
           <>
+            <ChangesPanel threadId={thread.id} running={running} version={thread.messages.length} />
             <LivePanel
               thread={thread}
               live={state.live[thread.id]}

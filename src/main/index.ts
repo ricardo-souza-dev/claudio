@@ -261,12 +261,12 @@ async function start(): Promise<void> {
     void runner.send(thread, request).then(() => emit({ type: 'threads', threads: threads.list() }))
   })
   handle('restore.list', async (threadId: string) => changesFrom(await activity.read(threadId)))
-  handle('restore.revert', async (threadId: string, callIds?: string[]) => {
+  handle('restore.revert', async (threadId: string, changeIds?: string[]) => {
     if (runner.isRunning(threadId)) throw new Error('Pare a execução antes de desfazer alterações.')
     const thread = await threads.get(threadId)
     if (!thread?.workspace) throw new Error('Esta conversa não tem pasta de projeto.')
-    const wanted = callIds ? new Set(callIds) : null
-    const changes = changesFrom(await activity.read(threadId)).filter((change) => !wanted || wanted.has(change.callId))
+    const wanted = changeIds ? new Set(changeIds) : null
+    const changes = changesFrom(await activity.read(threadId)).filter((change) => !wanted || wanted.has(change.id))
     return revertChanges(thread.workspace, restore, changes, (entry) => void activity.record(threadId, entry))
   })
   handle('chat.stop', (threadId: string) => runner.stop(threadId))

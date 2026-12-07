@@ -396,7 +396,7 @@ export class Runner {
         input: call.invalid === undefined ? inputForLog(trace.risk, (call.input ?? undefined) as Record<string, unknown> | undefined) : undefined,
         isError: result.isError === true, durationMs: Math.max(0, Date.now() - startedAt)
       })
-      for (const change of trace.changes ?? []) this.deps.activity?.(thread.id, { type: 'change', callId: call.id, tool: call.name, ...change })
+      for (const change of trace.changes ?? []) this.deps.activity?.(thread.id, { type: 'change', id: newId('ch_'), callId: call.id, tool: call.name, ...change })
       message.parts.push(result)
       this.publish(thread)
     }
