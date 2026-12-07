@@ -47,7 +47,7 @@ else process.exit(1)
           cwd: root, encoding: 'utf8', timeout: 30_000,
           env: {
             ...process.env,
-            SCENARIO: scenario, FIXTURE_HASH: createHash('sha256').update('fixture').digest('hex'), GITHUB_REF_NAME: 'v1.0.1', GITHUB_REPOSITORY: 'test/repo'
+            SCENARIO: scenario, FIXTURE_HASH: createHash('sha256').update('fixture').digest('hex'), GITHUB_REF_NAME: 'v1.0.1', RELEASE_TAG: '', GITHUB_REPOSITORY: 'test/repo'
           }
         })
         const calls = (await readFile(path.join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as string[])
