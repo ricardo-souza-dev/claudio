@@ -1,4 +1,4 @@
-import { modelKey, type Message, type ModelInfo, type ModelRef, type Usage } from './types'
+import { modelKey, type Compaction, type Message, type ModelInfo, type ModelRef, type Usage } from './types'
 
 export interface UsageSummary {
   input: number
@@ -13,7 +13,7 @@ export interface UsageSummary {
 }
 
 /** Every adapter reports `input` as all prompt tokens, cached or not, so one formula fits all. */
-export function summarizeUsage(messages: Message[], models: ModelInfo[]): UsageSummary {
+export function summarizeUsage(messages: Message[], models: ModelInfo[], compactions: Compaction[] = []): UsageSummary {
   const prices = new Map(models.map((model) => [modelKey(model), model.pricing]))
   const summary: UsageSummary = { input: 0, output: 0, cached: 0, context: 0, cost: 0, costComplete: true }
 
@@ -37,6 +37,13 @@ export function summarizeUsage(messages: Message[], models: ModelInfo[]): UsageS
       count(message.model, message.usage)
       if (!message.excluded) summary.context = message.usage.input + message.usage.output
     }
+  }
+  // The summary calls cost money too, and a summary makes the context smaller than the last
+  // response said, until the next response reports the real size.
+  for (const compaction of compactions) if (compaction.usage) count(compaction.model, compaction.usage)
+  const last = compactions.at(-1)
+  if (last && !messages.slice(last.messageCount).some((message) => message.role === 'assistant' && message.usage && !message.excluded)) {
+    summary.context = last.contextAfter
   }
   return summary
 }

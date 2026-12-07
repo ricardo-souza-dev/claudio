@@ -125,6 +125,24 @@ export interface Message {
   excluded?: boolean
 }
 
+/**
+ * The older part of a conversation, replaced by a summary in what models receive. Messages are
+ * never removed or changed: the history only grows, and this only says what to send instead.
+ */
+export interface Compaction {
+  /** Messages [0, upTo) are covered by the summary. Always the start of a user message. */
+  upTo: number
+  summary: string
+  createdAt: number
+  /** How many messages the conversation had when this was made. */
+  messageCount: number
+  model: ModelRef
+  /** What the summary call itself used, so it counts toward cost. */
+  usage?: Usage
+  /** Rough size of what the next request carries, until a real response says otherwise. */
+  contextAfter: number
+}
+
 export interface Thread {
   id: string
   title: string
@@ -138,6 +156,8 @@ export interface Thread {
   /** Tools the user allowed for the rest of this conversation. */
   allowedTools: string[]
   messages: Message[]
+  /** Oldest first, the last one in force. See Compaction. */
+  compactions?: Compaction[]
   /** The task list the current model keeps while it works. Never sent back to models. */
   plan?: PlanItem[]
   /** Completed executions, separate from the append-only provider history. */
@@ -461,6 +481,8 @@ export interface UniApi {
   }
   chat: {
     send(request: SendRequest): Promise<void>
+    /** Summarizes the older part of the conversation. Rejects with the reason when it can't. */
+    compact(threadId: string, model: ModelRef): Promise<void>
     stop(threadId: string): Promise<void>
     respond(threadId: string, approvalId: string, decision: ApprovalDecision): Promise<void>
     /** Null means the person skipped the questions. */

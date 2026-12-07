@@ -365,6 +365,16 @@ function resultsByMessage(messages: Message[]): Map<string, Map<string, ToolResu
 
 const NO_RESULTS = new Map<string, ToolResultPart>()
 
+/** Where the older messages stopped being sent to models, with the summary that stands in for them. */
+function CompactionDivider({ summary }: { summary: string }) {
+  return (
+    <details className="compaction-divider">
+      <summary>Conversa compactada aqui: as mensagens acima viraram um resumo para o modelo</summary>
+      <div className="compaction-summary">{summary}</div>
+    </details>
+  )
+}
+
 export function Transcript({ thread, models, live, running, approvals, questions, notices, error, onRetry, onChangeModel }: TranscriptProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const stuck = useRef(true)
@@ -381,6 +391,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
     if (element && stuck.current) element.scrollTop = element.scrollHeight
   })
 
+  const cuts = new Map((thread.compactions ?? []).map((compaction) => [compaction.upTo, compaction]))
   let previousAuthor: ModelRef | null = null
   let previousRole: Message['role'] | null = null
   // The model whose name is showing for the current turn, so later steps can skip repeating it.
@@ -458,6 +469,11 @@ export function Transcript({ thread, models, live, running, approvals, questions
   const liveHandoff = previousAuthor !== null && !sameModel(previousAuthor, nextModel)
   const liveContinues = thread.messages.at(-1)?.role === 'tool' && sameModel(namedInTurn, nextModel)
 
+  const withDividers = items.flatMap((item, index) => {
+    const cut = cuts.get(index)
+    return cut ? [<CompactionDivider key={`compaction-${cut.createdAt}`} summary={cut.summary} />, item] : [item]
+  })
+
   return (
     <div
       className="transcript"
@@ -469,7 +485,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
       }}
     >
       <div className="transcript-inner">
-        {items}
+        {withDividers}
 
         {liveTurn && (
           <article className={`turn assistant live${liveContinues ? ' continued' : ''}`}>

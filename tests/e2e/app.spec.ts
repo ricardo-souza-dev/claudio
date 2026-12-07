@@ -622,6 +622,47 @@ test('restore points: the agent\'s file changes can be undone, one file or all, 
   expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
 })
 
+test('compaction: older rounds become a summary for the model, and stay visible for you', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  const filler = ' com bastante texto para que o resumo seja bem menor do que o trecho original inteiro'
+
+  const meter = page.getByRole('button', { name: /Uso da conversa/ })
+  await meter.click()
+  await expect(page.getByRole('button', { name: 'Compactar conversa' })).toBeDisabled()
+  await expect(page.getByRole('dialog', { name: 'Uso da conversa' })).toContainText('só uma rodada')
+  await page.keyboard.press('Escape')
+
+  for (const name of ['PRIMEIRA', 'SEGUNDA', 'TERCEIRA']) {
+    await send(page, `${name}-PERGUNTA${filler}`)
+    await idle(page)
+  }
+
+  await meter.click()
+  await page.getByRole('button', { name: 'Compactar conversa' }).click()
+  const divider = page.locator('.compaction-divider')
+  await expect(divider).toBeVisible({ timeout: 15_000 })
+  await idle(page)
+  await divider.locator('summary').click()
+  await expect(divider).toContainText('RESUMO-SIMULADO')
+  await shot(page, '07-compactacao')
+
+  // Everything is still on screen.
+  for (const name of ['PRIMEIRA', 'SEGUNDA', 'TERCEIRA']) await expect(page.getByText(`${name}-PERGUNTA`).first()).toBeVisible()
+
+  // The model gets the summary and the last round, not the compacted ones.
+  await send(page, `QUARTA-PERGUNTA${filler}`)
+  await idle(page)
+  const body = JSON.stringify(llm.last('anthropic')!.body)
+  expect(body).toContain('RESUMO-SIMULADO')
+  expect(body).toContain('TERCEIRA-PERGUNTA')
+  expect(body).not.toContain('PRIMEIRA-PERGUNTA')
+  expect(body).not.toContain('SEGUNDA-PERGUNTA')
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+})
+
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()

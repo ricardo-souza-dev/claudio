@@ -54,6 +54,7 @@ interface Plan {
 }
 
 function plan(lastUserText: string, hasToolResult: boolean, label: string, contextChars: number): Plan {
+  if (lastUserText.includes('<conversation>')) return { kind: 'text', text: 'RESUMO-SIMULADO: pediu os pontos A e B.' }
   if (lastUserText.includes('plano-aprovavel')) return { kind: 'text', text: 'Plano: criar plano.txt com o conteúdo aprovado.' }
   if (lastUserText.startsWith('Plano aprovado.') && !hasToolResult) return { kind: 'tool', text: '', tool: { name: 'write_file', input: { path: 'plano.txt', content: 'aprovado' } } }
   if (hasToolResult) {

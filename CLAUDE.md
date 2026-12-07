@@ -49,6 +49,7 @@ Nenhum teste chama API real nem gera custo.
 | `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
 | `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
+| `src/main/agent/compaction.ts`, `src/shared/compaction.ts` | Compactação: onde cortar, o que o modelo recebe (`viewOf`) e o pedido do resumo |
 | `src/main/restore.ts` | Cópias do conteúdo anterior por hash e desfazer alterações do agente |
 | `src/main/activity.ts` | Registro de atividade: um JSONL de acréscimo por conversa (execuções, respostas, chamadas e decisões) |
 | `src/main/providers/catalog.ts` | Provedores prontos e escolha do adaptador |
@@ -119,6 +120,13 @@ Estas decisões não são óbvias lendo o código, e quebrá-las causa falhas s�
 **Perfis:** `economy`, `balanced` e `performance` (`AutoModelOptions.profile`; `economyMode` antigo vira `economy`). Economia escolhe uma faixa mais barata e pode descer de modelo em trabalho leve ou normal quando o ativo custa mais que o dobro. Desempenho usa o mais forte dentro do teto. **Só no automático com perfil econômico** o pedido leva a instrução de resposta compacta (`COMPACT_RESPONSE_CONTEXT`) e a saída de comandos é reduzida. A força do modelo é independente do perfil.
 
 O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (com a razão e quantos tokens faltam, via `contextShortfall`) e avisa antes de o contexto chegar ao limite. `estimateTurn` calcula custo e tempo aproximados. A velocidade vem das respostas reais de cada modelo (`recordSpeed`). A classificação é por palavras-chave e tamanho, então é simples de propósito.
+
+### Compactação de conversa
+
+- **`thread.messages` nunca muda.** `thread.compactions` (só de acréscimo) diz que `[0, upTo)` está coberto por um resumo, e `viewOf(thread)` monta o que os modelos recebem: as mensagens de `upTo` em diante, com o resumo no começo da primeira (sempre uma mensagem do usuário). Desenho em `docs/adr-0002-compactacao-de-conversa.md`.
+- **O corte é sempre no começo de uma mensagem do usuário** (a última, que fica inteira), então nenhuma chamada de ferramenta se separa da resposta. Uma conversa de uma única execução enorme não pode ser compactada ainda.
+- O Runner usa `viewOf(thread)` a cada passo e `compact()` segura o mesmo bloqueio de uma execução. O resumo é escrito sem ferramentas, com a conversa como dado (nunca instrução). O custo da chamada entra em `summarizeUsage`, e o medidor mostra uma estimativa do contexto até a próxima resposta real.
+- Hoje é só manual (botão no medidor de contexto) e com o modelo escolhido pela pessoa. Compactar sozinho e usar um modelo barato ficam para depois. **A qualidade do resumo não foi verificada com modelo real.**
 
 ### Registro de atividade
 
@@ -267,7 +275,7 @@ Em ordem de prioridade:
 
 1. **Testar a edição com um modelo real,** em uma pasta descartável com Git, e depois com Anthropic e Gemini. Vem primeiro porque pode invalidar partes do que já existe.
 2. **Desfazer alterações.** Pontos de restauração para reverter o que um modelo mudou, inclusive sem Git. Sem isso, ninguém deixa um agente editar sem supervisão.
-3. **Conversas longas.** Hoje não há compactação, então uma conversa extensa acaba em erro ao atingir o limite de contexto do modelo.
+3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real.
 4. **Saída de comandos ao vivo.** Os terminais da pessoa já mostram a saída ao vivo, mas o `run_command` do agente só devolve o resultado quando o comando termina.
 5. **Chrome de primeira classe.** Validar os atalhos, repassar imagens de ferramentas MCP aos modelos, que hoje são omitidas, e avaliar uma extensão própria, com permissão por site e capturas de tela na conversa.
 6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.

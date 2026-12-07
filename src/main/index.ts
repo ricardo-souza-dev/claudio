@@ -269,6 +269,12 @@ async function start(): Promise<void> {
     const changes = changesFrom(await activity.read(threadId)).filter((change) => !wanted || wanted.has(change.id))
     return revertChanges(thread.workspace, restore, changes, (entry) => void activity.record(threadId, entry))
   })
+  handle('chat.compact', async (threadId: string, model: ModelRef) => {
+    const thread = await threads.get(threadId)
+    if (!thread) throw new Error('Conversa não encontrada.')
+    await runner.compact(thread, model)
+    emit({ type: 'threads', threads: threads.list() })
+  })
   handle('chat.stop', (threadId: string) => runner.stop(threadId))
   handle('chat.respond', (_threadId: string, approvalId: string, decision: ApprovalDecision) => {
     pendingApprovals.get(approvalId)?.(decision)

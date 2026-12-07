@@ -21,11 +21,13 @@ import {
   type ToolResultPart,
   type UniEvent
 } from '../../shared/types'
-import { flattenHistory, newId, toolCallsOf } from '../providers/history'
+import { flattenHistory, newId, textOf, toolCallsOf } from '../providers/history'
 import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
 import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
 import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
 import { buildSystemPrompt } from './context'
+import { chooseCut, compactionOf } from '../../shared/compaction'
+import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcriptOf, viewOf } from './compaction'
 
 const MAX_AGENT_STEPS = 40
 const TITLE_LENGTH = 60
@@ -189,6 +191,48 @@ export class Runner {
     }
   }
 
+  /**
+   * Replaces the older part of the conversation with a summary, in what models receive. Nothing
+   * is removed from the thread. It holds the same lock as a run, so the two never overlap.
+   */
+  async compact(thread: Thread, ref: ModelRef): Promise<void> {
+    if (this.active.has(thread.id)) throw new Error('Esta conversa está em andamento. Pare a execução antes de compactar.')
+    const cut = chooseCut(thread)
+    if ('reason' in cut) throw new Error(cut.reason)
+    const controller = new AbortController()
+    this.active.set(thread.id, controller)
+    const { deps } = this
+    deps.emit({ type: 'run', threadId: thread.id, running: true })
+    try {
+      const { adapter, info } = await deps.resolveModel(ref)
+      const previous = compactionOf(thread)
+      const segment = thread.messages.slice(previous?.upTo ?? 0, cut.upTo)
+      const request: Message = { id: newId('m_'), role: 'user', createdAt: Date.now(), parts: [{ type: 'text', text: compactionRequestText(segment, previous?.summary ?? null, info) }] }
+      const result = await adapter.stream({ model: info, system: COMPACTION_SYSTEM, messages: [request], tools: [], replayRaw: false, effort: null, signal: controller.signal }, () => undefined)
+      if (controller.signal.aborted) return
+      const summary = textOf(result.parts).trim()
+      if (result.stop === 'refusal') throw new Error(`${info.label} recusou resumir esta conversa. Tente com outro modelo.`)
+      if (!summary) throw new Error(`${info.label} não devolveu um resumo. Tente com outro modelo.`)
+      if (summary.length >= transcriptOf(segment).length) throw new Error('O resumo não ficou menor que o trecho original, então nada foi alterado.')
+      const now = Date.now()
+      ;(thread.compactions ??= []).push({
+        upTo: cut.upTo, summary, createdAt: now, messageCount: thread.messages.length, model: ref, usage: result.usage,
+        contextAfter: estimateContextAfter(thread, cut.upTo, summary)
+      })
+      thread.updatedAt = now
+      this.publish(thread)
+      await deps.save(thread)
+      deps.activity?.(thread.id, { type: 'compact', upTo: cut.upTo, summarized: cut.upTo - (previous?.upTo ?? 0), model: ref, usage: result.usage })
+      deps.emit({ type: 'notice', threadId: thread.id, text: `Conversa compactada: ${cut.upTo - (previous?.upTo ?? 0)} mensagens viraram um resumo. Todas continuam visíveis aqui.` })
+    } catch (error) {
+      if (error instanceof AbortedError || controller.signal.aborted) return
+      throw error
+    } finally {
+      this.active.delete(thread.id)
+      deps.emit({ type: 'run', threadId: thread.id, running: false })
+    }
+  }
+
   private publish(thread: Thread): void {
     this.deps.emit({ type: 'thread', thread })
   }
@@ -303,7 +347,7 @@ export class Runner {
         info,
         adapter,
         system: thread.system!,
-        messages: thread.messages,
+        messages: viewOf(thread),
         tools: turnTools,
         replayRaw: true,
         threadId: thread.id,
