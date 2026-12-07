@@ -7,7 +7,7 @@ import { api } from './store'
 import { SpendingTab } from './SpendingTab'
 import { Updates } from './Updates'
 
-type Tab = 'providers' | 'mcp' | 'memory' | 'costs' | 'spending' | 'updates'
+type Tab = 'general' | 'providers' | 'mcp' | 'memory' | 'costs' | 'spending' | 'updates'
 
 interface SettingsProps {
   providers: ProviderView[]
@@ -447,6 +447,21 @@ function CostsTab({ models, prefs, onPrefs }: Pick<SettingsProps, 'models' | 'pr
   )
 }
 
+function GeneralTab({ prefs, onPrefs }: Pick<SettingsProps, 'prefs' | 'onPrefs'>) {
+  return (
+    <>
+      <h2>Geral</h2>
+      <label className="check-row">
+        <input type="checkbox" checked={prefs.notifications !== false} onChange={(event) => void onPrefs({ notifications: event.target.checked })} />
+        <span>
+          <strong>Avisar quando eu precisar voltar</strong>
+          <small>Mostra uma notificação do sistema quando uma conversa pede aprovação, faz uma pergunta, termina ou para com erro, e só se a janela do Claudio não estiver na frente. A notificação traz o título da conversa e uma frase fixa, nunca o conteúdo.</small>
+        </span>
+      </label>
+    </>
+  )
+}
+
 function MemoryTab({ prefs, onPrefs }: Pick<SettingsProps, 'prefs' | 'onPrefs'>) {
   const [memory, setMemory] = useState(prefs.memory)
   const [saved, setSaved] = useState(false)
@@ -497,6 +512,7 @@ export function Settings(props: SettingsProps) {
   }, [onClose])
 
   const tabs: [Tab, string][] = [
+    ['general', 'Geral'],
     ['providers', 'Provedores'],
     ['mcp', 'Ferramentas MCP'],
     ['memory', 'Memória'],
@@ -522,6 +538,7 @@ export function Settings(props: SettingsProps) {
       </nav>
       <div className="settings-content">
         <div className="settings-page">
+          {tab === 'general' && <GeneralTab prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'providers' && <ProvidersTab providers={props.providers} models={props.models} errors={props.errors} onProviders={props.onProviders} onClose={onClose} />}
           {tab === 'mcp' && <McpTab mcp={props.mcp} onMcp={props.onMcp} />}
           {tab === 'memory' && <MemoryTab prefs={props.prefs} onPrefs={props.onPrefs} />}

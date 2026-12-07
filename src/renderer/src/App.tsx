@@ -87,6 +87,14 @@ function ProjectChooser({ recent, error, onChoose }: { recent: string[]; error: 
   )
 }
 
+/** What a conversation is doing, for the ones that are not in front: waiting for you, working, or just ended. */
+function ThreadStatus({ waiting, running, unseen }: { waiting: boolean; running: boolean; unseen: 'done' | 'error' | undefined }) {
+  if (waiting) return <span className="thread-status waiting" role="img" aria-label="Esperando você" title="Esperando você" />
+  if (running) return <span className="node pulse small" role="img" aria-label="Trabalhando" title="Trabalhando" />
+  if (unseen) return <span className={`thread-status ${unseen}`} role="img" aria-label={unseen === 'error' ? 'Parou com erro' : 'Terminou'} title={unseen === 'error' ? 'Parou com erro' : 'Terminou'} />
+  return null
+}
+
 export function App() {
   const store = useAppStore()
   const { state } = store
@@ -344,7 +352,7 @@ export function App() {
                 {group.threads.map((summary) => (
                   <div key={summary.id} className={`thread-item${summary.id === thread.id ? ' active' : ''}`} onMouseLeave={() => setConfirmingDelete(null)}>
                     <button className="thread-open" title={summary.title} onClick={() => void store.openThread(summary.id)} onDoubleClick={() => setEditingTitle({ id: summary.id, value: summary.title })} aria-current={summary.id === thread.id}>
-                      {state.running[summary.id] && <span className="node pulse small" aria-hidden />}
+                      <ThreadStatus waiting={(state.approvals[summary.id]?.length ?? 0) + (state.questions[summary.id]?.length ?? 0) > 0} running={Boolean(state.running[summary.id])} unseen={state.unseen[summary.id]} />
                       <span className="thread-title">{summary.title}</span>
                     </button>
                     {editingTitle?.id === summary.id ? (

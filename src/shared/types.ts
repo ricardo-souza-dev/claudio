@@ -279,7 +279,10 @@ export type UniEvent =
   | { type: 'update'; status: UpdateStatus }
   | { type: 'thread'; thread: Thread }
   | { type: 'threads'; threads: ThreadSummary[] }
-  | { type: 'run'; threadId: string; running: boolean }
+  /** `outcome` comes with `running: false` for a conversation run (not for compaction). */
+  | { type: 'run'; threadId: string; running: boolean; outcome?: 'completed' | 'aborted' | 'error' }
+  /** Asks the screen to open a conversation, e.g. after a click on a system notification. */
+  | { type: 'open-thread'; threadId: string }
   | { type: 'delta'; threadId: string; kind: 'text' | 'reasoning'; text: string }
   | { type: 'reset'; threadId: string }
   | { type: 'approval'; threadId: string; approval: ApprovalRequest }
@@ -438,6 +441,8 @@ export interface Preferences {
   priceOverrides?: Record<string, ModelPricing>
   /** What the person pays each month for a subscription, in US dollars, to compare with API prices. */
   planUsd?: number
+  /** System notifications when the window is not in front. On unless turned off. */
+  notifications?: boolean
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */

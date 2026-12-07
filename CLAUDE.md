@@ -48,6 +48,7 @@ Nenhum teste chama API real nem gera custo.
 | `src/main/git.ts` | Tudo que o painel faz com `git` e `gh`, inclusive achar submódulos e outros repositórios |
 | `src/main/commit-message.ts` | Mensagem de commit escrita por um modelo |
 | `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
+| `src/main/notifications.ts` | Notificações do sistema: quando avisar e o que dizer (`Notifier`) |
 | `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
 | `src/main/agent/compaction.ts`, `src/shared/compaction.ts` | Compactação: onde cortar, o que o modelo recebe (`viewOf`) e o pedido do resumo |
@@ -193,6 +194,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - Tokens exatos só chegam quando cada etapa termina. Durante a etapa, o contador é uma estimativa de 4 caracteres por token.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
+- **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você (aprovação ou pergunta pendente), trabalhando, ou, se a execução terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções; a compactação não leva. `Notifier` (processo principal) usa os mesmos eventos e só mostra notificação do sistema quando a janela **não** está em foco e `prefs.notifications` não é `false` (Ajustes → Geral). **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica. O clique foca a janela e emite `open-thread`. **Não verificado:** a notificação nativa em si (Windows, macOS, Linux); os testes cobrem a regra do `Notifier` e a barra lateral, não o aviso do sistema operacional.
 - O painel do projeto tem 360 px, para caber as três abas (Git, Arquivos, Atividade) ao lado dos controles da janela. Abaixo de 1100 px ele só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
 
 ## Convenções

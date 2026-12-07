@@ -453,7 +453,7 @@ describe('interrupções e falhas', () => {
     await h.runner.send(thread, agent(thread, 'ferramenta: write_file {"path":"cancelado.txt","content":"não executar"}', GPT))
     expect(thread.lastRun).toBe('aborted')
     expect(h.runner.hasActiveRuns).toBe(false)
-    expect(h.events.at(-1)).toEqual({ type: 'run', threadId: thread.id, running: false })
+    expect(h.events.at(-1)).toEqual({ type: 'run', threadId: thread.id, running: false, outcome: 'aborted' })
     expect(lastAssistant(thread).stop).toBe('tool_use')
     expect(thread.messages.at(-1)?.parts).toEqual([expect.objectContaining({ type: 'tool_result', isError: true, content: 'Cancelado pelo usuário.' })])
     expect(errorsOf(h)).toEqual([])

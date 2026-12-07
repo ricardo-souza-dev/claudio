@@ -3545,3 +3545,9 @@ button.chip:hover {
 .segmented button.on { background: var(--accent, #3b82f6); color: #fff; }
 .plan-compare-form { display: flex; gap: 8px; align-items: flex-end; margin: 8px 0; }
 .spend-table th { max-width: 260px; }
+
+/* Conversation status in the sidebar */
+.thread-status { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.thread-status.waiting { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.thread-status.done { background: var(--ok); }
+.thread-status.error { background: var(--danger); }

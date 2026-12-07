@@ -46,6 +46,8 @@ export interface AppState {
   activeId: string | null
   thread: Thread | null
   running: Record<string, boolean>
+  /** Runs that ended in a conversation that was not open, until the person opens it. */
+  unseen: Record<string, 'done' | 'error'>
   live: Record<string, LiveTurn>
   approvals: Record<string, ApprovalRequest[]>
   questions: Record<string, QuestionRequest[]>
@@ -64,6 +66,7 @@ const INITIAL: AppState = {
   activeId: null,
   thread: null,
   running: {},
+  unseen: {},
   live: {},
   approvals: {},
   questions: {},
@@ -82,6 +85,11 @@ type Action =
   | { type: 'deltas'; deltas: Delta[] }
   | { type: 'patch'; patch: Partial<AppState> }
   | { type: 'open'; thread: Thread | null }
+
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const { [key]: _removed, ...rest } = record
+  return rest
+}
 
 function liveOf(state: AppState, threadId: string): LiveTurn {
   return state.live[threadId] ?? EMPTY_LIVE
@@ -107,10 +115,17 @@ function applyEvent(state: AppState, event: UniEvent): AppState {
     }
     case 'threads':
       return { ...state, summaries: event.threads }
+    case 'open-thread':
+      return state
     case 'run':
       return {
         ...state,
         running: { ...state.running, [event.threadId]: event.running },
+        unseen: event.running
+          ? withoutKey(state.unseen, event.threadId)
+          : state.activeId !== event.threadId && (event.outcome === 'completed' || event.outcome === 'error')
+            ? { ...state.unseen, [event.threadId]: event.outcome === 'error' ? 'error' : 'done' }
+            : state.unseen,
         // Marked busy here first, and again when the main process confirms: the clock starts once.
         live: event.running
           ? { ...state.live, [event.threadId]: { ...EMPTY_LIVE, startedAt: state.running[event.threadId] ? (state.live[event.threadId]?.startedAt ?? Date.now()) : Date.now() } }
@@ -174,7 +189,7 @@ function reducer(state: AppState, action: Action): AppState {
     case 'patch':
       return { ...state, ...action.patch }
     case 'open':
-      return { ...state, thread: action.thread, activeId: action.thread?.id ?? null }
+      return { ...state, thread: action.thread, activeId: action.thread?.id ?? null, unseen: action.thread ? withoutKey(state.unseen, action.thread.id) : state.unseen }
   }
 }
 
@@ -215,6 +230,10 @@ export function useAppStore() {
         return
       }
       flush()
+      if (event.type === 'open-thread') {
+        void openThread(event.threadId)
+        return
+      }
       if (event.type === 'models-changed') void refreshModels()
       dispatch({ type: 'event', event })
     })
@@ -245,7 +264,7 @@ export function useAppStore() {
       cancelled = true
       unsubscribe()
     }
-  }, [flush, refreshModels])
+  }, [flush, refreshModels, openThread])
 
   const prefsQueue = useRef<Promise<void>>(Promise.resolve())
   const setPrefs = useCallback((patch: Partial<Preferences>) => {

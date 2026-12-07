@@ -187,7 +187,7 @@ export class Runner {
       this.publish(thread)
       await deps.save(thread).catch(() => undefined)
       this.active.delete(thread.id)
-      deps.emit({ type: 'run', threadId: thread.id, running: false })
+      deps.emit({ type: 'run', threadId: thread.id, running: false, outcome: thread.lastRun })
     }
   }
 
