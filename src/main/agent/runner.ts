@@ -223,7 +223,6 @@ export class Runner {
       this.publish(thread)
       await deps.save(thread)
       deps.activity?.(thread.id, { type: 'compact', upTo: cut.upTo, summarized: cut.upTo - (previous?.upTo ?? 0), model: ref, usage: result.usage })
-      deps.emit({ type: 'notice', threadId: thread.id, text: `Conversa compactada: ${cut.upTo - (previous?.upTo ?? 0)} mensagens viraram um resumo. Todas continuam visíveis aqui.` })
     } catch (error) {
       if (error instanceof AbortedError || controller.signal.aborted) return
       throw error

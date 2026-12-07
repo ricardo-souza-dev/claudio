@@ -369,7 +369,7 @@ const NO_RESULTS = new Map<string, ToolResultPart>()
 function CompactionDivider({ summary }: { summary: string }) {
   return (
     <details className="compaction-divider">
-      <summary>Conversa compactada aqui: as mensagens acima viraram um resumo para o modelo</summary>
+      <summary>Compactada aqui · ver resumo</summary>
       <div className="compaction-summary">{summary}</div>
     </details>
   )

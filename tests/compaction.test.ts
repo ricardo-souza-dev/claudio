@@ -185,7 +185,8 @@ describe('compactar de verdade, contra o servidor simulado', () => {
     expect(t.compactions).toHaveLength(1)
     expect(t.compactions![0]).toMatchObject({ upTo: 4, summary: 'RESUMO-SIMULADO: pediu os pontos A e B.' })
     expect(activity).toContainEqual(expect.objectContaining({ type: 'compact', upTo: 4, summarized: 4 }))
-    expect(events.some((event) => event.type === 'notice' && event.text.includes('Conversa compactada'))).toBe(true)
+    // The divider in the conversation says it, so there is no separate notice.
+    expect(events.some((event) => event.type === 'notice')).toBe(false)
 
     // The summary request carried the older rounds as data, and not the last one.
     const summaryRequest = JSON.stringify(llm.last('anthropic')!.body)
