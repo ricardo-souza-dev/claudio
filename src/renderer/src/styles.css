@@ -3533,3 +3533,13 @@ button.chip:hover {
   color: var(--warn);
   font-size: 11.5px;
 }
+
+/* Spending tab */
+.spend-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0 16px; }
+.spend-table th, .spend-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line, rgba(128,128,128,.25)); font-weight: normal; }
+.spend-table th { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spend-table tfoot th, .spend-table tfoot td { font-weight: 600; border-bottom: 0; }
+.spend-table .spend-cost { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.segmented { display: inline-flex; gap: 2px; margin: 8px 0; padding: 2px; border-radius: 8px; background: rgba(128,128,128,.15); }
+.segmented button { border: 0; background: transparent; color: inherit; padding: 4px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
+.segmented button.on { background: var(--accent, #3b82f6); color: #fff; }

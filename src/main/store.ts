@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import type { SpendRecord } from '../shared/spending'
 import { modelKey, NEW_THREAD_TITLE, type ModelRef, type ModelSpeed, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary } from '../shared/types'
 import { PROVIDER_CATALOG } from './providers/catalog'
 import type { ProviderConnection } from './providers/types'
@@ -284,6 +285,23 @@ export class ThreadStore {
     const thread = JSON.parse(text) as Thread
     this.cache.set(id, thread)
     return thread
+  }
+
+  /** Every paid model call in every saved conversation, summaries of compaction included. */
+  async spendRecords(): Promise<SpendRecord[]> {
+    const records: SpendRecord[] = []
+    for (const id of this.summaries.keys()) {
+      const thread = await this.get(id).catch(() => null)
+      if (!thread) continue
+      const base = { threadId: thread.id, workspace: thread.workspace }
+      for (const message of thread.messages) {
+        if (message.role === 'assistant' && message.usage) records.push({ ...base, at: message.createdAt, model: message.model, usage: message.usage })
+      }
+      for (const compaction of thread.compactions ?? []) {
+        if (compaction.usage) records.push({ ...base, at: compaction.createdAt, model: compaction.model, usage: compaction.usage })
+      }
+    }
+    return records
   }
 
   async create(workspace: string | null, model: ModelRef | null): Promise<Thread> {

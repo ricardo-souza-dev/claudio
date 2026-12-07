@@ -20,6 +20,7 @@ const api: UniApi = {
   },
   models: { list: call('models.list') },
   activity: { list: call('activity.list') },
+  spending: { list: call('spending.list') },
   restore: {
     list: call('restore.list'),
     revert: call('restore.revert')

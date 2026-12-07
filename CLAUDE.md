@@ -37,6 +37,7 @@ Nenhum teste chama API real nem gera custo.
 | Caminho | O que tem |
 |---|---|
 | `src/shared/types.ts` | Formato canônico da conversa e contrato entre os processos (`UniApi`, `UniEvent`) |
+| `src/shared/spending.ts`, `src/renderer/src/SpendingTab.tsx` | Gastos por dia, semana, mês e projeto (Ajustes → Gastos) |
 | `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado (`effectivePrice` escolhe a faixa de preço pelo tamanho do prompt) |
 | `src/shared/auto-model.ts` | Escolha automática de modelo e estimativas de custo e tempo |
 | `src/main/index.ts` | Janela, segurança do Electron e canais IPC |
@@ -128,6 +129,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - `Usage.input` já inclui os tokens lidos do cache e os escritos nele; `cached` e `cacheWrite` são partes dele, cobradas a preço próprio. Só a Anthropic informa `cacheWrite` hoje.
 - O catálogo (`trimCatalog`) lê `cache_write`, `tiers` (formato `tier: { type: 'context', size }`) e o antigo `context_over_200k`. Mudou o que se guarda, então `FACTS_VERSION` subiu para 2 e o cache antigo é refeito.
 - `prefs.priceOverrides` (chave `modelKey`) vale mais que a API e o catálogo, e é editado em Ajustes → Custos (só entrada, saída e cache lido; faixas e escrita de cache não são editáveis na tela). Mudar emite `models-changed`.
+- **Gastos (Ajustes → Gastos):** `ThreadStore.spendRecords` lê o `usage` de cada resposta e de cada resumo de compactação nas conversas salvas (IPC `spending.list`), e `spendByPeriod`/`spendByProject` somam em hora local (semana começa na segunda). Os preços de hoje valem para respostas antigas, e modelos sem preço marcam o total como "parcial" em vez de contar zero. Respostas excluídas (recusadas) também entram, porque foram cobradas. Apagar uma conversa tira o gasto dela do total.
 - **Não verificado:** preços e faixas vêm do models.dev e não foram conferidos contra a fatura de nenhum provedor.
 
 ### Compactação de conversa

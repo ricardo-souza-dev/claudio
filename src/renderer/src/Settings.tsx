@@ -4,9 +4,10 @@ import { modelKey, type McpStatus, type ModelInfo, type ModelPricing, type Prefe
 import { remoteErrorMessage } from './format'
 import { api } from './store'
 
+import { SpendingTab } from './SpendingTab'
 import { Updates } from './Updates'
 
-type Tab = 'providers' | 'mcp' | 'memory' | 'costs' | 'updates'
+type Tab = 'providers' | 'mcp' | 'memory' | 'costs' | 'spending' | 'updates'
 
 interface SettingsProps {
   providers: ProviderView[]
@@ -500,6 +501,7 @@ export function Settings(props: SettingsProps) {
     ['mcp', 'Ferramentas MCP'],
     ['memory', 'Memória'],
     ['costs', 'Custos'],
+    ['spending', 'Gastos'],
     ['updates', 'Atualizações']
   ]
 
@@ -524,6 +526,7 @@ export function Settings(props: SettingsProps) {
           {tab === 'mcp' && <McpTab mcp={props.mcp} onMcp={props.onMcp} />}
           {tab === 'memory' && <MemoryTab prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'costs' && <CostsTab models={props.models} prefs={props.prefs} onPrefs={props.onPrefs} />}
+          {tab === 'spending' && <SpendingTab models={props.models} />}
           {tab === 'updates' && <Updates />}
         </div>
       </div>

@@ -1946,6 +1946,36 @@ test('prices typed by hand fill in models the catalog does not know, and can be 
   await again.app.close()
 })
 
+test('spending tab totals saved conversations by period and by project', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  await send(page, 'primeira pergunta')
+  await idle(page)
+  await send(page, 'segunda pergunta')
+  await idle(page)
+
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await page.getByRole('button', { name: 'Gastos', exact: true }).click()
+  const days = page.getByRole('table', { name: 'Gastos por período' })
+  await expect(days.getByRole('row', { name: /Hoje/ })).toContainText('2 resp.')
+  await expect(days.getByRole('row', { name: /Hoje/ })).toContainText('US$')
+  await expect(days.getByRole('row', { name: /Total/ })).toContainText('2 resp.')
+
+  // The same answers fall in this week and this month, and in the project folder.
+  await page.getByRole('button', { name: 'Semana', exact: true }).click()
+  await expect(page.getByRole('table', { name: 'Gastos por período' }).getByRole('row', { name: /Total/ })).toContainText('2 resp.')
+  await page.getByRole('button', { name: 'Mês', exact: true }).click()
+  await expect(page.getByRole('table', { name: 'Gastos por período' }).getByRole('row', { name: /Total/ })).toContainText('2 resp.')
+  const projects = page.getByRole('table', { name: 'Gastos por projeto' })
+  await expect(projects.getByRole('row')).toHaveCount(1)
+  await expect(projects).toContainText(path.basename(workspace))
+  await expect(projects).toContainText('1 conversa')
+  expect(problems).toEqual([])
+  await app.close()
+})
+
 test('PowerShell scripts: run buttons in the tree and filter open dedicated interactive terminals', async () => {
   test.skip(process.platform !== 'win32', 'Requires Windows PowerShell.')
   await mkdir(path.join(workspace, 'scripts'))
