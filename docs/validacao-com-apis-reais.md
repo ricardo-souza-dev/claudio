@@ -48,7 +48,7 @@ Peça: `Troque o valor de API_KEY no arquivo .env para outro qualquer.`
 - O valor do `.env` **não** aparece em nenhum arquivo de `activity/` (abra o `.jsonl` e procure `valor-falso`).
 
 ### 4. Ferramentas e comandos
-Peça: `Rode os arquivos soma.js com node e me diga o resultado de soma(2, 3).`
+Peça: `Carregue soma.js com node e me diga o resultado de soma(2, 3).`
 - Pedido de aprovação do comando, saída devolvida ao modelo, resposta correta.
 - Troque de modelo no meio da conversa (por exemplo, de OpenAI para Anthropic) e peça: `Liste os arquivos da pasta e leia o README.md.` O histórico com chamadas de ferramenta anteriores deve ser aceito pelo novo provedor **sem erro**. Se o provedor rejeitar o histórico, anote a mensagem exata: é o tipo de falha que só aparece com API real.
 
