@@ -420,9 +420,11 @@ test('one thread through four providers, with markdown rendered safely', async (
   await send(page, 'Primeira pergunta: como organizo este projeto?')
   await expect(page.getByText('[anthropic]')).toBeVisible({ timeout: 15_000 })
   await idle(page)
-  await expect(page.getByText('Custo estimado desta resposta:', { exact: false }).first()).toBeVisible()
-  await expect(page.locator('.turn-note', { hasText: 'Custo estimado desta resposta:' }).first()).toContainText('Tempo:')
-  await expect(page.locator('.turn-note', { hasText: 'Custo estimado desta resposta:' }).first()).toContainText('10 entrada · 12 saída')
+  const footer = page.locator('.turn-note', { hasText: '10 entrada · 12 saída' }).first()
+  await expect(footer).toBeVisible()
+  await expect(footer).toContainText(/\ds · 10 entrada · 12 saída · /)
+  // Tokens appear once per answer: the header no longer repeats them.
+  await expect(page.locator('.turn-header .usage')).toHaveCount(0)
   await expect(page.getByText('Estimativa desta mensagem:', { exact: false })).toHaveCount(0)
 
   await pickModel(page, 'gpt-mock')

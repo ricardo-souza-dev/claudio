@@ -3372,3 +3372,10 @@ button.chip:hover {
   color: var(--danger);
   font-size: 12px;
 }
+
+.reasoning-inline {
+  margin: 2px 0 4px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-style: italic;
+}
