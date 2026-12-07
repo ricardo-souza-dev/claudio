@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { ApprovalDecision, ApprovalRequest, GitAction, ModelRef, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
 import { ActivityLog } from './activity'
 import { changesFrom, revertChanges, RestoreStore } from './restore'
@@ -9,6 +9,7 @@ import { generateCommitMessage } from './commit-message'
 import { discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
+import { Notifier, titleOf } from './notifications'
 import { resolveProjectRoot } from './project'
 import { SettingsStore, ThreadStore, type Vault } from './store'
 import { resolveInside, workspaceTools } from './tools/builtin'
@@ -106,6 +107,29 @@ async function start(): Promise<void> {
   const mcp = new McpManager((servers) => emit({ type: 'mcp', servers }))
   for (const server of await settings.mcpServers()) mcp.connect(server)
 
+  // Events reach the screen and, when the window is not in front, the system notifications.
+  const notifier = new Notifier({
+    enabled: () => settings.prefs().notifications !== false,
+    focused: () => window?.isFocused() ?? false,
+    title: (threadId) => titleOf(threads.list(), threadId),
+    show: ({ title, body, threadId }) => {
+      if (!Notification.isSupported()) return
+      const notice = new Notification({ title, body, silent: false })
+      notice.on('click', () => {
+        if (!window) return
+        if (window.isMinimized()) window.restore()
+        window.show()
+        window.focus()
+        emit({ type: 'open-thread', threadId })
+      })
+      notice.show()
+    }
+  })
+  const emitAndNotify = (event: UniEvent): void => {
+    emit(event)
+    notifier.observe(event)
+  }
+
   const terminals = new TerminalService(emit)
   handle('terminal.list', () => terminals.list())
   handle('terminal.create', async (threadId: string, scriptPath?: string) => {
@@ -137,7 +161,7 @@ async function start(): Promise<void> {
     resolveModel: (ref) => models.resolve(ref),
     toolsFor,
     memory: () => settings.prefs().memory,
-    emit,
+    emit: emitAndNotify,
     save: (thread) => threads.save(thread),
     saveAttachments: (files) => attachments.save(files),
     loadAttachments: (messages, model) => attachments.load(messages, model),
@@ -154,7 +178,7 @@ async function start(): Promise<void> {
         const onAbort = (): void => finish('deny')
         signal.addEventListener('abort', onAbort, { once: true })
         pendingApprovals.set(request.id, finish)
-        emit({ type: 'approval', threadId, approval: request })
+        emitAndNotify({ type: 'approval', threadId, approval: request })
       }),
     askUser: (threadId: string, request: QuestionRequest, signal: AbortSignal) =>
       new Promise<QuestionAnswer[] | null>((resolve) => {
@@ -167,7 +191,7 @@ async function start(): Promise<void> {
         const onAbort = (): void => finish(null)
         signal.addEventListener('abort', onAbort, { once: true })
         pendingQuestions.set(request.id, finish)
-        emit({ type: 'question', threadId, request })
+        emitAndNotify({ type: 'question', threadId, request })
       })
   })
 

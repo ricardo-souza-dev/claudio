@@ -1993,6 +1993,57 @@ test('spending tab totals saved conversations by period and by project', async (
   await app.close()
 })
 
+test('sidebar shows which other conversations wait for you, finished or failed', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  const sidebar = page.getByRole('navigation', { name: 'Conversas por projeto' })
+  const newConversation = sidebar.getByRole('button', { name: `Nova conversa em ${path.basename(workspace)}` })
+
+  // An approval waits in a conversation the person left: the sidebar says so.
+  await send(page, 'ferramenta: run_command {"command":"echo pendente"}')
+  await expect(page.getByText('Executar este comando?')).toBeVisible({ timeout: 15_000 })
+  await newConversation.focus()
+  await page.keyboard.press('Enter')
+  await expect(sidebar.locator('.thread-item')).toHaveCount(2)
+  await expect(sidebar.getByRole('img', { name: 'Esperando você' })).toHaveCount(1)
+
+  // Opening it shows the approval, and answering clears the marker.
+  await sidebar.getByRole('img', { name: 'Esperando você' }).locator('xpath=ancestor::button').click()
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click()
+  await idle(page)
+  await expect(sidebar.getByRole('img')).toHaveCount(0)
+
+  // A run that ends in a conversation that is not open leaves a marker until it is opened.
+  await send(page, 'lento')
+  await newConversation.focus()
+  await page.keyboard.press('Enter')
+  await expect(sidebar.getByRole('img', { name: 'Trabalhando' })).toHaveCount(1)
+  await expect(sidebar.getByRole('img', { name: 'Terminou' })).toHaveCount(1, { timeout: 30_000 })
+  await sidebar.getByRole('img', { name: 'Terminou' }).locator('xpath=ancestor::button').click()
+  await expect(sidebar.getByRole('img')).toHaveCount(0)
+
+  await send(page, 'falhe')
+  await newConversation.focus()
+  await page.keyboard.press('Enter')
+  await expect(sidebar.getByRole('img', { name: 'Parou com erro' })).toHaveCount(1, { timeout: 30_000 })
+  expect(problems.filter((problem) => !/500|falha simulada/i.test(problem))).toEqual([])
+  await app.close()
+})
+
+test('system notifications can be turned off in Settings', async () => {
+  const { app, page, problems } = await launch()
+  await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await page.getByRole('button', { name: 'Geral', exact: true }).click()
+  const toggle = page.getByLabel(/Avisar quando eu precisar voltar/)
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect.poll(async () => (await page.evaluate(() => window.uni.prefs.get())).notifications).toBe(false)
+  expect(problems).toEqual([])
+  await app.close()
+})
+
 test('PowerShell scripts: run buttons in the tree and filter open dedicated interactive terminals', async () => {
   test.skip(process.platform !== 'win32', 'Requires Windows PowerShell.')
   await mkdir(path.join(workspace, 'scripts'))

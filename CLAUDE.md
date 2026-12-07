@@ -4,7 +4,7 @@ App desktop em Electron para desenvolvedores que reúne vários provedores de IA
 
 **Meta do produto:** ser a ferramenta preferida dos desenvolvedores. Na hora de priorizar, pese o que faz um dev confiar e adotar: instalação, poder desfazer, sessões longas e custo visível.
 
-**Situação em 2026-11-22:** versão 1.0.18, tudo publicado na branch `main` (último commit em 2026-11-09). O agente foi testado de ponta a ponta contra um servidor simulado. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático e avisos de contexto.
+**Situação em 2026-12-07:** versão publicada 1.0.18 (2026-11-09). A 1.1.0 está preparada (pull request aberto, ainda não publicada) e traz pontos de restauração, registro de atividade, compactação, abas Atividade e Gastos, preço por faixa e notificações. Esses recursos só foram testados contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. O agente foi testado de ponta a ponta contra um servidor simulado. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático e avisos de contexto.
 
 ## Comandos
 
@@ -48,6 +48,7 @@ Nenhum teste chama API real nem gera custo.
 | `src/main/git.ts` | Tudo que o painel faz com `git` e `gh`, inclusive achar submódulos e outros repositórios |
 | `src/main/commit-message.ts` | Mensagem de commit escrita por um modelo |
 | `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
+| `src/main/notifications.ts` | Notificações do sistema: quando avisar e o que dizer (`Notifier`) |
 | `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
 | `src/main/agent/compaction.ts`, `src/shared/compaction.ts` | Compactação: onde cortar, o que o modelo recebe (`viewOf`) e o pedido do resumo |
@@ -193,6 +194,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - Tokens exatos só chegam quando cada etapa termina. Durante a etapa, o contador é uma estimativa de 4 caracteres por token.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
+- **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você (aprovação ou pergunta pendente), trabalhando, ou, se a execução terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções; a compactação não leva. `Notifier` (processo principal) usa os mesmos eventos e só mostra notificação do sistema quando a janela **não** está em foco e `prefs.notifications` não é `false` (Ajustes → Geral). **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica. O clique foca a janela e emite `open-thread`. **Não verificado:** a notificação nativa em si (Windows, macOS, Linux); os testes cobrem a regra do `Notifier` e a barra lateral, não o aviso do sistema operacional.
 - O painel do projeto tem 360 px, para caber as três abas (Git, Arquivos, Atividade) ao lado dos controles da janela. Abaixo de 1100 px ele só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
 
 ## Convenções
@@ -273,7 +275,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - **MCP por HTTP e SSE:** só o transporte stdio foi exercitado contra um servidor real.
 - **Fallback de recusa:** só o formato do pedido foi testado, não a resposta real da API.
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
-- **Primeira execução dos workflows no GitHub** (release e site), instalador e atualizador entre versões instaladas, e a assinatura do app.
+- **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (releases v1.0.2, v1.0.5, v1.0.11 e v1.0.18 publicadas, com várias tags intermediárias que falharam, causa não investigada), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
 
 **Falha intermitente em aberto (MCP):** em `MCP: a real server becomes available to any model, with approval`, a suíte completa no Linux falhou uma vez em `getByText('2 ferramentas')` no passo em que o app é reaberto e o servidor MCP salvo precisa reconectar (`tests/e2e/app.spec.ts:804`). Sozinho, o teste passou 3 de 3. A causa não foi investigada: pode ser corrida na reconexão sob carga ou o tempo de 20 s. Se aparecer em uso real, o sintoma seria o servidor não voltar depois de reabrir o app.
@@ -290,7 +292,7 @@ Em ordem de prioridade:
 4. **Saída de comandos ao vivo.** Os terminais da pessoa já mostram a saída ao vivo, mas o `run_command` do agente só devolve o resultado quando o comando termina.
 5. **Chrome de primeira classe.** Validar os atalhos, repassar imagens de ferramentas MCP aos modelos, que hoje são omitidas, e avaliar uma extensão própria, com permissão por site e capturas de tela na conversa.
 6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
-7. **Distribuição, o que falta.** O instalador e o atualizador do Windows existem, mas os workflows nunca rodaram no GitHub e ainda não há release publicada. Falta assinar o app e validar macOS e Linux.
+7. **Distribuição, o que falta.** O instalador e o atualizador do Windows existem, mas a release já foi publicada no GitHub (última: 1.0.18, de 2026-11-09), mas muitas execuções do workflow falharam e a causa não foi investigada. Falta assinar o app e validar macOS e Linux.
 8. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
 9. **Git mais completo.** Revisar e aprovar PRs, resolver conflitos e editar arquivos direto no painel.
 10. **OAuth para MCP remoto.** Hoje só há cabeçalhos fixos, e muitos servidores remotos exigem OAuth.
