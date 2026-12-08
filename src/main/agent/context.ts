@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { INSTRUCTION_FILES } from '../../shared/instructions'
 import { describeProject } from '../project'
 
-const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursorrules']
 export const MAX_INSTRUCTION_CHARS = 32_000
 
 /**

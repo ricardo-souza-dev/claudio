@@ -294,34 +294,79 @@ test.afterEach(async ({}, testInfo) => {
   await rm(dataDir, { recursive: true, force: true }).catch(() => undefined)
 })
 
-test('welcome: Claudio illustration sits above the title in both themes and compact windows', async () => {
+test('welcome: the thread starts at the mark, with the project context and ways to begin', async () => {
   await seedProviders()
+  // An instruction file, not committed yet: one change for Git, and a name for the context line.
+  await writeFile(path.join(workspace, 'CLAUDE.md'), 'Responda em português.\n')
+  const branch = execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: workspace, encoding: 'utf8' }).trim()
   const { app, page, problems } = await launch()
   await openProject(app, page)
-  const illustration = page.getByRole('img', { name: 'Claudio, um programador de óculos e fones, sorrindo atrás de um notebook' })
+  const mark = page.locator('.welcome-mark')
   const heading = page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })
+  const context = page.locator('.welcome-context')
+  // By class, so the ones a short window hides still count.
+  const starters = page.locator('.welcome-starter')
+  await expect(page.getByRole('group', { name: 'Sugestões para começar' }).getByRole('button')).toHaveCount(4)
+  const box = page.getByLabel('Mensagem', { exact: true })
+
+  await expect(context).toContainText(path.basename(workspace))
+  await expect(context).toContainText(branch)
+  await expect(context).toContainText('CLAUDE.md')
+  await expect(context).toContainText(/\d+ ferramentas?/)
 
   for (const theme of ['light', 'dark']) {
     await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
     for (const size of [{ width: 1240, height: 820 }, { width: 760, height: 600 }]) {
       await page.setViewportSize(size)
-      await expect(illustration).toBeVisible()
-      const imageBounds = await illustration.boundingBox()
+      await expect(mark).toBeVisible()
+      const markBounds = await mark.boundingBox()
+      const nodeBounds = await page.locator('.composer-node').boundingBox()
       const titleBounds = await heading.boundingBox()
-      const composerBounds = await page.getByLabel('Mensagem', { exact: true }).boundingBox()
-      expect(imageBounds).not.toBeNull()
+      const composerBounds = await box.boundingBox()
+      expect(markBounds).not.toBeNull()
+      expect(nodeBounds).not.toBeNull()
       expect(titleBounds).not.toBeNull()
       expect(composerBounds).not.toBeNull()
-      expect(imageBounds!.y).toBeGreaterThanOrEqual(40)
-      expect(imageBounds!.y + imageBounds!.height).toBeLessThanOrEqual(titleBounds!.y)
-      expect(titleBounds!.y + titleBounds!.height).toBeLessThan(composerBounds!.y)
-      await shot(page, `welcome-claudio-${theme}-${size.width}`)
+      // The mark sits on the same line as the composer's node, below the top bar and above the title.
+      expect(Math.abs(markBounds!.x + markBounds!.width / 2 - (nodeBounds!.x + nodeBounds!.width / 2))).toBeLessThan(1.5)
+      expect(markBounds!.y).toBeGreaterThanOrEqual(40)
+      expect(markBounds!.y + markBounds!.height).toBeLessThanOrEqual(titleBounds!.y)
+      // Short windows keep two ways to begin, and everything stays above the message box.
+      const visible = size.height < 700 ? 2 : 4
+      for (let index = 0; index < 4; index++) {
+        if (index < visible) await expect(starters.nth(index)).toBeVisible()
+        else await expect(starters.nth(index)).toBeHidden()
+      }
+      const lastBounds = await starters.nth(visible - 1).boundingBox()
+      expect(lastBounds).not.toBeNull()
+      expect(lastBounds!.y + lastBounds!.height).toBeLessThan(composerBounds!.y)
+      await shot(page, `welcome-${theme}-${size.width}`)
     }
   }
 
+  // The uncommitted file shapes the suggestions.
+  await expect(starters).toHaveText([
+    'Explique como o projeto está organizado',
+    'Revise a alteração não commitada',
+    'Encontre a causa de um erro',
+    'Escreva testes para o que mudou'
+  ])
+
+  // A suggestion fills the message box and waits: nothing is sent.
+  await page.setViewportSize({ width: 1240, height: 820 })
   await pickModel(page, 'Claude Simulado')
+  await starters.first().click()
+  await expect(box).toHaveValue('Explique como este projeto está organizado: as pastas principais, onde fica cada parte e como elas se conectam.')
+  await expect(box).toBeFocused()
+  await expect(heading).toBeVisible()
+  // What is already written stays, with the suggestion after it.
+  await box.fill('Antes de tudo:')
+  await starters.nth(2).click()
+  await expect(box).toHaveValue('Antes de tudo:\n\nEncontre a causa deste erro no código antes de propor uma correção. O erro: ')
+
   await send(page, 'Olá')
-  await expect(illustration).toHaveCount(0)
+  await expect(mark).toHaveCount(0)
+  await expect(starters).toHaveCount(0)
   await idle(page)
   expect(problems).toEqual([])
   await app.close()
@@ -333,14 +378,13 @@ test('first run: locked-down renderer, empty state, connecting a provider throug
   // Nothing happens outside a project: there is no message box yet, and the main process refuses too.
   const projectHeading = page.getByRole('heading', { name: 'Em qual projeto vamos trabalhar?' })
   await expect(projectHeading).toBeVisible()
-  const mascot = page.getByRole('img', { name: 'Claudio, um programador de óculos e fones, sorrindo atrás de um notebook' })
-  await expect(mascot).toBeVisible()
-  const mascotBounds = await mascot.boundingBox()
+  const mark = page.locator('.welcome-mark')
+  await expect(mark).toBeVisible()
+  const markBounds = await mark.boundingBox()
   const headingBounds = await projectHeading.boundingBox()
-  expect(mascotBounds).not.toBeNull()
+  expect(markBounds).not.toBeNull()
   expect(headingBounds).not.toBeNull()
-  expect(mascotBounds!.y + mascotBounds!.height).toBeLessThanOrEqual(headingBounds!.y)
-  expect(mascotBounds!.width).toBeLessThan(216)
+  expect(markBounds!.y + markBounds!.height).toBeLessThanOrEqual(headingBounds!.y)
   await expect(page.getByLabel('Mensagem', { exact: true })).toHaveCount(0)
   await shot(page, '00-escolher-projeto')
   const refused = await page.evaluate(async () => {
@@ -368,6 +412,8 @@ test('first run: locked-down renderer, empty state, connecting a provider throug
   await expect(page.locator('.context-chip.action')).toContainText(path.basename(workspace))
 
   await expect(page.getByRole('button', { name: 'Conectar o primeiro provedor' })).toBeVisible()
+  // Without a model, a suggestion could not become a message.
+  await expect(page.getByRole('group', { name: 'Sugestões para começar' })).toHaveCount(0)
   await shot(page, '01-primeira-abertura')
 
   // The icon the window asks for loads, in the format this system uses.
@@ -2423,6 +2469,97 @@ test('terminal and project panels stay side by side and toggle independently', a
   expect(await page.evaluate(async () => (await window.uni.terminal.list()).length)).toBe(1)
   expect(problems).toEqual([])
   await app.close()
+})
+
+test('side columns: dragging an edge resizes, compacts or closes them, and the widths survive a restart', async () => {
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  const sidebar = page.getByRole('complementary', { name: 'Navegação principal' })
+  const project = page.getByRole('complementary', { name: /^Projeto / })
+  const widthOf = async (target: { boundingBox(): Promise<{ width: number } | null> }): Promise<number> => Math.round((await target.boundingBox())?.width ?? -1)
+  const drag = async (target: Page, name: string, distance: number): Promise<void> => {
+    const box = (await target.getByRole('separator', { name }).boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await target.mouse.move(x, y)
+    await target.mouse.down()
+    await target.mouse.move(x + distance, y, { steps: 8 })
+    await target.mouse.up()
+  }
+  const saved = (target: Page) => target.evaluate(async () => {
+    const prefs = await window.uni.prefs.get()
+    return { widths: prefs.columnWidths, compact: prefs.sidebarCompact }
+  })
+
+  // At 1240px the layout gives the sidebar 280px and the project panel 360px.
+  await expect(project).toBeVisible()
+  await expect.poll(() => widthOf(sidebar)).toBe(280)
+  await expect.poll(() => widthOf(project)).toBe(360)
+  await drag(page, 'Largura da barra lateral', 60)
+  await expect.poll(() => widthOf(sidebar)).toBe(340)
+  await drag(page, 'Largura do painel do projeto', -80)
+  await expect.poll(() => widthOf(project)).toBe(440)
+  // Growing stops where the conversation would get narrower than 400px.
+  await drag(page, 'Largura do painel do projeto', -300)
+  await expect.poll(() => widthOf(page.locator('.main'))).toBe(400)
+  expect(await widthOf(project)).toBe(500)
+  await shot(page, 'colunas-alargadas')
+
+  const sidebarEdge = page.getByRole('separator', { name: 'Largura da barra lateral' })
+  await sidebarEdge.focus()
+  await sidebarEdge.press('ArrowLeft')
+  await expect.poll(() => widthOf(sidebar)).toBe(324)
+  await expect(sidebarEdge).toHaveAttribute('aria-valuenow', '324')
+  await expect.poll(() => saved(page)).toEqual({ widths: { sidebar: 324, panel: 500 }, compact: undefined })
+
+  // A smaller window narrows the widened columns for the conversation, without changing what was saved.
+  await page.setViewportSize({ width: 1120, height: 820 })
+  await expect.poll(() => widthOf(page.locator('.main'))).toBeGreaterThanOrEqual(400)
+  expect(await widthOf(sidebar)).toBeLessThan(324)
+  expect(await widthOf(project)).toBeLessThan(500)
+  expect((await saved(page)).widths).toEqual({ sidebar: 324, panel: 500 })
+  await page.setViewportSize({ width: 1240, height: 820 })
+  await expect.poll(() => widthOf(sidebar)).toBe(324)
+  await expect.poll(() => widthOf(project)).toBe(500)
+
+  // Pulled nearly shut, the sidebar compacts to a strip of buttons and opens again at the width it had.
+  await drag(page, 'Largura da barra lateral', -290)
+  await expect.poll(() => widthOf(sidebar)).toBe(52)
+  await expect(sidebar.getByRole('button', { name: 'Expandir barra lateral' })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: 'Abrir outro projeto' })).toBeVisible()
+  await expect(sidebar.getByRole('navigation', { name: 'Conversas por projeto' })).toBeHidden()
+  await expect.poll(() => saved(page)).toEqual({ widths: { sidebar: 324, panel: 500 }, compact: true })
+  await shot(page, 'colunas-barra-compacta')
+  await sidebar.getByRole('button', { name: 'Expandir barra lateral' }).click()
+  await expect.poll(() => widthOf(sidebar)).toBe(324)
+  await expect(sidebar.getByRole('navigation', { name: 'Conversas por projeto' })).toBeVisible()
+  await sidebarEdge.focus()
+  await sidebarEdge.press('Enter')
+  await expect.poll(() => widthOf(sidebar)).toBe(52)
+
+  // A panel pulled nearly shut closes, and opens again at its saved width.
+  await drag(page, 'Largura do painel do projeto', 420)
+  await expect(project).toHaveCount(0)
+  await page.getByRole('button', { name: 'Abrir painel do projeto' }).click()
+  await expect.poll(() => widthOf(project)).toBe(500)
+  // A double click goes back to the layout's own width.
+  await page.getByRole('separator', { name: 'Largura do painel do projeto' }).dblclick()
+  await expect.poll(() => widthOf(project)).toBe(360)
+  await expect.poll(() => saved(page)).toEqual({ widths: { sidebar: 324 }, compact: true })
+  expect(problems).toEqual([])
+  await app.close()
+
+  const restarted = await launch()
+  const restoredSidebar = restarted.page.getByRole('complementary', { name: 'Navegação principal' })
+  await expect(restoredSidebar.getByRole('button', { name: 'Expandir barra lateral' })).toBeVisible()
+  await expect.poll(() => widthOf(restoredSidebar)).toBe(52)
+  // Dragged back out from the strip, it opens and follows the pointer.
+  await drag(restarted.page, 'Largura da barra lateral', 200)
+  await expect.poll(() => widthOf(restoredSidebar)).toBe(252)
+  await expect(restoredSidebar.getByRole('button', { name: 'Expandir barra lateral' })).toHaveCount(0)
+  await expect.poll(() => saved(restarted.page)).toEqual({ widths: { sidebar: 252 }, compact: false })
+  expect(restarted.problems).toEqual([])
+  await restarted.app.close()
 })
 
 test('interactive terminals: multiple shells, live output, hide, resize, and exit', async () => {

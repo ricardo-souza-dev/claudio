@@ -1333,7 +1333,7 @@ function CheckSettings({ threadId, check, onCheck, onClose }: { threadId: string
   )
 }
 
-export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript, onAskAgent }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void>; /** Leaves a message in the box for the person to send. */ onAskAgent?(text: string): void }) {
+export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript, onAskAgent, resizer }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void>; /** Leaves a message in the box for the person to send. */ onAskAgent?(text: string): void; /** The edge that changes the panel's width. */ resizer?: ReactNode }) {
   const [checkOpen, setCheckOpen] = useState(false)
   const [found, setFound] = useState<ProjectRepos | null>(null)
   const [statuses, setStatuses] = useState<Record<string, GitStatus>>({})
@@ -1517,6 +1517,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
         {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} repoPaths={repoPaths} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
       </div>
       {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} />}
+      {resizer}
     </aside>
   )
 }

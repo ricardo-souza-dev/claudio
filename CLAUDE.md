@@ -140,7 +140,8 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 
 - O painel executa o que a pessoa clica, e os modelos não têm acesso a ele. Modelos só chegam ao Git por `run_command`, que pede confirmação.
 - Argumentos nunca passam por um shell. Nomes de branch são validados com `git check-ref-format`, e caminhos vêm depois de `--`.
-- **Nada é forçado:** push sem `--force`, e pull só com `--ff-only`. Descartar alterações pede um segundo clique.
+- **Nada é forçado:** push sem `--force`, e pull só com `--ff-only`. Descartar alterações pede um segundo clique. Arquivo em conflito não tem "Descartar", que escolheria um lado sem dizer.
+- **Alterações locais no caminho do pull:** `status().overlap` cruza `git diff --name-only HEAD @{u}` com os alterados, e o sync para antes do `pull`. "Guardar, trazer e reaplicar" (`stash-and-sync`) guarda só esses caminhos (arquivos novos num stash à parte, mantido se diferir do que chega), faz `merge --ff-only` no commit conferido e reaplica. Num conflito, o stash fica e o painel o reencontra pela tag `[claudio-sync …]` (`reapply`). Cancelar usa `reset --keep`. Nada disso roda com o agente trabalhando.
 - O status vem de `git status --porcelain=v2 -z`, que trata caminhos com espaços (`parseStatus`).
 - `GIT_TERMINAL_PROMPT=0` evita travar esperando credenciais em um terminal que não existe.
 - PRs usam o GitHub CLI. Sem ele instalado, o painel explica como instalar, e o resto funciona normalmente.
@@ -184,7 +185,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **Atalhos de Chrome:** o teste foi bloqueado porque baixaria pacotes externos via `npx`. Nomes e opções vêm de pesquisa, e a opção `--autoConnect` do Chrome DevTools só tem fontes de terceiros.
 - **Atalhos de Claude Code e Codex** (`claude mcp serve` e `codex mcp-server`): vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
 - **GitHub CLI real:** os PRs foram testados com um substituto, porque o `gh` não está instalado aqui.
-- **Fetch, pull e push em um remoto de verdade:** os testes usam um repositório local como remoto.
+- **Fetch, pull e push em um remoto de verdade:** os testes usam um repositório local como remoto, inclusive "Guardar, trazer e reaplicar".
 - **MCP por HTTP e SSE:** só o transporte stdio foi exercitado contra um servidor real.
 - **Fallback de recusa:** só o formato do pedido foi testado, não a resposta real da API.
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
@@ -204,7 +205,7 @@ Em ordem de prioridade:
 6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
 7. **Distribuição, o que falta.** O instalador e o atualizador do Windows existem, mas a release já foi publicada no GitHub (última: 1.0.18, de 2026-11-09), mas muitas execuções do workflow falharam e a causa não foi investigada. Falta assinar o app e validar macOS e Linux.
 8. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
-9. **Git mais completo.** Revisar e aprovar PRs, resolver conflitos e editar arquivos direto no painel.
+9. **Git mais completo.** Revisar e aprovar PRs, merge e rebase com conflitos no painel (hoje só a reaplicação depois do pull tem esse fluxo) e editar arquivos direto no painel.
 10. **OAuth para MCP remoto.** Hoje só há cabeçalhos fixos, e muitos servidores remotos exigem OAuth.
 11. **Outros tipos de modelo.** Geração de imagem, áudio e vídeo. Faz parte do pedido original de reunir todos os tipos de modelo.
 12. **Mais conexões nativas.** Amazon Bedrock, Vertex AI e Azure, que hoje dependem de um gateway compatível, além de suporte ao proxy do sistema.
@@ -218,6 +219,6 @@ Em ordem de prioridade:
 
 ## Decisões em aberto
 
-- **Protótipos de tela:** o foco está definido: prototipar telas do sistema de cada projeto (site, aplicativo, painel administrativo), com o design system a serviço disso. A proposta está em `docs/adr-0004-prototipos-de-tela.md`. Espera o item 1 de "O que falta" e ainda não tem lugar na ordem de prioridades.
+- **Protótipos de tela:** o foco está definido: prototipar telas do sistema de cada projeto (site, aplicativo, painel administrativo), com o design system a serviço disso e acabamento premium por padrão. A proposta está em `docs/adr-0004-prototipos-de-tela.md`. Espera o item 1 de "O que falta" e ainda não tem lugar na ordem de prioridades.
 - **Licença:** o repositório é público e não tem licença, então ninguém pode usar o código legalmente. Precisa ser escolhida antes de divulgar.
 - **Nome:** "Claudio" é muito parecido com "Claude", marca da Anthropic, e o produto é neutro entre fornecedores. Vale consultar um especialista em marcas antes de divulgar. O `README.md` já diz que o projeto é independente.

@@ -34,6 +34,7 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Mensagem de commit escrita por um modelo, em Conventional Commits
 - Submódulos e outros repositórios dentro da pasta
 - Branches, fetch, pull e push
+- Sincronizar com alterações locais: aviso antes do clique quando os commits que chegam mudam arquivos seus, "Guardar, trazer e reaplicar", e escolha por arquivo (sua versão, a do remoto ou o agente) quando a reaplicação conflita, com Concluir e Cancelar
 - Lista de PRs, criação e troca para a branch do PR
 - Árvore de arquivos com filtro e visualizador
 - Iniciar Git em uma pasta sem repositório

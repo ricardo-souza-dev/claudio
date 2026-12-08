@@ -24,7 +24,32 @@ Fica fora: apresentações, peças de marketing, exportação para PPTX, PDF ou 
 - É HTML mesmo quando o sistema real usa React Native, Flutter ou outra tecnologia, porque é o que dá para mostrar rápido e com segurança. Telas de aplicativo usam a largura de um celular.
 - Por ser arquivo do projeto, o protótipo entra no Git, nos pontos de restauração e no desfazer por tarefa, e o agente o lê quando for implementar a tela. Quem não quer protótipos no repositório põe a pasta no `.gitignore`.
 - O agente escreve com `write_file` e altera com `edit_file`, como qualquer arquivo. Não há ferramenta nova.
-- O prompt de sistema ganha um parágrafo fixo, em inglês, em `src/main/agent/context.ts`: protótipos ficam em `prototypes/`, são um HTML autossuficiente sem recursos externos e seguem o `DESIGN.md` quando ele existir. O texto não muda entre pedidos, então o cache de prompt continua valendo.
+- O prompt de sistema ganha um parágrafo fixo, em inglês, em `src/main/agent/context.ts`: protótipos ficam em `prototypes/`, são um HTML autossuficiente sem recursos externos, seguem o `DESIGN.md` quando ele existir e têm acabamento premium (veja "Padrão premium"). O texto não muda entre pedidos, então o cache de prompt continua valendo.
+
+### Padrão premium
+
+Todo protótipo sai com acabamento premium, mesmo quando o pedido não fala nisso. A palavra sozinha não muda o que um modelo escreve, então o padrão é uma lista de critérios que dá para conferir na tela:
+
+- **Tipografia:** uma família, no máximo duas, com escala clara de títulos, texto e rótulos. Títulos grandes com espaçamento entre letras levemente negativo. Números tabulares em tabelas, preços e indicadores.
+- **Espaço:** uma escala de 4 ou 8 px usada em tudo, respiro generoso entre seções e alinhamento a uma grade.
+- **Cor:** neutros com um leve tom, nunca o cinza puro do navegador. Uma cor de ação e no máximo uma de destaque. Cores de estado (sucesso, alerta, erro) só para estado. Contraste WCAG AA.
+- **Profundidade:** bordas de 1 px, sombras suaves em camadas e cantos consistentes. Sem sombra pesada e sem efeito decorativo.
+- **Conteúdo real:** nomes, valores, datas e textos plausíveis, no idioma da pessoa. Nunca "Lorem ipsum", "Item 1" ou um botão "Enviar" genérico.
+- **Estados:** hover, foco visível pelo teclado, desabilitado e, quando fizer sentido, as telas vazia, de carregamento e de erro.
+- **Ícones:** um único conjunto, em SVG no próprio arquivo, com o mesmo traço e tamanho.
+- **Responsivo de verdade:** funciona em 390, 768 e 1440 px e se reorganiza em cada largura (a tabela vira lista, o menu lateral vira barra inferior), em vez de só encolher.
+- **Movimento:** transições curtas, de 100 a 250 ms, só em mudança de estado, respeitando `prefers-reduced-motion`.
+- **Sem o visual genérico de IA:** gradiente roxo, emoji no lugar de ícone, card dentro de card, tudo centralizado e sombra em todo elemento.
+
+**O `DESIGN.md` vem primeiro.** Quando ele existe, os tokens dele valem mais que essas escolhas: o padrão premium trata da execução e não troca a marca do projeto. Sem `DESIGN.md`, o modelo parte de uma base neutra com esses critérios e lista no fim da resposta a fonte, as cores e os cantos que escolheu, para que possam virar o `DESIGN.md`.
+
+**"Implementar no projeto" mantém o padrão.** O pedido pronto pede a mesma tela no código real, com os mesmos estados e a mesma resposta às larguras.
+
+O texto que vai no prompt de sistema, com cerca de 250 tokens:
+
+> Screen prototypes: write one self-contained HTML file in `prototypes/<name>.html`, with inline CSS, JS and SVG and no network resources. Follow `DESIGN.md` when it exists; its tokens win over anything below. The default finish is premium, even if the user doesn't ask: one type family with a clear scale and tabular numbers; a 4 or 8 px spacing scale with generous whitespace; tinted neutrals, one action color, at most one accent, WCAG AA contrast; 1 px borders, soft layered shadows, consistent radii; realistic content in the user's language, never placeholder text; hover, visible focus, disabled, empty, loading and error states; one icon set; layouts that reorganize at 390, 768 and 1440 px; short state transitions that honor `prefers-reduced-motion`. Avoid generic AI styling: purple gradients, emoji as icons, nested cards, shadows on everything. Without `DESIGN.md`, end your reply listing the font, colors and radii you chose. Change existing prototypes with `edit_file` instead of rewriting them.
+
+O texto vai em toda conversa, mesmo nas que não mexem em interface. Como os bytes não mudam, ele fica no cache de prompt. Mandar só quando a pessoa pede um protótipo dependeria de reconhecer o pedido pelo texto, e isso falharia quando o pedido aparece no meio da conversa.
 
 ### Prévia isolada
 
@@ -54,7 +79,7 @@ A janela tem botões de largura (celular 390 px, tablet 768 px, desktop 1440 px)
 
 ### Fases
 
-1. **Protótipo:** parágrafo no prompt de sistema, janela isolada com larguras e recarga, botão na conversa, aba Protótipos e "Implementar no projeto".
+1. **Protótipo:** parágrafo no prompt de sistema com o padrão premium, janela isolada com larguras e recarga, botão na conversa, aba Protótipos e "Implementar no projeto".
 2. **Design system:** "Criar design system", prévia dos tokens e avisos de erro do arquivo (chave duplicada, referência quebrada). Pede uma dependência nova para ler YAML (`yaml`).
 3. **Depois, se o uso pedir:** várias telas ligadas num fluxo, comentários num elemento da tela, captura em PNG (`capturePage`) e versões lado a lado.
 
@@ -66,6 +91,7 @@ Depois, com Anthropic, OpenAI e Gemini, pedir três telas (página inicial de um
 
 - se o HTML abre sem erro e sem recursos externos;
 - se segue os tokens do `DESIGN.md`;
+- quantos critérios do padrão premium cada tela cumpre sem a pessoa pedir, comparando com o mesmo pedido sem o parágrafo no prompt de sistema;
 - quanto custa cada tela e cada ajuste, e quantas rodadas são necessárias até ficar aceitável;
 - se "Implementar no projeto" chega a uma tela parecida com o protótipo.
 
@@ -81,5 +107,6 @@ Depois, com Anthropic, OpenAI e Gemini, pedir três telas (página inicial de um
 ## Consequências
 
 - A regra "HTML escrito por um modelo nunca é renderizado" passa a valer para a janela principal, com a janela de protótipo como única exceção e as garantias acima. O `CLAUDE.md` muda quando a fase 1 entrar.
-- Protótipos são respostas longas. O custo por tela depende de o modelo ajustar com `edit_file` em vez de reescrever o arquivo inteiro.
+- Protótipos são respostas longas, e o padrão premium as deixa mais longas: estados, três larguras e conteúdo realista somam tokens de saída. O custo por tela depende de o modelo ajustar com `edit_file` em vez de reescrever o arquivo inteiro.
+- Os cerca de 250 tokens do padrão premium entram em toda conversa, inclusive nas que não têm protótipo. No cache, custam a fração do preço de entrada que cada provedor cobra pela leitura do cache.
 - O `DESIGN.md` está em `alpha` e pode mudar. A leitura do arquivo deve aceitar o que não conhece, como a própria especificação pede.

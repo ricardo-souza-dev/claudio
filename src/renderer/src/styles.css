@@ -159,24 +159,137 @@ button:disabled {
   background: var(--bg);
 }
 
-/* Grows with wide windows so conversation titles fit. The terminal layouts below keep fixed widths. */
+/* Grows with wide windows so conversation titles fit. The terminal layouts below keep fixed widths.
+   A width the person dragged a column to arrives as --sidebar-size, --panel-size or --terminal-size
+   (set by columns.ts, which also keeps the conversation wide enough), and wins over every layout's own width. */
 .app {
-  --sidebar-width: clamp(280px, 18vw, 360px);
+  --sidebar-width: var(--sidebar-size, clamp(280px, 18vw, 360px));
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   height: 100%;
 }
 
 .app.with-panel {
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 360px;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) var(--panel-size, 360px);
 }
 .app.with-panel .topbar {
   padding-right: 18px;
 }
 
+/* The edge of a side column. It overhangs the border by 2px so the grab area sits on the line, and it is
+   placed last in its column so it cuts through the title bar's drag area. */
+.column-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -2px;
+  z-index: 6;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+.column-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 1px;
+  width: 2px;
+  background: var(--thread);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.column-resizer:hover::after {
+  opacity: 0.55;
+  transition-delay: 0.2s;
+}
+.column-resizer.dragging::after,
+.column-resizer:focus-visible::after {
+  opacity: 1;
+  transition-delay: 0s;
+}
+.column-resizer:focus-visible {
+  outline: none;
+}
+.resizing-columns,
+.resizing-columns * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+/* Dragged far enough to close on release: the panel fades to say so. */
+.project-panel.closing,
+.terminal-panel.closing {
+  opacity: 0.4;
+  transition: opacity 0.12s ease;
+}
+
+/* The sidebar compacted to a strip of buttons (columns.ts RAIL_WIDTH). The full one stays mounted, hidden. */
+.sidebar.compact > :not(.sidebar-rail) {
+  display: none;
+}
+.sidebar-rail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding-bottom: 10px;
+}
+.rail-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--topbar);
+  margin-bottom: 6px;
+  -webkit-app-region: drag;
+}
+.rail-brand .mark {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--thread) 55%, transparent));
+}
+.rail-button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  color: var(--ink-2);
+}
+.rail-button:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+.rail-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--bg-sunken);
+}
+.rail-spacer {
+  flex: 1;
+}
+/* On macOS the window buttons sit at the top left, wider than the strip: the mark gives way and the title moves over. */
+[data-platform='darwin'] .rail-brand .mark {
+  visibility: hidden;
+}
+[data-platform='darwin'] .app.sidebar-compact .topbar {
+  padding-left: 34px;
+}
+
 /* Project panel */
 
 .project-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1786,6 +1899,7 @@ button:disabled {
 /* Main column */
 
 .main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -3553,9 +3667,11 @@ button.chip:hover {
   color: var(--ink);
 }
 
-/* Welcome */
+/* Welcome: the thread starts at the mark */
 
 .welcome {
+  /* The column of the transcript and the composer. */
+  --welcome-side: max(0px, (100% - var(--column) - var(--gutter) - 48px) / 2);
   flex: 1;
   min-height: 0;
   display: flex;
@@ -3563,29 +3679,88 @@ button.chip:hover {
   align-items: flex-start;
   justify-content: flex-end;
   width: 100%;
-  max-width: calc(var(--column) + var(--gutter) + 48px);
-  margin: 0 auto;
-  padding: 24px 24px 18px calc(24px + var(--gutter));
+  /* Full width, so the glow fades out at the window's edges instead of a box's. */
+  padding: 24px calc(var(--welcome-side) + 24px) 18px calc(var(--welcome-side) + 24px + var(--gutter));
   position: relative;
+  isolation: isolate;
+  overflow: hidden;
 }
-.welcome::before {
+.welcome-mark {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  /* Centred on the line, which runs in the gutter. */
+  margin: 0 0 22px calc(var(--line-x) - var(--gutter) - 20px);
+}
+.welcome-mark svg {
+  display: block;
+}
+/* Nothing came before: the line fades in from above. */
+.welcome-mark::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(24px + var(--line-x));
+  bottom: 100%;
+  left: 50%;
+  width: 1.5px;
+  /* Short enough to end inside the welcome, so the fade shows whole. */
+  height: min(32vh, 260px);
+  margin-left: -0.75px;
+  background: linear-gradient(to top, var(--thread), color-mix(in srgb, var(--thread) 35%, transparent) 45%, transparent);
+}
+.welcome-mark::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -120px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--thread) 18%, transparent),
+    color-mix(in srgb, var(--thread) 5%, transparent) 55%,
+    transparent
+  );
+  pointer-events: none;
+}
+.welcome-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+/* From the mark down to the message box, unbroken: the mark's margin above, the welcome's padding below. */
+.welcome-body::before {
+  content: '';
+  position: absolute;
+  top: -24px;
+  bottom: -18px;
+  left: calc(var(--line-x) - var(--gutter));
   width: 1.5px;
   margin-left: -0.75px;
   background: var(--thread);
 }
-.claudio-illustration {
-  display: block;
-  flex: 0 1 auto;
-  min-height: 64px;
-  width: 240px;
-  max-width: 100%;
-  height: clamp(100px, 22vh, 180px);
-  margin: 0 0 18px;
+.welcome-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+  margin: 0 0 10px;
+  color: var(--ink-3);
+  font: 400 12px/1.5 var(--mono);
+}
+.welcome-context > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.welcome-context > span + span::before {
+  content: '·';
+  /* The span's gap already adds 5px after it. */
+  margin: 0 4px 0 9px;
+  opacity: 0.6;
 }
 .welcome h1 {
   margin: 0 0 6px;
@@ -3599,6 +3774,76 @@ button.chip:hover {
   margin: 0 0 14px;
   color: var(--ink-2);
 }
+.welcome-starters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  width: 100%;
+  margin-top: 6px;
+}
+.welcome-starter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px 8px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-raised) 45%, var(--bg));
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.welcome-starter > svg {
+  flex: none;
+  color: var(--ink-3);
+  transition: color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+}
+.welcome-starter-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.welcome-starter > .welcome-starter-go {
+  opacity: 0;
+  transform: translateX(-3px);
+}
+.welcome-starter:hover,
+.welcome-starter:focus-visible {
+  border-color: color-mix(in srgb, var(--thread) 45%, var(--rule-strong));
+  background: var(--bg-raised);
+  color: var(--ink);
+}
+.welcome-starter:focus-visible {
+  outline: 1px solid var(--thread);
+  outline-offset: -1px;
+}
+.welcome-starter:hover > svg:first-child,
+.welcome-starter:focus-visible > svg:first-child {
+  color: var(--thread);
+}
+.welcome-starter:hover > .welcome-starter-go,
+.welcome-starter:focus-visible > .welcome-starter-go {
+  opacity: 1;
+  transform: none;
+}
+@container (max-width: 600px) {
+  .welcome-starters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Short windows keep the message box and the text: two ways to begin are enough. */
+@media (max-height: 700px) {
+  .welcome-starter:nth-child(n + 3) {
+    display: none;
+  }
+}
 
 /* Choosing the project */
 
@@ -3606,10 +3851,9 @@ button.chip:hover {
   justify-content: center;
   overflow-y: auto;
 }
-.chooser .claudio-illustration {
-  width: 168px;
-  height: clamp(100px, 20vh, 174px);
-  margin-bottom: 18px;
+/* No message box below: the thread fades out after the choices. */
+.chooser .welcome-body::before {
+  background: linear-gradient(var(--thread) 70%, transparent);
 }
 .chooser .result.failed {
   margin: 10px 0 0;
@@ -4241,16 +4485,21 @@ button.chip:hover {
 }
 
 @media (max-width: 980px) {
-  .app,
+  .app {
+    grid-template-columns: var(--sidebar-size, 200px) minmax(0, 1fr);
+  }
   .settings {
     grid-template-columns: 200px minmax(0, 1fr);
   }
   .settings-content::before {
     left: 200px;
   }
-  /* On a narrow window the panel floats over the conversation instead of squeezing it. */
+  /* On a narrow window the panel floats over the conversation instead of squeezing it, at its own width. */
   .app.with-panel {
-    grid-template-columns: 200px minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-size, 200px) minmax(0, 1fr);
+  }
+  .project-panel > .column-resizer {
+    display: none;
   }
   .project-panel {
     position: fixed;
@@ -4287,12 +4536,12 @@ button.chip:hover {
 
 /* Interactive terminals stay mounted while hidden so running shells and scrollback survive. */
 .app.with-terminal {
-  grid-template-columns: 280px minmax(0, 1fr) minmax(340px, 38vw);
+  grid-template-columns: var(--sidebar-size, 280px) minmax(0, 1fr) var(--terminal-size, minmax(340px, 38vw));
 }
 .app.with-terminal .topbar { padding-right: 18px; }
 /* Both panels have independent visibility. Keep Arquivos/Git between the chat and the terminal. */
 .app.with-panel.with-terminal {
-  grid-template-columns: 200px minmax(0, 1fr) 280px minmax(280px, 28vw);
+  grid-template-columns: var(--sidebar-size, 200px) minmax(0, 1fr) var(--panel-size, 280px) var(--terminal-size, minmax(280px, 28vw));
 }
 .app.with-panel.with-terminal > .sidebar { grid-column: 1; grid-row: 1; }
 .app.with-panel.with-terminal > .main { grid-column: 2; grid-row: 1; }
@@ -4300,17 +4549,19 @@ button.chip:hover {
 .app.with-panel.with-terminal > .terminal-panel {
   grid-column: 4;
   grid-row: 1;
-  position: static;
+  /* Relative rather than static: it holds the resize edge. */
+  position: relative;
   width: auto;
   box-shadow: none;
 }
 .app.with-panel.with-terminal .panel-head { padding-right: 10px; }
 @media (min-width: 1600px) {
   .app.with-panel.with-terminal {
-    grid-template-columns: 240px minmax(0, 1fr) 320px minmax(340px, 28vw);
+    grid-template-columns: var(--sidebar-size, 240px) minmax(0, 1fr) var(--panel-size, 320px) var(--terminal-size, minmax(340px, 28vw));
   }
 }
 .terminal-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -4347,18 +4598,22 @@ button.chip:hover {
 .terminal-view { flex: 1; min-height: 0; min-width: 0; padding: 6px 8px; overflow: hidden; }
 .terminal-view .xterm { height: 100%; }
 @media (max-width: 1100px) {
-  .app.with-terminal { grid-template-columns: 280px minmax(0, 1fr); }
+  .app.with-terminal { grid-template-columns: var(--sidebar-size, 280px) minmax(0, 1fr); }
+  /* Floating over the conversation, at its own width. */
   .terminal-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 15; width: min(520px, calc(100vw - 220px)); box-shadow: var(--shadow); }
+  .terminal-panel > .column-resizer { display: none; }
   .app.with-terminal .topbar { padding-right: calc(var(--overlay-width) + 8px); }
 }
 @media (min-width: 981px) and (max-width: 1100px) {
   .app.with-panel.with-terminal {
-    grid-template-columns: 160px minmax(0, 1fr) 260px minmax(240px, 26vw);
+    grid-template-columns: var(--sidebar-size, 160px) minmax(0, 1fr) var(--panel-size, 260px) var(--terminal-size, minmax(240px, 26vw));
   }
+  /* Here the terminal sits in the grid next to the project panel. */
+  .app.with-panel.with-terminal > .terminal-panel > .column-resizer { display: block; }
 }
 @media (max-width: 980px) {
   .app.with-terminal,
-  .app.with-panel.with-terminal { grid-template-columns: 200px minmax(0, 1fr); }
+  .app.with-panel.with-terminal { grid-template-columns: var(--sidebar-size, 200px) minmax(0, 1fr); }
   /* The two drawers sit next to each other: Arquivos/Git on the left, terminal on the right. */
   .app.with-panel.with-terminal > .project-panel {
     position: fixed;

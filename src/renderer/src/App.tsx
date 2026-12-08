@@ -1,11 +1,12 @@
-import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, Moon, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, Moon, PanelLeftOpen, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
 import { isAppMessage, modelKey, NEW_THREAD_TITLE, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { chooseCut } from '../../shared/compaction'
 import { promptCacheOf, summarizeUsage } from '../../shared/usage'
 import { ChangesPanel } from './ChangesPanel'
-import { ClaudioIllustration } from './ClaudioIllustration'
+import { ColumnResizer } from './ColumnResizer'
+import { applyWidths, isDragging, RAIL_WIDTH, validWidths, type ColumnWidths } from './columns'
 import { Composer, type ComposerHandle } from './Composer'
 import { ContextMeter } from './ContextMeter'
 import { folderName, modelLabel, remoteErrorMessage } from './format'
@@ -17,6 +18,7 @@ import { api, useAppStore } from './store'
 import { Transcript } from './Transcript'
 import { Updates } from './Updates'
 import { TerminalPanel } from './TerminalPanel'
+import { Welcome, WelcomeLayout } from './Welcome'
 
 /** Below this width the panel stays closed until asked for, leaving the conversation room to breathe. */
 const PANEL_MIN_WIDTH = 1100
@@ -76,8 +78,7 @@ function ProjectChooser({ recent, error, onChoose }: { recent: string[]; error: 
     }
   }
   return (
-    <div className="welcome chooser">
-      <ClaudioIllustration />
+    <WelcomeLayout className="chooser">
       <h1>Em qual projeto vamos trabalhar?</h1>
       <p>Toda conversa parte de uma pasta no seu computador. Assim, qualquer modelo trabalha com o contexto geral do projeto.</p>
       <div className="chooser-actions">
@@ -126,7 +127,7 @@ function ProjectChooser({ recent, error, onChoose }: { recent: string[]; error: 
           ))}
         </div>
       )}
-    </div>
+    </WelcomeLayout>
   )
 }
 
@@ -211,6 +212,31 @@ export function App() {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+
+  // Widths the person dragged the side columns to. Compared as text, because every saved preference
+  // arrives as a new object and re-applying in the middle of a drag would make the edge jump back.
+  const appRef = useRef<HTMLDivElement>(null)
+  const widthsText = JSON.stringify(prefs.columnWidths ?? null)
+  const columnWidths = useMemo(() => validWidths(JSON.parse(widthsText)), [widthsText])
+  const saveColumnWidths = (next: ColumnWidths): void => void store.setPrefs({ columnWidths: next })
+  // Dragged far enough, the sidebar compacts to a strip of buttons, which keeps its saved width for when it opens.
+  const compactSidebar = prefs.sidebarCompact === true
+  const setCompactSidebar = (sidebarCompact: boolean): void => void store.setPrefs({ sidebarCompact })
+  const hasProject = (thread?.workspace ?? null) !== null
+  const columnsLayout = `${thread ? 'app' : 'splash'} ${panelOpen && hasProject} ${terminalOpen && hasProject}`
+  // Before paint, so a column that has to give way for the conversation never shows at the saved width first.
+  useLayoutEffect(() => {
+    const app = appRef.current
+    if (!app) return
+    const shown = compactSidebar ? { ...columnWidths, sidebar: RAIL_WIDTH } : columnWidths
+    // While an edge is dragged, the drag owns the layout; it applies the saved widths when it ends.
+    const fit = (): void => {
+      if (!isDragging()) applyWidths(app, shown)
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    return () => window.removeEventListener('resize', fit)
+  }, [columnWidths, compactSidebar, columnsLayout, state.ready])
 
   useEffect(() => {
     if (!thread) return
@@ -355,10 +381,33 @@ export function App() {
       ? [{ at: message.createdAt, text: message.parts.map((part) => (part.type === 'text' && !part.appContext ? part.text : '')).join('') }]
       : []
   )
+  // Compacted, the sidebar has no room for each conversation's mark, so the button that opens it says when one needs a look.
+  const othersNeedYou = compactSidebar && state.summaries.some((summary) =>
+    summary.id !== thread.id && ((state.approvals[summary.id]?.length ?? 0) + (state.questions[summary.id]?.length ?? 0) > 0 || state.unseen[summary.id] !== undefined))
 
   return (
-    <div className={`app${showPanel ? ' with-panel' : ''}${showTerminals ? ' with-terminal' : ''}`}>
-      <aside className="sidebar" aria-label="Navegação principal">
+    <div ref={appRef} className={`app${showPanel ? ' with-panel' : ''}${showTerminals ? ' with-terminal' : ''}${compactSidebar ? ' sidebar-compact' : ''}`}>
+      <aside className={`sidebar${compactSidebar ? ' compact' : ''}`} aria-label="Navegação principal">
+        {/* The full sidebar stays mounted underneath, hidden, so a title being renamed or a folded project survive. */}
+        {compactSidebar && (
+          <div className="sidebar-rail">
+            <div className="rail-brand"><Mark /></div>
+            <button className="rail-button" aria-label={othersNeedYou ? 'Expandir barra lateral: há conversas com novidades' : 'Expandir barra lateral'} title="Expandir barra lateral" onClick={() => setCompactSidebar(false)}>
+              <PanelLeftOpen size={16} aria-hidden />
+              {othersNeedYou && <span className="rail-badge" aria-hidden />}
+            </button>
+            <button className="rail-button" aria-label="Nova conversa" title="Nova conversa (Ctrl+N)" onClick={startNew}>
+              <Plus size={16} aria-hidden />
+            </button>
+            <button className="rail-button" aria-label="Abrir outro projeto" title="Abrir outro projeto" onClick={openAnotherProject}>
+              <FolderOpen size={16} aria-hidden />
+            </button>
+            <div className="rail-spacer" />
+            <button className="rail-button" aria-label="Ajustes" title="Ajustes" onClick={() => setSettingsOpen(true)}>
+              <SettingsIcon size={16} aria-hidden />
+            </button>
+          </div>
+        )}
         <div className="brand">
           <Mark />
           <span>claudio</span>
@@ -502,10 +551,13 @@ export function App() {
         {needsProject ? (
           <ProjectChooser recent={recentProjects} error={projectError} onChoose={(folder) => void chooseProject(folder)} />
         ) : empty ? (
-          <div className="welcome">
-            <ClaudioIllustration />
-            <h1>Claudio, o queridinho dos devs.</h1>
-            <p>Uma conversa, qualquer modelo. Comece com um e troque quando quiser: a conversa, a memória e as ferramentas continuam as mesmas.</p>
+          <Welcome
+            threadId={thread.id}
+            workspace={thread.workspace ?? ''}
+            toolCount={toolCount}
+            canStart={hasProviders}
+            onStarter={(text) => composer.current?.prefill(text)}
+          >
             {projectError && (
               <p className="result failed" role="alert">
                 {projectError}
@@ -516,7 +568,7 @@ export function App() {
                 Conectar o primeiro provedor
               </button>
             )}
-          </div>
+          </Welcome>
         ) : (
           <Transcript
             thread={thread}
@@ -602,6 +654,8 @@ export function App() {
             />
           </>
         )}
+        {/* Last, so its no-drag area comes after the title bar's drag area. The sidebar's own edge holds the scrollbar. */}
+        <ColumnResizer column="sidebar" widths={columnWidths} onChange={saveColumnWidths} compact={{ on: compactSidebar, onChange: setCompactSidebar }} />
       </main>
 
       {showPanel && <ProjectPanel threadId={thread.id} workspace={thread.workspace!} running={running} commitModel={commitModel} models={listing.models}
@@ -616,9 +670,11 @@ export function App() {
         if (activeThreadId.current === session.threadId) setTerminalOpen(true)
       }}
         onAskAgent={(text) => composer.current?.prefill(text)}
+        resizer={<ColumnResizer column="panel" widths={columnWidths} onChange={saveColumnWidths} onClose={() => setPanelOpen(false)} />}
         onClose={() => setPanelOpen(false)} />}
 
-      <TerminalPanel threadId={thread.id} open={showTerminals} projectOpen={showPanel} onToggleProject={() => setPanelOpen(!showPanel)} onClose={() => setTerminalOpen(false)} />
+      <TerminalPanel threadId={thread.id} open={showTerminals} projectOpen={showPanel} onToggleProject={() => setPanelOpen(!showPanel)} onClose={() => setTerminalOpen(false)}
+        resizer={<ColumnResizer column="terminal" widths={columnWidths} onChange={saveColumnWidths} onClose={() => setTerminalOpen(false)} />} />
 
       {pickerOpen && (
         <ModelPicker

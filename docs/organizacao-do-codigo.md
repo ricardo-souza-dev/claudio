@@ -39,12 +39,15 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/renderer/src/Composer.tsx` | Caixa de mensagem, anexos, modelo, força e permissões |
 | `src/renderer/src/ModelPicker.tsx` | Seletor de modelos, com recomendação e estimativas |
 | `src/renderer/src/ChangesPanel.tsx` | Arquivos alterados pelo agente e botões de desfazer |
+| `src/renderer/src/Welcome.tsx`, `starters.ts` | Tela da conversa vazia e da escolha de projeto: marca no fio, contexto do projeto e sugestões que só preenchem a caixa de mensagem (`welcomeStarters` muda com as alterações do Git) |
+| `src/shared/instructions.ts` | Nomes dos arquivos de instrução lidos no prompt de sistema e mostrados na tela vazia |
 | `src/renderer/src/yes-no.ts` | Se a resposta termina com uma pergunta de sim ou não, que ganha os botões Sim e Não |
 | `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |
 | `src/renderer/src/ContextMeter.tsx` | Medidor de contexto, tokens e custo |
 | `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |
 | `src/renderer/src/ProfilePicker.tsx`, `EffortPicker.tsx` | Perfil (econômico, equilibrado, desempenho) e força do modelo |
 | `src/renderer/src/TerminalPanel.tsx` | Painel de terminais, ao lado do painel do projeto |
+| `src/renderer/src/columns.ts`, `ColumnResizer.tsx` | Largura das colunas laterais arrastando a borda (`prefs.columnWidths`): limites por coluna, conversa com no mínimo 400 px (as colunas alargadas cedem sem mudar o que foi salvo) e, abaixo de metade do mínimo, a barra lateral compacta (`prefs.sidebarCompact`) e os painéis fecham. Painéis flutuantes não têm borda |
 | `src/renderer/src/Settings.tsx`, `Updates.tsx` | Ajustes, MCP e atualizações |
 | `resources/` | Ícones, gerados por `scripts/make-icons.mjs` |
 | `site/`, `scripts/build-site.mjs`, `vercel.json` | Site estático, com downloads lidos do GitHub Releases |

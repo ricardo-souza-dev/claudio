@@ -1,5 +1,5 @@
 import { PanelRight, Plus, Terminal as TerminalIcon, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -86,7 +86,7 @@ function TerminalView({ session, active, onError }: { session: TerminalSession; 
   return <div className="terminal-view" role="tabpanel" aria-label={session.title} hidden={!active} ref={host} />
 }
 
-export function TerminalPanel({ threadId, open, onClose, projectOpen, onToggleProject }: { threadId: string; open: boolean; onClose(): void; projectOpen: boolean; onToggleProject(): void }) {
+export function TerminalPanel({ threadId, open, onClose, projectOpen, onToggleProject, resizer }: { threadId: string; open: boolean; onClose(): void; projectOpen: boolean; onToggleProject(): void; /** The edge that changes the panel's width. */ resizer?: ReactNode }) {
   const [sessions, setSessions] = useState<TerminalSession[]>([])
   const [selected, setSelected] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
@@ -158,6 +158,7 @@ export function TerminalPanel({ threadId, open, onClose, projectOpen, onTogglePr
       {error && <div className="terminal-error" role="alert">{error}</div>}
       {!current.length && <div className="terminal-empty">{creating ? 'Abrindo terminal…' : <button className="button" onClick={() => void create()}>Abrir terminal</button>}</div>}
       {sessions.map((session) => <TerminalView key={session.id} session={session} active={open && session.id === active?.id && session.threadId === threadId} onError={setError} />)}
+      {resizer}
     </aside>
   )
 }

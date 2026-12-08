@@ -504,6 +504,10 @@ export interface Preferences {
   planUsd?: number
   /** System notifications when the window is not in front. On unless turned off. */
   notifications?: boolean
+  /** Widths in pixels the person dragged the side columns to. A missing one keeps the layout's own width. */
+  columnWidths?: { sidebar?: number; panel?: number; terminal?: number }
+  /** The sidebar compacted to a strip of buttons. Its saved width comes back when it opens again. */
+  sidebarCompact?: boolean
   /**
    * A command each project runs after the agent edits files (`npm run typecheck`, say), by the
    * project folder exactly as the conversation stores it. Typed in by the person, so it runs without asking.
