@@ -2,7 +2,7 @@ import { AlertTriangle, Check, Copy, Eye, FolderOpen, Play, SquareArrowOutUpRigh
 import { createContext, isValidElement, memo, useContext, useState, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { canPreviewFile, type FileOpenMode } from '../../shared/types'
+import { canOpenExternally, fileLinkAction, type FileOpenMode } from '../../shared/types'
 import { fileLook } from './FileIcon'
 import { remoteErrorMessage } from './format'
 import { api } from './store'
@@ -14,8 +14,15 @@ function textContent(node: ReactNode): string {
   return ''
 }
 
-/** The conversation whose project links to files point into. Provided only when it has a project. */
-export const FileLinkContext = createContext<string | null>(null)
+export interface FileLinks {
+  /** The conversation whose project the links point into. */
+  threadId: string
+  /** Shows a text or code file in the app's viewer. */
+  view(path: string): void
+}
+
+/** Provided only when the conversation has a project. */
+export const FileLinkContext = createContext<FileLinks | null>(null)
 
 /** The project path a link points to, or null for web addresses and anchors. */
 function localPath(href: string | undefined): string | null {
@@ -43,20 +50,47 @@ interface HastNode {
   type: string
   tagName?: string
   value?: string
-  properties?: { href?: unknown }
+  properties?: { href?: unknown; dataFileCard?: unknown }
   children?: HastNode[]
 }
 
+function isFileLink(node: HastNode): boolean {
+  return node.tagName === 'a' && typeof node.properties?.href === 'string' && localPath(node.properties.href) !== null
+}
+
 function linksToFile(node: HastNode): boolean {
-  if (node.tagName === 'a') return typeof node.properties?.href === 'string' && localPath(node.properties.href) !== null
-  return node.children?.some(linksToFile) ?? false
+  return isFileLink(node) || (node.children?.some(linksToFile) ?? false)
 }
 
 const TRAILING_EMOJI = /(?:\p{Extended_Pictographic}\uFE0F?\s*)+$/u
+const ONLY_DECORATION = /^[\s\p{Extended_Pictographic}\uFE0F:–—-]*$/u
 
-/** Models often put an emoji like 📄 before a file link; the card already has its icon. */
-function dropEmojiBeforeFileCards() {
+/** The file link a paragraph holds by itself, maybe in bold or beside an emoji. Null if there is other text. */
+function loneFileLink(paragraph: HastNode): HastNode | null {
+  let found: HastNode | null = null
+  const visit = (node: HastNode): boolean => {
+    if (node.type === 'text') return ONLY_DECORATION.test(node.value ?? '')
+    if (isFileLink(node)) {
+      if (found) return false
+      found = node
+      return true
+    }
+    if (node.tagName !== 'strong' && node.tagName !== 'em') return false
+    return (node.children ?? []).every(visit)
+  }
+  return (paragraph.children ?? []).every(visit) ? found : null
+}
+
+/**
+ * A link alone in its paragraph becomes a card; one inside a sentence stays inline.
+ * Models often put an emoji like 📄 before a file link, and both already show the file's icon.
+ */
+function markFileLinks() {
   const visit = (node: HastNode): void => {
+    if (node.tagName === 'p') {
+      const lone = loneFileLink(node)
+      if (lone) lone.properties = { ...lone.properties, dataFileCard: true }
+    }
     node.children?.forEach((child, index) => {
       const before = node.children?.[index - 1]
       if (before?.type === 'text' && before.value && linksToFile(child)) before.value = before.value.replace(TRAILING_EMOJI, '')
@@ -66,34 +100,45 @@ function dropEmojiBeforeFileCards() {
   return (tree: HastNode): void => visit(tree)
 }
 
-const fileCardPlugins = [dropEmojiBeforeFileCards]
+const fileLinkPlugins = [markFileLinks]
 
-function FileLink({ threadId, path }: { threadId: string; path: string }) {
-  const [problem, setProblem] = useState<string | null>(null)
+function splitPath(path: string): { name: string; folder: string } {
   const parts = path.split(/[\\/]/)
   const name = parts.pop() || path
-  const folder = parts.filter((part) => part && part !== '.').join('/')
-  const { Icon, tone } = fileLook(name)
-  const previewable = canPreviewFile(name)
-  const open = (mode: FileOpenMode): void => {
+  return { name, folder: parts.filter((part) => part && part !== '.').join('/') }
+}
+
+function useOpenFile(files: FileLinks, path: string) {
+  const [problem, setProblem] = useState<string | null>(null)
+  const open = (mode: FileOpenMode | 'text'): void => {
     setProblem(null)
-    api.project.open(threadId, path, mode).catch((error: unknown) => setProblem(remoteErrorMessage(error)))
+    if (mode === 'text') files.view(path)
+    else api.project.open(files.threadId, path, mode).catch((error: unknown) => setProblem(remoteErrorMessage(error)))
   }
+  return { problem, open }
+}
+
+const ACTION_LABEL = { preview: 'Visualizar', text: 'Ver conteúdo', external: 'Abrir' } as const
+
+function FileCard({ files, path }: { files: FileLinks; path: string }) {
+  const { problem, open } = useOpenFile(files, path)
+  const { name, folder } = splitPath(path)
+  const { Icon, tone } = fileLook(name)
+  const action = fileLinkAction(name)
+  const label = ACTION_LABEL[action]
   return (
     <span className={`file-link${problem ? ' failed' : ''}`}>
-      <button className="file-link-main" title={problem ?? (previewable ? `Visualizar ${path}` : `Abrir ${path}`)} onClick={() => open(previewable ? 'preview' : 'external')}>
+      <button className="file-link-main" title={problem ?? `${label}: ${path}`} onClick={() => open(action)}>
         <Icon size={20} className={`file-icon tone-${tone}`} aria-hidden />
         <span className="file-link-text">
           <span className="file-link-name">{name}</span>
           <span className="file-link-dir">{problem ?? (folder || 'pasta do projeto')}</span>
         </span>
-        {previewable && (
-          <span className="file-link-action">
-            <Eye size={13} aria-hidden /> Visualizar
-          </span>
-        )}
+        <span className="file-link-action">
+          {action === 'external' ? <SquareArrowOutUpRight size={13} aria-hidden /> : <Eye size={13} aria-hidden />} {label}
+        </span>
       </button>
-      {previewable && (
+      {action !== 'external' && canOpenExternally(name) && (
         <button className="icon-button" aria-label="Abrir no app padrão" title="Abrir no app padrão" onClick={() => open('external')}>
           <SquareArrowOutUpRight size={13} />
         </button>
@@ -105,10 +150,24 @@ function FileLink({ threadId, path }: { threadId: string; path: string }) {
   )
 }
 
-function Link({ href, children }: { href?: string; children?: ReactNode }) {
-  const threadId = useContext(FileLinkContext)
+/** A file named inside a sentence: opens like the card, without breaking the line. */
+function InlineFileLink({ files, path, children }: { files: FileLinks; path: string; children?: ReactNode }) {
+  const { problem, open } = useOpenFile(files, path)
+  const { name } = splitPath(path)
+  const { Icon, tone } = fileLook(name)
+  const action = fileLinkAction(name)
+  return (
+    <button className={`file-inline${problem ? ' failed' : ''}`} title={problem ?? `${ACTION_LABEL[action]}: ${path}`} onClick={() => open(action)}>
+      <Icon size={13} className={`file-icon tone-${tone}`} aria-hidden />
+      {children}
+    </button>
+  )
+}
+
+function Link({ href, card, children }: { href?: string; card: boolean; children?: ReactNode }) {
+  const files = useContext(FileLinkContext)
   const path = localPath(href)
-  if (threadId && path) return <FileLink threadId={threadId} path={path} />
+  if (files && path) return card ? <FileCard files={files} path={path} /> : <InlineFileLink files={files} path={path}>{children}</InlineFileLink>
   return (
     <a
       href={href}
@@ -180,7 +239,11 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 
 // react-markdown does not render raw HTML, so model output can't inject markup.
 const components: Components = {
-  a: ({ href, children }) => <Link href={href}>{children}</Link>,
+  a: ({ href, node, children }) => (
+    <Link href={href} card={node?.properties?.dataFileCard === true}>
+      {children}
+    </Link>
+  ),
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => (
     <div className="table-wrap">
@@ -198,7 +261,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const fileCards = useContext(FileLinkContext) !== null
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={fileCards ? fileCardPlugins : undefined} components={components} urlTransform={urlTransform}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={fileCards ? fileLinkPlugins : undefined} components={components} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>

@@ -1913,6 +1913,28 @@ button:disabled {
 .file-link > .icon-button {
   flex: none;
 }
+/* A file named inside a sentence: reads like a link, with the file's icon. */
+.file-inline {
+  display: inline;
+  padding: 0;
+  font: inherit;
+  color: var(--thread);
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--thread) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.file-inline:hover {
+  text-decoration-color: currentColor;
+}
+.file-inline > .file-icon {
+  margin-right: 3px;
+  vertical-align: -2px;
+}
+.file-inline.failed {
+  color: var(--danger);
+}
 .markdown blockquote {
   padding-left: 10px;
   border-left: 2px solid var(--rule-strong);

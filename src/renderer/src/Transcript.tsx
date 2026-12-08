@@ -20,7 +20,8 @@ import {
   type ToolResultPart
 } from '../../shared/types'
 import { commandSteps, folderName, formatFileSize, readableOutput, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
-import { FileLinkContext, Markdown, RunCommandContext } from './Markdown'
+import { FileLinkContext, Markdown, RunCommandContext, type FileLinks } from './Markdown'
+import { Viewer, type Viewing } from './ProjectPanel'
 import { api, type LiveTurn } from './store'
 
 interface TranscriptProps {
@@ -701,6 +702,14 @@ export function Transcript({ thread, models, live, running, approvals, questions
   const latestRun = useRef(onRunCommand)
   latestRun.current = onRunCommand
   const runCommand = useCallback((command: string) => latestRun.current(command), [])
+  // Kept as one object, so the viewer doesn't reload the file on every streamed token.
+  const [viewingFile, setViewingFile] = useState<Viewing | null>(null)
+  const closeFile = useCallback(() => setViewingFile(null), [])
+  const fileLinks = useMemo<FileLinks | null>(
+    () => (thread.workspace ? { threadId: thread.id, view: (path) => setViewingFile({ kind: 'file', path }) } : null),
+    [thread.id, thread.workspace]
+  )
+  useEffect(() => setViewingFile(null), [thread.id])
   const scroller = useRef<HTMLDivElement>(null)
   const stuck = useRef(true)
   const results = useMemo(() => resultsByMessage(thread.messages), [thread.messages])
@@ -799,7 +808,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
     >
       <div className="transcript-inner">
         {/* Links to project files open them; without a project there is nothing to open. */}
-        <FileLinkContext.Provider value={thread.workspace ? thread.id : null}>
+        <FileLinkContext.Provider value={fileLinks}>
           {/* Finished messages only: a command still being written must not be runnable. */}
           <RunCommandContext.Provider value={runCommand}>{withDividers}</RunCommandContext.Provider>
 
@@ -842,6 +851,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
           </div>
         )}
       </div>
+      {viewingFile && <Viewer threadId={thread.id} viewing={viewingFile} onClose={closeFile} />}
     </div>
   )
 }
