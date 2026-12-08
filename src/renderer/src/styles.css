@@ -159,14 +159,16 @@ button:disabled {
   background: var(--bg);
 }
 
+/* Grows with wide windows so conversation titles fit. The terminal layouts below keep fixed widths. */
 .app {
+  --sidebar-width: clamp(280px, 18vw, 360px);
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   height: 100%;
 }
 
 .app.with-panel {
-  grid-template-columns: 280px minmax(0, 1fr) 360px;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) 360px;
 }
 .app.with-panel .topbar {
   padding-right: 18px;
@@ -948,6 +950,45 @@ button:disabled {
 .tree-row > svg {
   flex: none;
 }
+
+/* File and folder icons: one hue per language, softened so the names still lead. */
+.file-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.file-icon.tone-blue { color: #3b7dd8; }
+.file-icon.tone-cyan { color: #0e9fb8; }
+.file-icon.tone-yellow { color: #b88a00; }
+.file-icon.tone-orange { color: #d4692a; }
+.file-icon.tone-red { color: #c8463c; }
+.file-icon.tone-pink { color: #c4508a; }
+.file-icon.tone-purple { color: #8a5cc7; }
+.file-icon.tone-green { color: #3f8f4a; }
+.file-icon.tone-git { color: #e0603a; }
+.file-icon.tone-folder { color: #b08a3e; }
+.file-icon.tone-muted { color: var(--ink-3); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .file-icon.tone-blue { color: #6aa7f0; }
+  :root:not([data-theme='light']) .file-icon.tone-cyan { color: #4fc8dc; }
+  :root:not([data-theme='light']) .file-icon.tone-yellow { color: #e3c25a; }
+  :root:not([data-theme='light']) .file-icon.tone-orange { color: #ec9a5e; }
+  :root:not([data-theme='light']) .file-icon.tone-red { color: #ee7d72; }
+  :root:not([data-theme='light']) .file-icon.tone-pink { color: #e98cba; }
+  :root:not([data-theme='light']) .file-icon.tone-purple { color: #b591ea; }
+  :root:not([data-theme='light']) .file-icon.tone-green { color: #82c48b; }
+  :root:not([data-theme='light']) .file-icon.tone-git { color: #f08a68; }
+  :root:not([data-theme='light']) .file-icon.tone-folder { color: #d8b56c; }
+}
+:root[data-theme='dark'] .file-icon.tone-blue { color: #6aa7f0; }
+:root[data-theme='dark'] .file-icon.tone-cyan { color: #4fc8dc; }
+:root[data-theme='dark'] .file-icon.tone-yellow { color: #e3c25a; }
+:root[data-theme='dark'] .file-icon.tone-orange { color: #ec9a5e; }
+:root[data-theme='dark'] .file-icon.tone-red { color: #ee7d72; }
+:root[data-theme='dark'] .file-icon.tone-pink { color: #e98cba; }
+:root[data-theme='dark'] .file-icon.tone-purple { color: #b591ea; }
+:root[data-theme='dark'] .file-icon.tone-green { color: #82c48b; }
+:root[data-theme='dark'] .file-icon.tone-git { color: #f08a68; }
+:root[data-theme='dark'] .file-icon.tone-folder { color: #d8b56c; }
 .tree-name {
   flex: 1;
   min-width: 0;

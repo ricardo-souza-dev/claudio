@@ -1,7 +1,8 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FileText, Folder, FolderGit2, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FolderGit2, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
+import { FileIcon, FolderIcon } from './FileIcon'
 import { folderName, remoteErrorMessage, timeAgo } from './format'
 import { api } from './store'
 
@@ -695,7 +696,7 @@ function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScri
   return (
     <div className="tree-file-row">
       <button className="tree-row" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }} onClick={() => onFile(path)}>
-        <FileText size={12} aria-hidden />
+        <FileIcon path={path} />
         {filtered ? <FileLabel path={path} /> : <span className={`tree-name${code ? ' changed' : ''}`}>{path.split('/').at(-1)}</span>}
         {code && <StatusBadge code={code} />}
       </button>
@@ -706,7 +707,7 @@ function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScri
   )
 }
 
-function TreeRows({ nodes, depth, codes, open, onToggle, onFile, launching, onRunScript }: ScriptActions & { nodes: TreeNode[]; depth: number; codes: Map<string, string>; open: Set<string>; onToggle(path: string): void; onFile(path: string): void }) {
+function TreeRows({ nodes, depth, codes, repos, open, onToggle, onFile, launching, onRunScript }: ScriptActions & { nodes: TreeNode[]; depth: number; codes: Map<string, string>; repos: Set<string>; open: Set<string>; onToggle(path: string): void; onFile(path: string): void }) {
   return (
     <>
       {nodes.map((node) => {
@@ -718,10 +719,10 @@ function TreeRows({ nodes, depth, codes, open, onToggle, onFile, launching, onRu
             <div key={node.path}>
               <button className="tree-row" style={{ paddingLeft: 6 + depth * 12 }} aria-expanded={expanded} onClick={() => onToggle(node.path)}>
                 <ChevronRight size={12} className={`chevron${expanded ? ' rotated' : ''}`} aria-hidden />
-                <Folder size={12} aria-hidden />
+                <FolderIcon name={node.name} open={expanded} repository={repos.has(node.path)} />
                 <span className={`tree-name${changedInside ? ' changed' : ''}`}>{node.name}</span>
               </button>
-              {expanded && <TreeRows nodes={node.children} depth={depth + 1} codes={codes} open={open} onToggle={onToggle} onFile={onFile} launching={launching} onRunScript={onRunScript} />}
+              {expanded && <TreeRows nodes={node.children} depth={depth + 1} codes={codes} repos={repos} open={open} onToggle={onToggle} onFile={onFile} launching={launching} onRunScript={onRunScript} />}
             </div>
           )
         }
@@ -733,7 +734,7 @@ function TreeRows({ nodes, depth, codes, open, onToggle, onFile, launching, onRu
   )
 }
 
-function FilesTab({ threadId, statuses, refreshKey, onView, onRunScript }: { threadId: string; statuses: Record<string, GitStatus>; refreshKey: number; onView(viewing: Viewing): void; onRunScript(path: string): Promise<void> }) {
+function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScript }: { threadId: string; statuses: Record<string, GitStatus>; repoPaths: string[]; refreshKey: number; onView(viewing: Viewing): void; onRunScript(path: string): Promise<void> }) {
   const [directories, setDirectories] = useState<Record<string, string[]>>({})
   const [treeError, setTreeError] = useState<string | null>(null)
   const [paths, setPaths] = useState<string[] | null>(null)
@@ -751,6 +752,8 @@ function FilesTab({ threadId, statuses, refreshKey, onView, onRunScript }: { thr
   }
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
+  // Folders that are repositories of their own (submodules, nested clones).
+  const repos = useMemo(() => new Set(repoPaths.filter(Boolean)), [repoPaths])
 
   useEffect(() => {
     let cancelled = false
@@ -804,6 +807,7 @@ function FilesTab({ threadId, statuses, refreshKey, onView, onRunScript }: { thr
             nodes={tree}
             depth={0}
             codes={codes}
+            repos={repos}
             open={open}
             onFile={openFile}
             launching={launching}
@@ -982,6 +986,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
 
   const repos = found?.repos ?? []
   const hasGit = repos.length > 0
+  const repoPaths = useMemo(() => (found?.repos ?? []).map((repo) => repo.path), [found])
 
   const [showClean, setShowClean] = useState(false)
   const [filter, setFilter] = useState('')
@@ -1116,7 +1121,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           </RepoJumpContext.Provider>
         )}
         {activeTab === 'activity' && <ActivityTab threadId={threadId} running={running} refreshKey={refreshKey} models={models} />}
-        {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
+        {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} repoPaths={repoPaths} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
       </div>
       {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} />}
     </aside>
