@@ -23,7 +23,8 @@ export interface Tool extends ToolSpec {
   explicitNavigation?: true
   risk(input: Record<string, unknown>): Risk
   preview(input: Record<string, unknown>): ApprovalPreview
-  run(input: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult>
+  /** `onOutput` receives output as it is produced, for the screen only: the model gets `content`. */
+  run(input: Record<string, unknown>, signal: AbortSignal, onOutput?: (chunk: string) => void): Promise<ToolResult>
 }
 
 export function permissionFor(risk: Risk, mode: PermissionMode, alwaysAllowed: boolean): 'allow' | 'ask' | 'deny' {

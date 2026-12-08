@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { PermissionMode } from '../../shared/types'
 
@@ -57,7 +57,7 @@ export function PermissionPicker({ value, disabled, onChange }: { value: Permiss
             requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus())
           }
         }}>
-        {current}
+        {current} <ChevronDown size={13} aria-hidden />
       </button>
       {open && !confirmBypass && (
         <div className="permission-menu" role="menu" aria-label="Modo">

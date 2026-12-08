@@ -65,8 +65,7 @@ function RunStatus({ thread, live, waiting }: { thread: Thread; live: LiveTurn |
     <div className="run-status" role="status">
       <span className={`node small${waiting ? '' : ' pulse'}`} aria-hidden />
       <span className="run-activity">{activityOf(thread, live, waiting)}</span>
-      {elapsed && <span className="run-figure">{elapsed}</span>}
-      {tokens > 0 && <span className="run-figure">{formatTokens(tokens)} tokens</span>}
+      {elapsed && <span className="run-figure" title={tokens > 0 ? `${formatTokens(tokens)} tokens de saída` : undefined}>{elapsed}</span>}
     </div>
   )
 }

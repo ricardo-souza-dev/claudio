@@ -417,6 +417,30 @@ describe('segurança das ferramentas', () => {
     expect(thread.messages.find((message) => message.role === 'tool')!.parts[0]).toMatchObject({ isError: true })
   })
 
+  it('streams command output to the screen while it runs, and gives the model the result once', async () => {
+    const h = harness()
+    const thread = newThread()
+    // Two prints apart, so they arrive as separate chunks before the command ends.
+    const command = process.platform === 'win32'
+      ? "Write-Output 'parte-um'; Start-Sleep -Milliseconds 400; Write-Output 'parte-dois'"
+      : "echo parte-um; sleep 0.4; echo parte-dois"
+    await h.runner.send(thread, agent(thread, `ferramenta: run_command ${JSON.stringify({ command })}`, COMPAT))
+    const call = thread.messages.flatMap((message) => message.parts).find((part) => part.type === 'tool_call')!
+    const outputs = h.events.flatMap((event) => (event.type === 'tool-output' ? [event] : []))
+    expect(outputs.length).toBeGreaterThanOrEqual(2)
+    expect(outputs.every((event) => event.threadId === thread.id && event.callId === (call as { id: string }).id)).toBe(true)
+    const streamed = outputs.map((event) => event.text).join('')
+    expect(streamed).toContain('parte-um')
+    expect(streamed).toContain('parte-dois')
+    // The first part reached the screen before the command finished.
+    const firstAt = h.events.findIndex((event) => event.type === 'tool-output' && event.text.includes('parte-um'))
+    const secondAt = h.events.findIndex((event) => event.type === 'tool-output' && event.text.includes('parte-dois'))
+    expect(firstAt).toBeLessThan(secondAt)
+    expect(thread.messages.find((message) => message.role === 'tool')!.parts[0]).toMatchObject({ content: expect.stringContaining('parte-dois') })
+    // Streaming is screen-only: nothing of it is kept in the conversation.
+    expect(JSON.stringify(thread)).not.toContain('tool-output')
+  })
+
   it('asks before reading a secrets file, even in auto-edit mode', async () => {
     await writeFile(path.join(workspace, '.env'), 'SEGREDO=1')
     const h = harness('deny')

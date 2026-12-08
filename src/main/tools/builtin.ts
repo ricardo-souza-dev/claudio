@@ -179,7 +179,7 @@ function compactCommandOutput(text: string): string {
   ].join('\n')
 }
 
-function runCommand(command: string, cwd: string, timeoutMs: number, signal: AbortSignal): Promise<ToolResult> {
+function runCommand(command: string, cwd: string, timeoutMs: number, signal: AbortSignal, onOutput?: (chunk: string) => void): Promise<ToolResult> {
   if (signal.aborted) return Promise.resolve({ content: 'Cancelado pelo usuário.', isError: true })
   return new Promise((resolve) => {
     const windows = process.platform === 'win32'
@@ -196,6 +196,7 @@ function runCommand(command: string, cwd: string, timeoutMs: number, signal: Abo
     let dropped = 0
     const collect = (chunk: Buffer): void => {
       const text = chunk.toString('utf8')
+      onOutput?.(text)
       if (head.length < COMMAND_HEAD_CHARS) {
         const room = COMMAND_HEAD_CHARS - head.length
         head += text.slice(0, room)
@@ -490,8 +491,8 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
       },
       risk: () => 'exec',
       preview: (input) => ({ kind: 'command', command: asString(input, 'command'), cwd: root }),
-      run: (input, signal) =>
-        runCommand(asString(input, 'command'), root, Math.min(MAX_TIMEOUT_MS, Number(input.timeout_ms) || DEFAULT_TIMEOUT_MS), signal)
+      run: (input, signal, onOutput) =>
+        runCommand(asString(input, 'command'), root, Math.min(MAX_TIMEOUT_MS, Number(input.timeout_ms) || DEFAULT_TIMEOUT_MS), signal, onOutput)
     }
   ]
   return tools.map((tool) => ({ ...tool, run: guard(tool.run) }))
@@ -499,9 +500,9 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
 
 /** Failures go back to the model as results it can act on, not as crashes of the run. */
 function guard(run: Tool['run']): Tool['run'] {
-  return async (input, signal) => {
+  return async (input, signal, onOutput) => {
     try {
-      return await run(input, signal)
+      return await run(input, signal, onOutput)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'ENOENT') return { content: 'Arquivo ou pasta não encontrado.', isError: true }

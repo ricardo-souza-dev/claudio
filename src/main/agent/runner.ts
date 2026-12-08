@@ -89,6 +89,7 @@ function inputProblem(tool: Tool, input: unknown): string | null {
 }
 
 const MAX_OWN_WORDS = 2000
+const TOOL_OUTPUT_FLUSH_MS = 120
 
 /** The answers as plain text, which every model reads the same way. */
 export function describeAnswers(questions: Question[], answers: QuestionAnswer[]): string {
@@ -483,7 +484,7 @@ export class Runner {
     }
     if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
     if (tool.name === PLAN_TOOL) thread.plan = (input as { items: PlanItem[] }).items
-    return this.run(tool, call, input, signal, trace)
+    return this.run(thread.id, tool, call, input, signal, trace)
   }
 
   private checkCall(call: ToolCallPart, tools: Tool[]): { tool: Tool; input: Record<string, unknown> } | { error: string } {
@@ -503,8 +504,24 @@ export class Runner {
     return { type: 'tool_result', callId: call.id, name: call.name, content }
   }
 
-  private async run(tool: Tool, call: ToolCallPart, input: Record<string, unknown>, signal: AbortSignal, trace: CallTrace): Promise<ToolResultPart> {
-    const output: ToolResult = await tool.run(input, signal).catch((error: Error) => ({ content: error.message, isError: true }))
+  private async run(threadId: string, tool: Tool, call: ToolCallPart, input: Record<string, unknown>, signal: AbortSignal, trace: CallTrace): Promise<ToolResultPart> {
+    // Output shown while the tool works, for the screen only. Batched: a chatty build would
+    // otherwise send one event per chunk. The model still gets the compacted result below.
+    let pending = ''
+    let timer: NodeJS.Timeout | undefined
+    const flush = (): void => {
+      timer = undefined
+      if (!pending) return
+      this.deps.emit({ type: 'tool-output', threadId, callId: call.id, text: pending })
+      pending = ''
+    }
+    const onOutput = (chunk: string): void => {
+      pending += chunk
+      timer ??= setTimeout(flush, TOOL_OUTPUT_FLUSH_MS)
+    }
+    const output: ToolResult = await tool.run(input, signal, onOutput).catch((error: Error) => ({ content: error.message, isError: true }))
+    clearTimeout(timer)
+    flush()
     if (output.changes?.length) trace.changes = output.changes
     return { type: 'tool_result', callId: call.id, name: call.name, content: output.content, ...(output.isError ? { isError: true } : {}) }
   }

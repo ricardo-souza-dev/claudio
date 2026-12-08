@@ -794,7 +794,10 @@ test('tool groups: compact execution, manual expansion, errors and interruption'
   await send(page, request)
   const group = page.locator('.tool-group').last()
   const toggle = group.locator('.tool-group-toggle')
-  await expect(toggle).toContainText('Aguardando você', { timeout: 15_000 })
+  await expect(group.locator('.approval')).toBeVisible({ timeout: 15_000 })
+  // The card and the run status say it is waiting; the group header doesn't repeat it.
+  await expect(toggle).not.toContainText('Aguardando você')
+  await expect(page.locator('.run-status')).toContainText('Aguardando você')
   await expect(page.getByLabel('Mensagem', { exact: true })).toBeFocused()
   await toggle.click()
   await expect(page.getByRole('button', { name: 'Permitir', exact: true })).toBeVisible()
@@ -834,6 +837,29 @@ test('tool groups: compact execution, manual expansion, errors and interruption'
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await expect(group.locator('.tool-output')).toBeVisible()
   await shot(page, 'ferramentas-compactas')
+  expect(problems).toEqual([])
+  await app.close()
+})
+
+test('a running command shows its output live, without opening the group', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'chat-mock')
+  const command = 'node -e "console.log(\'primeira-linha\'); setTimeout(() => console.log(\'linha-final\'), 4000)"'
+  await send(page, `ferramenta: run_command ${JSON.stringify({ command })}`)
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click()
+  const group = page.locator('.tool-group').last()
+  const live = group.getByLabel('Saída do comando em execução')
+  // The first line shows while the command still runs, and the group stays compact.
+  await expect(live).toContainText('primeira-linha', { timeout: 10_000 })
+  await expect(group.locator('.tool-group-toggle')).toContainText('Executando')
+  await expect(group.locator('.tool-group-toggle')).toHaveAttribute('aria-expanded', 'false')
+  await expect(live).not.toContainText('linha-final')
+  await idle(page)
+  // Once it ends, the live box gives way to the stored result.
+  await expect(live).toHaveCount(0)
+  await expect(group.locator('.tool-group-toggle')).toContainText('Concluído')
   expect(problems).toEqual([])
   await app.close()
 })
@@ -908,6 +934,12 @@ test('MCP: a real server becomes available to any model, with approval', async (
   await pickModel(page, 'Gemini Simulado')
   await send(page, 'ferramenta: mcp__teste__somar {"a":2,"b":3}')
   await expect(page.getByText('Usar esta ferramenta externa?')).toBeVisible({ timeout: 15_000 })
+  // The card names the server and lists each argument; the exact JSON stays one click away.
+  const card = page.locator('.approval')
+  await expect(card.locator('.approval-head')).toContainText('Permissão · teste')
+  await expect(card.locator('.approval-tool')).toHaveText('somar')
+  await expect(card.locator('.approval-arg')).toHaveText(['a2', 'b3'])
+  await expect(card.locator('.approval-details .approval-code')).toBeHidden()
   await page.getByRole('button', { name: 'Permitir', exact: true }).click()
   await idle(page)
   await page.locator('.tool-group-toggle').click()
@@ -1394,8 +1426,10 @@ test('while working: context, tokens, strength of the model, task list and queue
   await send(page, 'lento')
   await expect(page.locator('.plan')).toHaveCount(0)
   await expect(page.locator('.run-status')).toContainText('Escrevendo', { timeout: 15_000 })
-  await expect(page.locator('.run-status')).toContainText('tokens')
   await expect(page.locator('.run-status')).toContainText(/\d+s/)
+  // Tokens stay out of the line and show on hover.
+  await expect(page.locator('.run-status')).not.toContainText('tokens')
+  await expect(page.locator('.run-status .run-figure')).toHaveAttribute('title', /tokens de saída/)
 
   // A message written meanwhile waits its turn.
   const box = page.getByLabel('Mensagem', { exact: true })

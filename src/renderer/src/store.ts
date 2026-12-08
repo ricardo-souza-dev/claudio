@@ -53,7 +53,12 @@ export interface AppState {
   questions: Record<string, QuestionRequest[]>
   notices: Record<string, string[]>
   errors: Record<string, string | undefined>
+  /** What running commands have printed so far, by conversation and call. Cleared on each run. */
+  toolOutput: Record<string, Record<string, string>>
 }
+
+/** Enough for the end of a long build; the start is what scrolls away first anyway. */
+const MAX_TOOL_OUTPUT = 24_000
 
 const INITIAL: AppState = {
   ready: false,
@@ -71,7 +76,8 @@ const INITIAL: AppState = {
   approvals: {},
   questions: {},
   notices: {},
-  errors: {}
+  errors: {},
+  toolOutput: {}
 }
 
 interface Delta {
@@ -133,8 +139,18 @@ function applyEvent(state: AppState, event: UniEvent): AppState {
         notices: event.running ? { ...state.notices, [event.threadId]: [] } : state.notices,
         errors: event.running ? { ...state.errors, [event.threadId]: undefined } : state.errors,
         approvals: event.running ? state.approvals : { ...state.approvals, [event.threadId]: [] },
-        questions: event.running ? state.questions : { ...state.questions, [event.threadId]: [] }
+        questions: event.running ? state.questions : { ...state.questions, [event.threadId]: [] },
+        // Ids can repeat between runs, so old output must not show under a new call.
+        toolOutput: event.running ? withoutKey(state.toolOutput, event.threadId) : state.toolOutput
       }
+    case 'tool-output': {
+      const calls = state.toolOutput[event.threadId] ?? {}
+      const text = (calls[event.callId] ?? '') + event.text
+      return {
+        ...state,
+        toolOutput: { ...state.toolOutput, [event.threadId]: { ...calls, [event.callId]: text.length > MAX_TOOL_OUTPUT ? text.slice(-MAX_TOOL_OUTPUT) : text } }
+      }
+    }
     case 'question':
       return { ...state, questions: { ...state.questions, [event.threadId]: [...(state.questions[event.threadId] ?? []), event.request] } }
     case 'question-done':

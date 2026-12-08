@@ -18,7 +18,7 @@ import {
   type ToolCallPart,
   type ToolResultPart
 } from '../../shared/types'
-import { commandSteps, folderName, formatFileSize, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
+import { commandSteps, folderName, formatFileSize, readableOutput, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
 import { Markdown, RunCommandContext } from './Markdown'
 import { api, type LiveTurn } from './store'
 
@@ -31,6 +31,8 @@ interface TranscriptProps {
   questions: QuestionRequest[]
   notices: string[]
   error: string | undefined
+  /** What running commands have printed so far, by call. */
+  toolOutput?: Record<string, string>
   onRetry(): void
   onChangeModel(): void
   onRunCommand(command: string): Promise<void>
@@ -120,11 +122,66 @@ function CommandPreview({ command }: { command: string }) {
   )
 }
 
+const MAX_ARG_LENGTH = 120
+
+/** Arguments as key/value pairs, when every one fits on a line; otherwise null and the JSON is shown. */
+function flatArguments(json: string): [string, string][] | null {
+  let input: unknown
+  try {
+    input = JSON.parse(json)
+  } catch {
+    return null
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
+  const entries = Object.entries(input as Record<string, unknown>)
+  if (entries.length > 6) return null
+  const pairs: [string, string][] = []
+  for (const [key, value] of entries) {
+    if (!['string', 'number', 'boolean'].includes(typeof value)) return null
+    const text = String(value)
+    if (text.length > MAX_ARG_LENGTH || /[\r\n\u0000-\u001f]/.test(text)) return null
+    pairs.push([key, text])
+  }
+  return pairs
+}
+
+/** The tool and every argument it gets, readable at a glance, with the exact JSON one click away. */
+function ToolCallPreview({ tool, json }: { tool: string; json: string }) {
+  const pairs = flatArguments(json)
+  const name = /^mcp__.+?__(.+)$/.exec(tool)?.[1] ?? tool
+  if (!pairs) return <pre className="approval-code">{json}</pre>
+  return (
+    <>
+      <div className="approval-call">
+        <span className="approval-tool">{name}</span>
+        {pairs.length === 0 && <span className="approval-arg none">sem argumentos</span>}
+        {pairs.map(([key, value]) => (
+          <span key={key} className="approval-arg">
+            <span className="approval-arg-key">{key}</span>
+            <span className="approval-arg-value">{value}</span>
+          </span>
+        ))}
+      </div>
+      {pairs.length > 0 && (
+        <details className="approval-details">
+          <summary>Ver JSON</summary>
+          <pre className="approval-code">{json}</pre>
+        </details>
+      )}
+    </>
+  )
+}
+
 function ApprovalCard({ threadId, approval }: { threadId: string; approval: ApprovalRequest }) {
   const { preview } = approval
   const isPlan = preview.kind === 'plan'
   const title = isPlan ? 'Aprovar este plano?' : RISK_TITLE[approval.risk]
-  const head = isPlan ? { label: 'Plano', Icon: ListChecks } : RISK_HEAD[approval.risk]
+  const server = /^mcp__(.+?)__/.exec(approval.tool)?.[1]
+  const head = isPlan
+    ? { label: 'Plano', Icon: ListChecks }
+    : approval.risk === 'external' && server
+      ? { label: server, Icon: Plug }
+      : RISK_HEAD[approval.risk]
   const respond = (decision: ApprovalDecision) => void api.chat.respond(threadId, approval.id, decision)
   // Takes no focus when it appears: an Enter meant for the message box must never approve an action.
   return (
@@ -142,7 +199,7 @@ function ApprovalCard({ threadId, approval }: { threadId: string; approval: Appr
       {preview.kind === 'plan' && <><pre className="approval-code tall">{preview.text}</pre><p className="approval-note">Ao aprovar, edições comuns serão aceitas. Comandos, ferramentas externas e arquivos sensíveis continuam pedindo confirmação.</p></>}
       {preview.kind === 'command' && <CommandPreview command={preview.command} />}
       {preview.kind === 'path' && <pre className="approval-code">{preview.path}</pre>}
-      {preview.kind === 'json' && <pre className="approval-code">{preview.json}</pre>}
+      {preview.kind === 'json' && <ToolCallPreview tool={approval.tool} json={preview.json} />}
       {preview.kind === 'edit' && (
         <>
           <div className="approval-path">{preview.path}</div>
@@ -314,7 +371,8 @@ function answerTexts(questions: Question[], content: string): string[] {
 function AnswerText({ text }: { text: string }) {
   if (!text || text === 'sem resposta') return <span className="question-answer none">Sem resposta</span>
   const at = text.indexOf(OWN_WORDS)
-  const picked = at < 0 ? text : text.slice(0, at).replace(/;\s*$/, '')
+  // Once chosen, "(recomendado)" is the model's pitch, not part of the answer.
+  const picked = (at < 0 ? text : text.slice(0, at).replace(/;\s*$/, '')).replace(/\s*\((?:recomendad[oa]|recommended)\)/gi, '')
   const own = at < 0 ? '' : text.slice(at + OWN_WORDS.length)
   return (
     <span className="question-answer">
@@ -439,6 +497,34 @@ interface AssistantProps {
   running: boolean
   /** The newest assistant message: only its unanswered calls can still be in progress. */
   latest: boolean
+  /** Output of commands still running, by call. Only the newest message gets it. */
+  toolOutput?: Record<string, string>
+}
+
+/** What a running command has printed, following the end unless the reader scrolled up. */
+function LiveOutput({ text }: { text: string }) {
+  const box = useRef<HTMLPreElement>(null)
+  const stuck = useRef(true)
+  const shown = useMemo(() => readableOutput(text).replace(/\n+$/, ''), [text])
+  useLayoutEffect(() => {
+    const element = box.current
+    if (element && stuck.current) element.scrollTop = element.scrollHeight
+  }, [shown])
+  if (!shown.trim()) return null
+  return (
+    <pre
+      ref={box}
+      className="tool-live"
+      aria-label="Saída do comando em execução"
+      aria-live="off"
+      onScroll={(event) => {
+        const element = event.currentTarget
+        stuck.current = element.scrollHeight - element.scrollTop - element.clientHeight < 8
+      }}
+    >
+      {shown}
+    </pre>
+  )
 }
 
 function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantProps }) {
@@ -458,10 +544,12 @@ function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantPr
   }, [failed])
   const active = calls.find((call) => !props.results.has(call.id))
   const executing = !!active && inProgress && !waiting
+  const liveOutput = executing && active ? props.toolOutput?.[active.id] : undefined
   // Approval controls can never be hidden. Manual expansion survives completion.
   const open = waiting || (expanded ?? failed)
   const count = `${calls.length} ${calls.length === 1 ? 'chamada de ferramenta' : 'chamadas de ferramenta'}`
-  const status = waiting ? 'Aguardando você' : executing ? 'Executando' : failed ? 'Com falha ou recusa' : stopped ? 'Não concluído' : 'Concluído'
+  // While waiting, the card below and the status above the message box already say so.
+  const status = waiting ? '' : executing ? 'Executando' : failed ? 'Com falha ou recusa' : stopped ? 'Não concluído' : 'Concluído'
   const activities = [...new Set(calls.map((call) => toolActivity(call.name, call.input)))]
   const summary = executing && active ? toolActivity(active.name, active.input) : activities.slice(0, 2).join(' · ') + (activities.length > 2 ? ` · +${activities.length - 2}` : '')
   return (
@@ -471,8 +559,9 @@ function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantPr
         {executing ? <Loader2 size={13} className="spin" aria-hidden /> : failed ? <AlertTriangle size={13} aria-hidden /> : stopped ? <CircleSlash size={13} aria-hidden /> : !waiting ? <Check size={13} aria-hidden /> : null}
         <span className="tool-group-summary" title={summary}>{summary}</span>
         <span className="tool-group-count">{count}</span>
-        <span className="tool-group-status">{status}</span>
+        {status && <span className="tool-group-status">{status}</span>}
       </button>
+      {liveOutput && <LiveOutput text={liveOutput} />}
       <div id={id} className="tool-group-body" hidden={!open}>
         {calls.map((call, index) => (
           <ToolRow key={`${call.id}-${index}`} call={call} result={props.results.get(call.id)} approval={props.approvals.find((entry) => entry.callId === call.id)} question={props.questions.find((entry) => entry.callId === call.id)} threadId={props.threadId} interrupted={!inProgress} />
@@ -580,7 +669,7 @@ function CompactionDivider({ summary }: { summary: string }) {
   )
 }
 
-export function Transcript({ thread, models, live, running, approvals, questions, notices, error, onRetry, onChangeModel, onRunCommand }: TranscriptProps) {
+export function Transcript({ thread, models, live, running, approvals, questions, notices, error, toolOutput, onRetry, onChangeModel, onRunCommand }: TranscriptProps) {
   // Stable identity, so finished messages don't re-render on every token.
   const latestRun = useRef(onRunCommand)
   latestRun.current = onRunCommand
@@ -650,6 +739,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
         threadId={thread.id}
         running={running}
         latest={message === latestAssistant}
+        toolOutput={message === latestAssistant ? toolOutput : undefined}
       />
     )
   })

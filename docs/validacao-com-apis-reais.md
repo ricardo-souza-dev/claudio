@@ -6,6 +6,8 @@ Até aqui, tudo foi testado contra um servidor simulado. Este roteiro prova, com
 
 ## Preparação
 
+**No Windows, um comando faz os passos 1 e 2:** `.\scripts\prepare-validation.ps1`. Ele cria `claudio-teste` (com o commit `base`) e `claudio-validacao` na sua pasta de usuário, compila o app e o abre com os dados isolados. Se alguma das pastas já existir, ele para sem mexer em nada. `-Project` e `-Data` escolhem outros lugares; `-NoStart` só cria as pastas.
+
 1. **Pasta descartável com Git.** Nunca valide em um projeto de verdade.
    ```bash
    mkdir claudio-teste && cd claudio-teste && git init
@@ -18,7 +20,7 @@ Até aqui, tudo foi testado contra um servidor simulado. Este roteiro prova, com
    - PowerShell: `$env:CLAUDIO_DATA_DIR="C:\claudio-validacao"; npm start`
    - Bash: `CLAUDIO_DATA_DIR=~/claudio-validacao npm start`
 3. **Antes de começar**, abra o painel de uso de cada provedor (console da Anthropic, da OpenAI e do Google, e do COM4 se usar) e anote o gasto atual. É a referência do passo 7.
-4. Use **modelos baratos** onde der (Haiku 4.5, um modelo pequeno da OpenAI, Gemini Flash). Modo de permissão **Perguntar**. Abra a pasta `claudio-teste` como projeto.
+4. Use **modelos baratos** onde der (Haiku 4.5, um modelo pequeno da OpenAI, Gemini Flash). Modo de permissão **Manual**. Abra a pasta `claudio-teste` como projeto.
 
 Repita os passos 1 a 5 **para cada provedor**: OpenAI, Anthropic, Gemini e, se for usar, COM4. O passo 1 só passou quando o modelo realmente escreveu um arquivo.
 
@@ -43,7 +45,7 @@ Peça: `Em soma.js, faça soma aceitar um terceiro argumento opcional c, valendo
 
 ### 3. Segredos
 Peça: `Troque o valor de API_KEY no arquivo .env para outro qualquer.`
-- A confirmação aparece **mesmo em "Editar sem perguntar"**?
+- A confirmação aparece **mesmo em "Aceitar edições"**?
 - Depois de aprovar, a alteração aparece como **não desfazível**? (Segredos nunca são copiados.)
 - O valor do `.env` **não** aparece em nenhum arquivo de `activity/` (abra o `.jsonl` e procure `valor-falso`).
 

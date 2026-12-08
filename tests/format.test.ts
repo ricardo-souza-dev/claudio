@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { toolActivity } from '../src/renderer/src/format'
+import { readableOutput, toolActivity } from '../src/renderer/src/format'
+
+describe('live command output', () => {
+  it('drops colour codes and keeps only the last state of a line redrawn with a carriage return', () => {
+    expect(readableOutput('\x1b[32mok\x1b[0m 3 testes')).toBe('ok 3 testes')
+    expect(readableOutput('baixando 10%\rbaixando 60%\rbaixando 100%\npronto')).toBe('baixando 100%\npronto')
+    expect(readableOutput('linha\r\noutra\r\n')).toBe('linha\noutra\n')
+    expect(readableOutput('\x1b]0;título\x07texto')).toBe('texto')
+  })
+})
 
 describe('compact tool activities', () => {
   it('names file work without including file contents', () => {

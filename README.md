@@ -51,7 +51,7 @@ Atalhos: `Ctrl+K` troca de modelo, `Ctrl+N` abre uma conversa nova, `Enter` envi
 - **Anexos:** clique no clipe, arraste ou cole um print direto na caixa de mensagem. Imagens, PDFs e arquivos de texto ficam disponíveis para qualquer modelo que continuar a conversa.
 - **Força:** de Baixa a Máxima, nos modelos que aceitam esse ajuste.
 - **Medidor de contexto:** mostra quanto do limite já foi usado. Ao clicar, traz tokens de entrada, saída e cache, além do custo estimado. Limites e preços vêm do [models.dev](https://models.dev) e podem variar.
-- **Execução:** tempo, tokens, lista de tarefas e fila de mensagens ficam sempre à vista.
+- **Execução:** tempo, tokens, lista de tarefas e fila de mensagens ficam sempre à vista. Enquanto um comando do agente roda, as últimas linhas que ele imprime aparecem ao vivo na conversa.
 
 ### Modos de permissão
 
@@ -145,7 +145,6 @@ Os testes usam um servidor local que simula os quatro protocolos, passando pelos
 - Só modelos de texto: geração de imagem, áudio e vídeo ainda não entram.
 - Ainda não dá para desfazer de uma vez o que um modelo alterou. Use o Git para isso.
 - Conversas muito longas ainda não são compactadas.
-- A saída de um comando só aparece quando ele termina.
 - Imagens devolvidas por ferramentas MCP são omitidas, inclusive capturas de tela do navegador.
 - MCP remoto funciona com cabeçalhos fixos. OAuth ainda não é suportado.
 - Usa chaves de API, cobradas à parte das assinaturas como ChatGPT Plus ou Claude Max.

@@ -153,3 +153,16 @@ export function commandSteps(command: string): { text: string; joiner: '' | '&&'
   if (steps.length) steps[steps.length - 1].joiner = ''
   return steps
 }
+
+/** Terminal output as plain lines: colour codes dropped, and a carriage return overwrites its line, as on a terminal. */
+export function readableOutput(text: string): string {
+  return text
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.replace(/\r+$/, '')
+      return trimmed.slice(trimmed.lastIndexOf('\r') + 1)
+    })
+    .join('\n')
+}

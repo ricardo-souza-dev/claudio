@@ -290,6 +290,8 @@ export type UniEvent =
   | { type: 'question'; threadId: string; request: QuestionRequest }
   | { type: 'question-done'; threadId: string; id: string }
   | { type: 'notice'; threadId: string; text: string }
+  /** More output from a tool still running (a command), to append. Never stored nor sent to models. */
+  | { type: 'tool-output'; threadId: string; callId: string; text: string }
   | { type: 'error'; threadId: string; text: string }
   | { type: 'mcp'; servers: McpStatus[] }
   | { type: 'models-changed' }

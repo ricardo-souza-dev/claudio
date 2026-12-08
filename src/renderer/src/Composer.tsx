@@ -136,7 +136,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   // Under "Automático" the model isn't known yet, so every level is offered and each model takes its closest.
   const current = models.find((entry) => model && modelKey(entry) === modelKey(model))
   const efforts = auto ? EFFORT_LEVELS : (current?.efforts ?? [])
-  const placeholder = props.asking ? 'Responda acima, ou escreva aqui para a fila' : running ? 'Enter adiciona à fila' : 'O que vamos fazer?'
+  const placeholder = props.asking ? 'Escreva a próxima mensagem' : running ? 'Enter adiciona à fila' : 'O que vamos fazer?'
 
   return (
     <div className={`composer${running ? ' running' : ''}`}>
@@ -200,7 +200,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <ArrowUp size={16} />
             </button>
           ) : running ? (
-            <button className="send stop" onClick={props.onStop} aria-label="Interromper" title="Interromper">
+            <button className={`send stop${props.asking ? ' quiet' : ''}`} onClick={props.onStop} aria-label="Interromper" title="Interromper">
               <Square size={13} fill="currentColor" />
             </button>
           ) : (
