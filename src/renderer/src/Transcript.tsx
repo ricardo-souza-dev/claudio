@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowRight, Check, ChevronRight, CircleHelp, CircleSlash, CornerDownLeft, Eye, FilePen, FileText, Folder, KeyRound, ListChecks, Loader2, Pencil, Plug, RotateCcw, Shuffle, SquareTerminal } from 'lucide-react'
-import { memo, useCallback, useEffect,useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useContext, useEffect,useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ASK_TOOL,
   isAppMessage,
@@ -19,7 +19,8 @@ import {
   type ToolCallPart,
   type ToolResultPart
 } from '../../shared/types'
-import { commandSteps, folderName, formatFileSize, readableOutput, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
+import { prototypeName, prototypePath } from '../../shared/prototypes'
+import { commandSteps, folderName, formatFileSize, readableOutput, modelLabel, providerLabel, remoteErrorMessage, shortToolName, toolActivity, toolSummary } from './format'
 import { FileLinkContext, Markdown, RunCommandContext, type FileLinks } from './Markdown'
 import { Viewer, type Viewing } from './ProjectPanel'
 import { api, type LiveTurn } from './store'
@@ -534,6 +535,42 @@ function LiveOutput({ text }: { text: string }) {
   )
 }
 
+/** Screens these calls wrote or changed, one click from the isolated preview. Outside the group's body, so it shows while folded. */
+function PrototypeLinks({ calls, results }: { calls: ToolCallPart[]; results: Map<string, ToolResultPart> }) {
+  const files = useContext(FileLinkContext)
+  const [problem, setProblem] = useState<string | null>(null)
+  if (!files) return null
+  const paths = [
+    ...new Set(
+      calls.flatMap((call) => {
+        if (call.name !== 'write_file' && call.name !== 'edit_file') return []
+        const result = results.get(call.id)
+        if (!result || result.isError || result.denied) return []
+        const path = prototypePath((call.input as { path?: unknown }).path)
+        return path ? [path] : []
+      })
+    )
+  ]
+  if (!paths.length) return null
+  return (
+    <div className="prototype-links">
+      {paths.map((path) => (
+        <button
+          key={path}
+          className="chip prototype-link"
+          title={`Abrir ${path} na prévia isolada`}
+          onClick={() => api.project.openPrototype(files.threadId, path).then(() => setProblem(null), (error: unknown) => setProblem(remoteErrorMessage(error)))}
+        >
+          <Eye size={12} aria-hidden />
+          Abrir protótipo
+          <span className="prototype-link-name">{prototypeName(path)}</span>
+        </button>
+      ))}
+      {problem && <span className="prototype-problem" role="alert">{problem}</span>}
+    </div>
+  )
+}
+
 function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantProps }) {
   const [expanded, setExpanded] = useState(false)
   const id = useId()
@@ -570,6 +607,7 @@ function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantPr
         {status && <span className={quietStatus ? 'visually-hidden' : 'tool-group-status'}>{status}</span>}
       </button>
       {liveOutput && <LiveOutput text={liveOutput} />}
+      <PrototypeLinks calls={calls} results={props.results} />
       <div id={id} className="tool-group-body" hidden={!open}>
         {calls.map((call, index) => (
           <ToolRow key={`${call.id}-${index}`} call={call} result={props.results.get(call.id)} approval={props.approvals.find((entry) => entry.callId === call.id)} question={props.questions.find((entry) => entry.callId === call.id)} threadId={props.threadId} interrupted={!inProgress} />

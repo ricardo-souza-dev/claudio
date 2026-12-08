@@ -52,6 +52,7 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Linha contínua que marca onde cada modelo assumiu
 - Erros com "Tentar de novo" e "Trocar de modelo"
 - Botões Sim e Não sob a resposta que termina com uma pergunta de sim ou não
+- Card "Crie o design system do projeto" na conversa nova, para projetos com interface ou vazios (ADR 0004)
 - Chaves e segredos do MCP criptografados com `safeStorage`
 
 ## O que foi verificado

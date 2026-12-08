@@ -1,0 +1,109 @@
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildSystemPrompt, PROTOTYPE_GUIDE } from '../src/main/agent/context'
+import { allowedPreviewUrl, listPrototypes, PREVIEW_SCHEME, previewType, resolvePreviewRequest } from '../src/main/prototypes'
+import { implementRequest, prototypeName, prototypePath } from '../src/shared/prototypes'
+
+describe('prototypePath', () => {
+  it('accepts the shapes models write for a screen in prototypes/', () => {
+    expect(prototypePath('prototypes/login.html')).toBe('prototypes/login.html')
+    expect(prototypePath('./prototypes/login.html')).toBe('prototypes/login.html')
+    expect(prototypePath('prototypes\\Painel.HTM')).toBe('prototypes/Painel.HTM')
+  })
+
+  it('refuses anything else', () => {
+    for (const value of ['login.html', 'prototypes/login.css', 'prototypes/sub/login.html', 'prototypes/../x.html', 'src/prototypes/a.html', '/prototypes/../../a.html', 42, null]) {
+      expect(prototypePath(value)).toBeNull()
+    }
+  })
+
+  it('names the screen without folder and extension', () => {
+    expect(prototypeName('prototypes/tela-login.html')).toBe('tela-login')
+  })
+})
+
+describe('implementRequest', () => {
+  it('mentions DESIGN.md only when the project has it', () => {
+    expect(implementRequest('prototypes/a.html', true)).toContain('prototypes/a.html e o DESIGN.md')
+    expect(implementRequest('prototypes/a.html', false)).not.toContain('DESIGN.md')
+  })
+})
+
+describe('preview rules', () => {
+  it('lets only its own scheme and inline data through', () => {
+    expect(allowedPreviewUrl(`${PREVIEW_SCHEME}://abc/login.html`)).toBe(true)
+    expect(allowedPreviewUrl('data:image/png;base64,AAAA')).toBe(true)
+    expect(allowedPreviewUrl('blob:claudio-prototype://abc/1')).toBe(true)
+    for (const url of ['https://example.com/x.png', 'http://127.0.0.1:3000/', 'ws://localhost:1234', 'wss://example.com', 'file:///C:/Windows/win.ini', 'ftp://x']) {
+      expect(allowedPreviewUrl(url)).toBe(false)
+    }
+  })
+
+  it('serves only web file types', () => {
+    expect(previewType('a.html')).toMatch(/^text\/html/)
+    expect(previewType('logo.svg')).toBe('image/svg+xml')
+    expect(previewType('.env')).toBeNull()
+    expect(previewType('notes.md')).toBeNull()
+  })
+})
+
+describe('prototype files', () => {
+  let workspace: string
+  beforeEach(async () => {
+    workspace = await mkdtemp(path.join(tmpdir(), 'claudio-prototypes-'))
+  })
+  afterEach(async () => {
+    await rm(workspace, { recursive: true, force: true })
+  })
+
+  it('lists screens newest first and says whether DESIGN.md exists', async () => {
+    expect(await listPrototypes(workspace)).toEqual({ screens: [], designMd: false })
+    const folder = path.join(workspace, 'prototypes')
+    await mkdir(path.join(folder, 'sub'), { recursive: true })
+    await writeFile(path.join(folder, 'antiga.html'), '<p>1</p>')
+    await writeFile(path.join(folder, 'nova.html'), '<p>2</p>')
+    await writeFile(path.join(folder, 'estilo.css'), 'p{}')
+    await utimes(path.join(folder, 'antiga.html'), 1_000_000, 1_000_000)
+    await utimes(path.join(folder, 'nova.html'), 2_000_000, 2_000_000)
+    await writeFile(path.join(workspace, 'DESIGN.md'), '# Design')
+    expect(await listPrototypes(workspace)).toEqual({
+      screens: [
+        { path: 'prototypes/nova.html', modified: 2_000_000 },
+        { path: 'prototypes/antiga.html', modified: 1_000_000 }
+      ],
+      designMd: true
+    })
+  })
+
+  it('resolves requests only inside prototypes/', async () => {
+    const folder = path.join(workspace, 'prototypes')
+    await mkdir(folder)
+    await writeFile(path.join(folder, 'tela de login.html'), '<p>ok</p>')
+    await writeFile(path.join(folder, '.env'), 'KEY=1')
+    await writeFile(path.join(workspace, 'segredo.html'), '<p>fora</p>')
+    expect(await resolvePreviewRequest(folder, '/tela%20de%20login.html')).toBe(path.join(folder, 'tela de login.html'))
+    expect(await resolvePreviewRequest(folder, '/.env')).toBeNull()
+    expect(await resolvePreviewRequest(folder, '/../segredo.html')).toBeNull()
+    expect(await resolvePreviewRequest(folder, '/%2e%2e/segredo.html')).toBeNull()
+    expect(await resolvePreviewRequest(folder, '/%E0%A4%A')).toBeNull()
+    expect(await resolvePreviewRequest(folder, '/falta.html')).toBeNull()
+  })
+
+  it('does not follow a link out of prototypes/', async () => {
+    const folder = path.join(workspace, 'prototypes')
+    await mkdir(folder)
+    await writeFile(path.join(workspace, 'fora.html'), '<p>fora</p>')
+    const linked = await symlink(path.join(workspace, 'fora.html'), path.join(folder, 'link.html')).then(() => true, () => false)
+    // Creating links needs extra rights on Windows; without them there is nothing to check.
+    if (!linked) return
+    expect(await resolvePreviewRequest(folder, '/link.html')).toBeNull()
+  })
+
+  it('puts the prototype guide in the system prompt of a project conversation', async () => {
+    const { system } = await buildSystemPrompt(workspace, '')
+    expect(system).toContain(PROTOTYPE_GUIDE)
+    expect((await buildSystemPrompt(null, '')).system).not.toContain(PROTOTYPE_GUIDE)
+  })
+})

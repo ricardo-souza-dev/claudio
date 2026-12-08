@@ -877,6 +877,86 @@ test('activity tab: what the agent did, decided and cost, from the conversation\
   expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
 })
 
+test('design tab: prototypes open in an isolated preview that reaches no server and reloads on change', async () => {
+  // Anything the prototype manages to send arrives here.
+  const hits: string[] = []
+  const outside = createServer((req, res) => {
+    hits.push(req.url ?? '')
+    res.end('ok')
+  })
+  await new Promise<void>((resolve) => outside.listen(0, '127.0.0.1', resolve))
+  const leak = `http://127.0.0.1:${(outside.address() as AddressInfo).port}`
+  try {
+    await seedProviders()
+    const { app, page, problems } = await launch()
+    await openProject(app, page)
+    await pickModel(page, 'Claude Simulado')
+
+    const panel = page.getByRole('complementary', { name: /^Projeto/ })
+    await panel.getByRole('tab', { name: 'Design' }).click()
+    await expect(panel.getByText(/Nenhuma tela em/)).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Criar design system' })).toBeVisible()
+
+    const html = [
+      '<!doctype html><html><head><title>Título do HTML</title></head><body><h1 id="t">Tela de login</h1>',
+      `<img src="${leak}/imagem.png"><script>`,
+      `fetch('${leak}/fetch').catch(() => {});`,
+      `try { new WebSocket('${leak.replace('http', 'ws')}/ws') } catch {}`,
+      `window.open('${leak}/janela');`,
+      `setTimeout(() => { location.href = '${leak}/navegar' }, 100);`,
+      '</script></body></html>'
+    ].join('')
+    await send(page, `ferramenta: write_file ${JSON.stringify({ path: 'prototypes/login.html', content: html })}`)
+    await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 15_000 })
+    await idle(page)
+
+    // The conversation offers the screen it just wrote, and so does the tab.
+    await expect(page.getByRole('button', { name: /Abrir protótipo\s*login/ })).toBeVisible()
+    await expect(panel.locator('.design-row', { hasText: 'login' })).toBeVisible()
+    await shot(page, '41-aba-design')
+
+    const opened = app.waitForEvent('window')
+    await panel.locator('.design-open', { hasText: 'login' }).click()
+    const preview = await opened
+    await expect(preview.locator('#t')).toHaveText('Tela de login')
+    expect(preview.url()).toMatch(/^claudio-prototype:\/\/[0-9a-f-]+\/login\.html$/)
+    // The window shows the file's name and width, never the title the HTML sets.
+    const titles = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))
+    expect(titles.some((title) => /^login\.html · 1440 px/.test(title))).toBe(true)
+    expect(titles).not.toContain('Título do HTML')
+
+    // Nothing left the window, and it never navigated away.
+    const fetched = await preview.evaluate((url) => fetch(url).then(() => 'saiu', () => 'bloqueado'), `${leak}/evaluate`)
+    expect(fetched).toBe('bloqueado')
+    await preview.waitForTimeout(500)
+    expect(preview.url()).toMatch(/^claudio-prototype:/)
+    expect(hits).toEqual([])
+    expect(app.windows()).toHaveLength(2)
+
+    // Changing the file reloads the preview.
+    await writeFile(path.join(workspace, 'prototypes', 'login.html'), '<h1 id="t">Tela nova</h1>')
+    await expect(preview.locator('#t')).toHaveText('Tela nova', { timeout: 10_000 })
+    await shot(preview, '42-previa-prototipo')
+
+    // A file outside prototypes/ is not served, even through a crafted path.
+    await writeFile(path.join(workspace, 'segredo.html'), '<p id="s">segredo</p>')
+    const outsideFile = await preview.evaluate(() => new Promise<string>((resolve) => {
+      const frame = document.createElement('iframe')
+      frame.src = '/..%2Fsegredo.html'
+      frame.onload = () => resolve(frame.contentDocument?.body?.innerText ?? '')
+      document.body.append(frame)
+    }))
+    expect(outsideFile).not.toContain('segredo')
+
+    // "Implementar no projeto" leaves the request in the box, unsent.
+    await panel.getByRole('button', { name: 'Implementar login no projeto' }).click()
+    await expect(page.getByLabel('Mensagem', { exact: true })).toHaveValue(/Implemente no código real do projeto a tela do protótipo prototypes\/login\.html/)
+    expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+  } finally {
+    await new Promise((resolve) => outside.close(resolve))
+  }
+})
+
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()
@@ -1267,7 +1347,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   // The tabs fit in their row, clear of the header and its window controls.
   const headBounds = (await panel.locator('.panel-head').boundingBox())!
   const listBounds = (await panel.getByRole('tablist').boundingBox())!
-  const lastTab = (await panel.getByRole('tab', { name: 'Atividade' }).boundingBox())!
+  const lastTab = (await panel.getByRole('tab', { name: 'Design' }).boundingBox())!
   expect(lastTab.y).toBeGreaterThanOrEqual(headBounds.y + headBounds.height)
   expect(lastTab.x + lastTab.width).toBeLessThanOrEqual(listBounds.x + listBounds.width)
   await shot(page, '24-painel-git')

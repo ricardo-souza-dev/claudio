@@ -2,6 +2,7 @@ import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, Clo
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
+import { DesignTab } from './DesignTab'
 import { FileIcon, FolderIcon } from './FileIcon'
 import { describeGitProblem, folderName, remoteErrorMessage, timeAgo } from './format'
 import { api } from './store'
@@ -1414,7 +1415,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   const [checkOpen, setCheckOpen] = useState(false)
   const [found, setFound] = useState<ProjectRepos | null>(null)
   const [statuses, setStatuses] = useState<Record<string, GitStatus>>({})
-  const [tab, setTab] = useState<'git' | 'files' | 'activity'>('git')
+  const [tab, setTab] = useState<'git' | 'files' | 'activity' | 'design'>('git')
   const [viewing, setViewing] = useState<Viewing | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
@@ -1489,7 +1490,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
     return folding && !showClean && groupClean(group)
   }
   const firstClean = folding ? orderedGroups.find(groupClean)?.repo : undefined
-  const activeTab = hasGit || tab === 'activity' ? tab : 'files'
+  const activeTab = hasGit || tab !== 'git' ? tab : 'files'
   const changes = repos.reduce((sum, repo) => sum + (statuses[repo.path]?.files.length ?? 0), 0)
   const missing = found?.uninitializedSubmodules ?? []
 
@@ -1543,6 +1544,9 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
         </button>
         <button role="tab" aria-selected={activeTab === 'activity'} className={activeTab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>
           Atividade
+        </button>
+        <button role="tab" aria-selected={activeTab === 'design'} className={activeTab === 'design' ? 'on' : ''} onClick={() => setTab('design')}>
+          Design
         </button>
       </div>
       <div className="panel-body">
@@ -1604,6 +1608,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           </RepoJumpContext.Provider>
         )}
         {activeTab === 'activity' && <ActivityTab threadId={threadId} running={running} refreshKey={refreshKey} models={models} />}
+        {activeTab === 'design' && <DesignTab threadId={threadId} refreshKey={refreshKey} onView={setViewing} onAskAgent={onAskAgent} />}
         {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} repoPaths={repoPaths} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
       </div>
       {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} />}

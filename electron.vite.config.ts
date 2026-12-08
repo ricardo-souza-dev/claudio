@@ -23,7 +23,7 @@ export default defineConfig({
   preload: {
     build: {
       rollupOptions: {
-        input: { index: resolve('src/preload/index.ts') },
+        input: { index: resolve('src/preload/index.ts'), 'prototype-bar': resolve('src/preload/prototype-bar.ts') },
         output: { format: 'cjs', entryFileNames: '[name].js' }
       }
     }

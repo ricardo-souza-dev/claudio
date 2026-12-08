@@ -248,6 +248,17 @@ export function App() {
     setProjectError(null)
   }, [thread?.id, thread?.workspace])
 
+  // "Implementar no projeto" in a prototype window: the text waits in that conversation's box.
+  const [prefillRequest, setPrefillRequest] = useState<{ threadId: string; text: string } | null>(null)
+  useEffect(() => api.on((event) => {
+    if (event.type === 'prefill') setPrefillRequest({ threadId: event.threadId, text: event.text })
+  }), [])
+  useEffect(() => {
+    if (!prefillRequest || thread?.id !== prefillRequest.threadId) return
+    composer.current?.prefill(prefillRequest.text)
+    setPrefillRequest(null)
+  }, [prefillRequest, thread?.id])
+
   // The next queued message goes out when a run ends on its own. After an error or an
   // interruption the person may want something else, so it waits for "Enviar agora".
   useEffect(() => {

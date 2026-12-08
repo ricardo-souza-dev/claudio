@@ -455,6 +455,61 @@ button:disabled {
   color: var(--ink);
   text-decoration: underline;
 }
+/* Design tab: screen prototypes and the design system. */
+.design-section + .design-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.design-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.design-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 4px;
+}
+.design-row:hover {
+  background: var(--bg-hover);
+}
+.design-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.design-open:hover {
+  color: var(--ink);
+  background: var(--bg-hover);
+}
+.design-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.design-time {
+  flex: none;
+  margin-left: auto;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.design-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
 .panel-empty {
   margin: 4px 0;
   font-size: 12.5px;
@@ -2450,6 +2505,32 @@ button:disabled {
 }
 .tool-group-toggle:hover {
   background: var(--bg-sunken);
+}
+.prototype-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 2px 19px;
+}
+.chip.prototype-link {
+  max-width: 280px;
+  font-family: var(--sans);
+  color: var(--ink-2);
+}
+.prototype-link:hover {
+  color: var(--ink);
+}
+.prototype-link-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--mono);
+  color: var(--ink-3);
+}
+.prototype-problem {
+  font-size: 12px;
+  color: var(--danger);
 }
 .tool-group-toggle > svg {
   flex: none;

@@ -1,6 +1,6 @@
 # ADR 0004: Protótipos de tela
 
-Status: proposto (2026-12-08). Nada implementado. Depende do item 1 de "O que falta" (um modelo real editando arquivos), porque todo protótipo é escrito com `write_file` e `edit_file`.
+Status: proposto (2026-12-08). Só o card da conversa nova está implementado (veja "Começar pelo card da conversa nova"). O resto depende do item 1 de "O que falta" (um modelo real editando arquivos), porque todo protótipo é escrito com `write_file` e `edit_file`.
 
 ## Contexto
 
@@ -69,6 +69,16 @@ A janela tem botões de largura (celular 390 px, tablet 768 px, desktop 1440 px)
 - O painel do projeto ganha a aba "Protótipos", com a lista de telas e os botões para abrir e mostrar na pasta. A aba precisa caber na linha de 360 px, ao lado de Git, Arquivos e Atividade.
 - Na janela do protótipo, "Implementar no projeto" põe na caixa de mensagem um pedido pronto para construir a tela no código real a partir do protótipo e do `DESIGN.md`. A pessoa revisa o pedido antes de enviar.
 - Os ajustes são feitos pelo chat. O custo de cada protótipo aparece em Gastos, por tarefa, como o de qualquer pedido.
+
+### Começar pelo card da conversa nova
+
+Implementado em 2026-12-08 (`designSystemStarter` em `src/renderer/src/starters.ts`).
+
+- A tela da conversa vazia ganha, abaixo das quatro sugestões, um card de linha inteira: "Crie o design system do projeto", com os arquivos que saem (`DESIGN.md` e `design-system.html`). Como as outras sugestões, o clique só preenche a caixa de mensagem, e a pessoa revisa antes de enviar.
+- O texto leva as regras inteiras: de onde partir (código de interface, depois anexos, depois perguntas com opções), o formato do `DESIGN.md`, a folha `prototypes/design-system.html` e o padrão premium. Quando o parágrafo da fase 1 entrar no prompt de sistema, o texto encolhe.
+- Aparece quando a raiz não tem `DESIGN.md` e o projeto está vazio (só README, licença, instruções e configurações) ou mostra uma interface: na raiz ou um nível abaixo, para monorepos (`index.html`, CSS, configuração de Tailwind, Vite, Next e afins, `components.json`, `pubspec.yaml`, `metro.config.js`, `public/`, `components/` e outros). Dependências, builds e scripts não são abertos, e no máximo 40 pastas são lidas, uma vez por projeto.
+- Alterações não commitadas não escondem o card, porque quase todo projeto tem alguma.
+- Janelas baixas (menos de 700 px) mostram só as duas primeiras sugestões, e o card fica de fora.
 
 ### Design system
 

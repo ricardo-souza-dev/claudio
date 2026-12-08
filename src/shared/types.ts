@@ -2,6 +2,7 @@
 // and from these types, which is what lets one thread pass between models.
 
 import type { ActivityEntry } from './activity'
+import type { PrototypeListing } from './prototypes'
 import type { SpendData } from './spending'
 
 export type Protocol = 'anthropic' | 'openai-responses' | 'openai-chat' | 'gemini'
@@ -283,6 +284,8 @@ export type UniEvent =
   | { type: 'run'; threadId: string; running: boolean; outcome?: 'completed' | 'aborted' | 'error' }
   /** Asks the screen to open a conversation, e.g. after a click on a system notification. */
   | { type: 'open-thread'; threadId: string }
+  /** Opens the conversation and leaves `text` in its message box, unsent (from a prototype window). */
+  | { type: 'prefill'; threadId: string; text: string }
   | { type: 'delta'; threadId: string; kind: 'text' | 'reasoning'; text: string }
   | { type: 'reset'; threadId: string }
   | { type: 'approval'; threadId: string; approval: ApprovalRequest }
@@ -636,6 +639,10 @@ export interface UniApi {
     read(threadId: string, path: string): Promise<ProjectFile>
     /** Shows a project file in its own window, in the default app, or in its folder. */
     open(threadId: string, path: string, mode: FileOpenMode): Promise<void>
+    /** The screens in `prototypes/` and whether DESIGN.md exists. */
+    prototypes(threadId: string): Promise<PrototypeListing>
+    /** Opens a screen in the isolated preview window. */
+    openPrototype(threadId: string, path: string): Promise<void>
   }
   system: {
     pickFolder(): Promise<string | null>

@@ -39,7 +39,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/renderer/src/Composer.tsx` | Caixa de mensagem, anexos, modelo, força e permissões |
 | `src/renderer/src/ModelPicker.tsx` | Seletor de modelos, com recomendação e estimativas |
 | `src/renderer/src/ChangesPanel.tsx` | Arquivos alterados pelo agente e botões de desfazer |
-| `src/renderer/src/Welcome.tsx`, `starters.ts` | Tela da conversa vazia e da escolha de projeto: marca no fio, contexto do projeto e sugestões que só preenchem a caixa de mensagem (`welcomeStarters` muda com as alterações do Git) |
+| `src/renderer/src/Welcome.tsx`, `starters.ts` | Tela da conversa vazia e da escolha de projeto: marca no fio, contexto do projeto e sugestões que só preenchem a caixa de mensagem (`welcomeStarters` muda com as alterações do Git) e o card de design system (`designSystemStarter`: sem `DESIGN.md` na raiz, com projeto vazio ou sinais de interface na raiz ou um nível abaixo) |
 | `src/shared/instructions.ts` | Nomes dos arquivos de instrução lidos no prompt de sistema e mostrados na tela vazia |
 | `src/renderer/src/yes-no.ts` | Se a resposta termina com uma pergunta de sim ou não, que ganha os botões Sim e Não |
 | `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |

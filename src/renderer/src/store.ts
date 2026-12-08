@@ -124,6 +124,7 @@ function applyEvent(state: AppState, event: UniEvent): AppState {
     case 'threads':
       return { ...state, summaries: event.threads }
     case 'open-thread':
+    case 'prefill':
       return state
     case 'run':
       return {
@@ -250,7 +251,8 @@ export function useAppStore() {
         return
       }
       flush()
-      if (event.type === 'open-thread') {
+      if (event.type === 'open-thread' || event.type === 'prefill') {
+        // The screen (App) puts a prefill's text in the box once this conversation is open.
         void openThread(event.threadId)
         return
       }

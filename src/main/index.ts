@@ -7,6 +7,9 @@ import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
 import { openProjectFile } from './file-open'
+import { openPrototype, registerPreviewScheme } from './prototype-window'
+import { listPrototypes } from './prototypes'
+import { implementRequest } from '../shared/prototypes'
 import { cloneRepository, discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
@@ -381,6 +384,26 @@ async function start(): Promise<void> {
     const resolved = await resolveInside(await workspaceOf(threadId), file)
     await openProjectFile(resolved, mode, { icon: ICON, background: palette().background })
   })
+  handle('project.prototypes', async (threadId: string) => listPrototypes(await workspaceOf(threadId)))
+  handle('project.openPrototype', async (threadId: string, file: string) => {
+    if (typeof file !== 'string') throw new Error('Pedido inválido.')
+    await openPrototype(threadId, await workspaceOf(threadId), file, {
+      icon: ICON,
+      background: palette().background,
+      // The request waits in the message box: the person reviews it before anything is sent.
+      onImplement: (target, prototype) => {
+        void (async () => {
+          const workspace = await workspaceOf(target).catch(() => null)
+          if (!workspace || !window) return
+          const { designMd } = await listPrototypes(workspace)
+          if (window.isMinimized()) window.restore()
+          window.show()
+          window.focus()
+          emit({ type: 'prefill', threadId: target, text: implementRequest(prototype, designMd) })
+        })()
+      }
+    })
+  })
 
   handle('mcp.list', () => mcp.status())
   handle('mcp.add', async (json: string) => {
@@ -440,6 +463,8 @@ async function start(): Promise<void> {
 
 // Lets a separate data folder run in isolation, as the end-to-end tests do.
 if (process.env.CLAUDIO_DATA_DIR) app.setPath('userData', process.env.CLAUDIO_DATA_DIR)
+// The prototype preview's own scheme has to be known before the app is ready.
+registerPreviewScheme()
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()

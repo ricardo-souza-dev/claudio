@@ -83,6 +83,9 @@ const DESIGN_SYSTEM: FeaturedStarter = {
   ].join('\n\n')
 }
 
+/** The same request as the welcome card, for the Design tab's "Criar design system". */
+export const DESIGN_SYSTEM_REQUEST = DESIGN_SYSTEM.text
+
 // Files and folders at the root that say the project has, or builds, a screen. Simple on
 // purpose: a wrong guess costs one card, and a project with nothing to design (an API, a
 // CLI) is better off without it.
