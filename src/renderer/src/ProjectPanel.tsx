@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FileText, Folder, FolderGit2, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
 import { folderName, remoteErrorMessage, timeAgo } from './format'
@@ -112,13 +112,15 @@ function Viewer({ threadId, viewing, onClose }: { threadId: string; viewing: Vie
   )
 }
 
-function Section({ title, count, actions, children }: { title: string; count?: number; actions?: ReactNode; children: ReactNode }) {
+/** `note` sits beside the title, for a section with nothing to list ("nenhum aberto"). */
+function Section({ title, count, note, actions, children }: { title: string; count?: number; note?: string; actions?: ReactNode; children?: ReactNode }) {
   return (
     <section className="panel-section">
       <header className="panel-section-head">
         <h3 aria-label={count === undefined ? undefined : `${title} (${count})`}>
           {title}
           {count !== undefined && count > 0 && <span className="section-count" aria-hidden>{count}</span>}
+          {note && <span className="section-note">· {note}</span>}
         </h3>
         {actions}
       </header>
@@ -127,12 +129,23 @@ function Section({ title, count, actions, children }: { title: string; count?: n
   )
 }
 
+/** Opens the block of a repository in this project. False when it isn't one of them. */
+const RepoJumpContext = createContext<(path: string) => boolean>(() => false)
+
 function ChangeRow({ file, staged, onOpen, onAct }: { file: GitFile; staged: boolean; onOpen(): void; onAct(action: GitAction): void }) {
   const [confirming, setConfirming] = useState(false)
   return (
-    <li className="git-file" onMouseLeave={() => setConfirming(false)}>
+    <li className={`git-file${file.submodule ? ' submodule' : ''}`} onMouseLeave={() => setConfirming(false)}>
       <button className="git-file-open" onClick={onOpen}>
-        <FileLabel path={file.path} />
+        {file.submodule ? (
+          <span className="git-file-label" title={`Submódulo ${file.path}: aponta para outro commit`}>
+            <FolderGit2 size={12} className="git-file-icon" aria-hidden />
+            <span className="git-file-name">{file.path.slice(file.path.lastIndexOf('/') + 1)}</span>
+            <span className="git-file-dir">ponteiro alterado</span>
+          </span>
+        ) : (
+          <FileLabel path={file.path} />
+        )}
       </button>
       <span className="git-file-actions">
         {!staged &&
@@ -222,9 +235,11 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
     )
   }
 
+  const none = listing !== null && !listing.error && listing.prs.length === 0
   return (
     <Section
       title="Pull requests"
+      note={none ? 'nenhum aberto' : undefined}
       actions={
         <span className="panel-section-actions">
           <button className="icon-button" aria-label="Atualizar pull requests" title="Atualizar" onClick={() => void load()}>
@@ -256,8 +271,7 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
         </div>
       )}
       {listing?.error && <p className="panel-empty">{listing.error.split('\n')[0]}</p>}
-      {listing && !listing.error && listing.prs.length === 0 && <p className="panel-empty pr-empty"><GitPullRequest size={14} aria-hidden /> Nenhum PR aberto.</p>}
-      <ul className="pr-list">
+      {!none && <ul className="pr-list">
         {listing?.prs.map((pr) => (
           <li key={pr.number} className={`pr${pr.branch === status.branch ? ' current' : ''}`}>
             <button className="pr-open" title={`Abrir no navegador: ${pr.url}`} onClick={() => void api.system.openExternal(pr.url)}>
@@ -276,7 +290,7 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
             )}
           </li>
         ))}
-      </ul>
+      </ul>}
     </Section>
   )
 }
@@ -289,7 +303,7 @@ function SyncButton({ status, busy, disabled = false, onSync }: { status: GitSta
   const moves = [behind > 0 ? `traz ${commitCount(behind)}` : '', ahead > 0 ? `envia ${commitCount(ahead)}` : ''].filter(Boolean)
   const label = upstream ? `Sincronizar com ${upstream}${moves.length > 0 ? `: ${moves.join(' e ')}` : ''}` : `Publicar ${status.branch} no remoto`
   return (
-    <button className="sync-button" aria-label={label} title={label} disabled={busy || disabled} onClick={onSync}>
+    <button className={`sync-button${upstream && ahead === 0 && behind === 0 && !busy ? ' idle' : ''}`} aria-label={label} title={label} disabled={busy || disabled} onClick={onSync}>
       {busy ? <Loader2 size={12} className="spin" aria-hidden /> : upstream ? <ArrowDownUp size={12} aria-hidden /> : <CloudUpload size={12} aria-hidden />}
       {upstream && behind > 0 && (
         <span className="sync-count">
@@ -440,6 +454,12 @@ function GitTab({
   const pushPending = staged.length === 0 && canSync(status) && (status.ahead > 0 || (!status.upstream && status.commits.length > 0))
   const local = status.branches.filter((branch) => !branch.remote)
   const remote = status.branches.filter((branch) => branch.remote)
+  const jump = useContext(RepoJumpContext)
+  // A submodule's change is a pointer to another commit: its own block says more than this diff.
+  const open = (file: GitFile, isStaged: boolean): void => {
+    if (file.submodule && jump(repo ? `${repo}/${file.path}` : file.path)) return
+    onView({ kind: 'diff', repo, path: file.path, staged: isStaged })
+  }
 
   return (
     <div className="git-workspace">
@@ -529,7 +549,8 @@ function GitTab({
           </div>
         </div>
         <button
-          className="button primary commit-button"
+          className={`button primary commit-button${!pushPending && staged.length === 0 ? ' idle' : ''}`}
+          title={!pushPending && staged.length === 0 ? (changed.length > 0 ? 'Prepare as alterações para o commit' : 'Nada para o commit') : undefined}
           aria-label={pushPending ? 'Push' : 'Fazer commit'}
           disabled={busy !== null || (!pushPending && (staged.length === 0 || !message.trim()))}
           onClick={() => pushPending ? void act({ type: 'push' }) : void act({ type: 'commit', message }, () => setMessage(''))}
@@ -544,7 +565,7 @@ function GitTab({
         <Section title="Preparadas" count={staged.length} actions={<button className="panel-link" onClick={() => void act({ type: 'unstage', paths: staged.map((file) => file.path) })}>Tirar todas</button>}>
           <ul className="git-files">
             {staged.map((file) => (
-              <ChangeRow key={file.path} file={file} staged onOpen={() => onView({ kind: 'diff', repo, path: file.path, staged: true })} onAct={(action) => void act(action)} />
+              <ChangeRow key={file.path} file={file} staged onOpen={() => open(file, true)} onAct={(action) => void act(action)} />
             ))}
           </ul>
         </Section>
@@ -562,7 +583,7 @@ function GitTab({
         ) : (
           <ul className="git-files">
             {changed.map((file) => (
-              <ChangeRow key={file.path} file={file} staged={false} onOpen={() => onView({ kind: 'diff', repo, path: file.path, staged: false })} onAct={(action) => void act(action)} />
+              <ChangeRow key={file.path} file={file} staged={false} onOpen={() => open(file, false)} onAct={(action) => void act(action)} />
             ))}
           </ul>
         )}
@@ -581,10 +602,25 @@ function GitTab({
 
 const VISIBLE_COMMITS = 5
 
+/** Git's own merge subjects, shortened for the list. The full one stays in the tooltip. */
+function mergeLabel(subject: string): string | null {
+  const branch = /^Merge (?:remote-tracking )?branch '([^']+)'(?: of \S+)?(?: into (\S+))?$/.exec(subject)
+  if (branch) return `Merge de ${branch[1]}${branch[2] ? ` em ${branch[2]}` : ''}`
+  const pr = /^Merge pull request (#\d+) from \S+$/.exec(subject)
+  if (pr) return `Merge do PR ${pr[1]}`
+  return null
+}
+
 /** The newest commits in view, the rest a scroll away. Subjects wrap, so the cut is measured. */
 function CommitList({ commits }: { commits: GitCommit[] }) {
   const box = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState<number | undefined>(undefined)
+  // Fades the bottom edge while there is more below, so the list says it scrolls.
+  const [more, setMore] = useState(false)
+  const check = useCallback(() => {
+    const element = box.current
+    if (element) setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 2)
+  }, [])
   useLayoutEffect(() => {
     const element = box.current
     if (!element) return
@@ -598,19 +634,23 @@ function CommitList({ commits }: { commits: GitCommit[] }) {
     observer.observe(element)
     return () => observer.disconnect()
   }, [commits])
+  useLayoutEffect(check, [check, height, commits])
   return (
-    <div ref={box} className="commit-scroll" style={height ? { maxHeight: height } : undefined}>
+    <div ref={box} className={`commit-scroll${more ? ' more' : ''}`} style={height ? { maxHeight: height } : undefined} onScroll={check}>
       <ul className="commit-list">
-        {commits.map((commit) => (
-          <li key={commit.hash} className="commit" title={`${commit.hash} · ${commit.author}`}>
-            <span className="commit-subject">{commit.subject}</span>
+        {commits.map((commit) => {
+          const merge = mergeLabel(commit.subject)
+          return (
+          <li key={commit.hash} className={`commit${merge ? ' merge' : ''}`} title={`${commit.subject}\n${commit.hash} · ${commit.author}`}>
+            <span className="commit-subject">{merge ?? commit.subject}</span>
             <div className="commit-meta">
               <span className="commit-hash">{commit.hash.slice(0, 7)}</span>
               <span className="commit-author">{commit.author}</span>
               <span className="commit-when">{timeAgo(commit.at)}</span>
             </div>
           </li>
-        ))}
+          )
+        })}
       </ul>
     </div>
   )
@@ -787,6 +827,16 @@ function FilesTab({ threadId, statuses, refreshKey, onView, onRunScript }: { thr
   )
 }
 
+const DEFAULT_BRANCHES = new Set(['main', 'master'])
+/** With fewer clean repositories than this, folding them away hides more than it saves. */
+const FOLD_CLEAN_FROM = 4
+const FILTER_FROM = 8
+
+/** Something to do here: changes, or commits to send or bring. */
+function needsAttention(status: GitStatus | undefined): boolean {
+  return !!status && (status.files.length > 0 || status.ahead > 0 || status.behind > 0)
+}
+
 const KIND_LABELS: Record<RepoRef['kind'], string> = { root: 'Repositório principal', submodule: 'Submódulo', nested: 'Repositório nesta pasta' }
 
 /** One repository, collapsible when the project has several. Only what is open keeps polling. */
@@ -797,6 +847,8 @@ function RepoBlock({
   refreshKey,
   status,
   commitModel,
+  hidden = false,
+  jump,
   onStatus,
   onView
 }: {
@@ -806,10 +858,20 @@ function RepoBlock({
   refreshKey: number
   status: GitStatus | undefined
   commitModel: CommitModel | null
+  /** Folded into "sem alterações": still mounted, so its status keeps loading. */
+  hidden?: boolean
+  /** The latest request to open a block, from a submodule's row elsewhere. */
+  jump: { path: string; at: number } | null
   onStatus(path: string, status: GitStatus): void
   onView(viewing: Viewing): void
 }) {
   const [open, setOpen] = useState(repo.kind === 'root')
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (jump?.path !== repo.path) return
+    setOpen(true)
+    requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+  }, [jump, repo.path])
   const revision = useRef(0)
   const invalidate = useCallback(() => { revision.current++ }, [])
   const report = useCallback((next: GitStatus) => {
@@ -857,8 +919,10 @@ function RepoBlock({
   if (alone) return body
 
   const changes = status?.files.length ?? 0
+  // The usual branch names say nothing: only a different one is worth the space.
+  const branch = status?.branch && !DEFAULT_BRANCHES.has(status.branch) ? status.branch : ''
   return (
-    <section className={`repo-block${open ? ' open' : ''}`} aria-label={`Repositório ${repo.name}`}>
+    <section ref={section} className={`repo-block${open ? ' open' : ''}`} aria-label={`Repositório ${repo.name}`} hidden={hidden}>
       <div className="repo-head">
         <button className="repo-toggle" aria-expanded={open} title={`${KIND_LABELS[repo.kind]}: ${repo.path || repo.name}`} onClick={() => setOpen(!open)}>
           <ChevronRight size={12} className={`chevron${open ? ' rotated' : ''}`} aria-hidden />
@@ -869,7 +933,7 @@ function RepoBlock({
               {changes}
             </span>
           )}
-          <span className="repo-branch">{status?.branch ?? ''}</span>
+          {branch && <span className="repo-branch">{branch}</span>}
         </button>
         {status && canSync(status) && <SyncButton status={status} busy={syncing} onSync={() => void sync()} />}
       </div>
@@ -918,6 +982,35 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
 
   const repos = found?.repos ?? []
   const hasGit = repos.length > 0
+
+  const [showClean, setShowClean] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [jump, setJump] = useState<{ path: string; at: number } | null>(null)
+  // Once a repository showed up with work, or was opened from a submodule, it stays in place:
+  // committing there must not fold it away from under the person.
+  const pinned = useRef(new Set<string>())
+  useEffect(() => {
+    pinned.current = new Set()
+    setShowClean(false)
+    setFilter('')
+    setJump(null)
+  }, [threadId, workspace])
+  for (const repo of repos) if (needsAttention(statuses[repo.path])) pinned.current.add(repo.path)
+  const jumpTo = useCallback((path: string): boolean => {
+    if (!found?.repos.some((repo) => repo.path === path)) return false
+    pinned.current.add(path)
+    setFilter('')
+    setJump({ path, at: Date.now() })
+    return true
+  }, [found])
+  const query = filter.trim().toLowerCase()
+  const isClean = (repo: RepoRef): boolean => repo.kind !== 'root' && !pinned.current.has(repo.path)
+  const cleanCount = repos.filter(isClean).length
+  const folding = !query && cleanCount >= FOLD_CLEAN_FROM
+  // Stable within each group: the main repository, then those with work, then the rest.
+  const ordered = folding ? [...repos.filter((repo) => !isClean(repo)), ...repos.filter(isClean)] : repos
+  const hiddenRepo = (repo: RepoRef): boolean => (query ? !repo.name.toLowerCase().includes(query) : folding && !showClean && isClean(repo))
+  const firstClean = folding ? ordered.find(isClean) : undefined
   const activeTab = hasGit || tab === 'activity' ? tab : 'files'
   const changes = repos.reduce((sum, repo) => sum + (statuses[repo.path]?.files.length ?? 0), 0)
   const missing = found?.uninitializedSubmodules ?? []
@@ -986,10 +1079,42 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
             {problem}
           </p>
         )}
-        {activeTab === 'git' &&
-          repos.map((repo) => (
-            <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} onStatus={reportStatus} onView={setViewing} />
-          ))}
+        {activeTab === 'git' && repos.length >= FILTER_FROM && (
+          <input
+            className="panel-input repo-filter"
+            type="search"
+            aria-label="Filtrar repositórios"
+            placeholder={`Filtrar ${repos.length} repositórios`}
+            spellCheck={false}
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && filter) {
+                event.stopPropagation()
+                setFilter('')
+              }
+            }}
+          />
+        )}
+        {activeTab === 'git' && (
+          <RepoJumpContext.Provider value={jumpTo}>
+            {ordered.flatMap((repo) => {
+              const block = (
+                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} hidden={hiddenRepo(repo)} jump={jump} onStatus={reportStatus} onView={setViewing} />
+              )
+              if (repo !== firstClean) return [block]
+              return [
+                <button key="fold" className="repo-fold" aria-expanded={showClean} onClick={() => setShowClean(!showClean)}>
+                  <ChevronRight size={12} className={`chevron${showClean ? ' rotated' : ''}`} aria-hidden />
+                  <CheckCircle2 size={13} aria-hidden />
+                  <span>{cleanCount === 1 ? '1 repositório sem alterações' : `${cleanCount} repositórios sem alterações`}</span>
+                </button>,
+                block
+              ]
+            })}
+            {query && ordered.every(hiddenRepo) && <p className="panel-empty">Nenhum repositório com “{filter.trim()}”.</p>}
+          </RepoJumpContext.Provider>
+        )}
         {activeTab === 'activity' && <ActivityTab threadId={threadId} running={running} refreshKey={refreshKey} models={models} />}
         {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
       </div>

@@ -132,15 +132,23 @@ button:disabled {
   background: var(--thread-soft);
 }
 
+/* Thin and faint at rest; clearer over the area that scrolls, and while dragged. */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--rule-strong);
-  border: 3px solid transparent;
+  background: color-mix(in srgb, var(--rule-strong) 55%, transparent);
+  border: 2px solid transparent;
   background-clip: content-box;
   border-radius: 8px;
+}
+:hover::-webkit-scrollbar-thumb {
+  background-color: var(--rule-strong);
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--ink-3);
 }
 ::-webkit-scrollbar-corner {
   background: transparent;
@@ -250,13 +258,26 @@ button:disabled {
   min-height: 22px;
   margin-bottom: 10px;
 }
+/* The same label as the sidebar's sections: small, spaced capitals, so content leads. */
 .panel-section-head h3 {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   margin: 0;
-  font: 500 12px/1.5 var(--sans);
-  color: var(--ink-2);
+  font: 500 10.5px/1.5 var(--sans);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.section-note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .section-count {
   min-width: 18px;
@@ -326,8 +347,55 @@ button:disabled {
   margin: 0 0 6px;
 }
 
-.repo-block + .repo-block {
+.repo-block + .repo-block,
+.repo-fold + .repo-block,
+.repo-block + .repo-fold {
   border-top: 1px solid var(--rule);
+}
+/* The open repository reads as one card, apart from the list around it. */
+.repo-block.open {
+  margin: 4px -6px;
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+}
+/* The card's own border separates it; a divider right under it would double up. */
+.repo-block.open + .repo-block,
+.repo-block.open + .repo-fold {
+  border-top-color: transparent;
+}
+.git-file-icon {
+  flex: none;
+  align-self: center;
+  color: var(--ink-3);
+}
+.repo-block.open .repo-toggle:hover {
+  background: transparent;
+}
+.repo-filter {
+  margin-bottom: 8px;
+}
+.repo-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 4px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.repo-fold:hover {
+  background: var(--bg-hover);
+  color: var(--ink-2);
+}
+.repo-fold > svg {
+  flex: none;
+}
+.repo-fold > svg:nth-child(2) {
+  color: var(--ok);
 }
 .repo-head {
   display: flex;
@@ -390,6 +458,15 @@ button:disabled {
 }
 .sync-button:disabled {
   opacity: 0.6;
+}
+/* Nothing to send or bring: shown on hover or focus, so quiet rows stay clean. */
+.repo-head .sync-button.idle {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.repo-head:hover .sync-button.idle,
+.repo-head .sync-button.idle:focus-visible {
+  opacity: 1;
 }
 .sync-count {
   display: inline-flex;
@@ -640,6 +717,11 @@ button:disabled {
   color: var(--ink-3);
   opacity: 1;
 }
+/* Nothing prepared: the biggest control in the block shouldn't look like the next step. */
+.project-panel .commit-button.idle:disabled {
+  background: transparent;
+  border-color: var(--rule);
+}
 .commit-button kbd {
   justify-self: end;
   font: 400 10px var(--sans);
@@ -684,6 +766,13 @@ button:disabled {
   padding: 2px 0 0 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.commit-scroll.more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+.commit.merge .commit-subject {
+  color: var(--ink-3);
 }
 .commit-list {
   list-style: none;

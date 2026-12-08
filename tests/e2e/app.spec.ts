@@ -1223,6 +1223,7 @@ test('a project with several repositories: each one with its own branch and comm
   expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Muda o web')
   expect(inRepo(api, 'log', '-1', '--format=%s')).toBe('Início de principal-api')
   await shot(page, '28-varios-repositorios')
+  await page.screenshot({ path: 'panel-shot.png' }) // TEMP
 
   // Next to the branch, one click syncs. Here it sends the new commit.
   await expect(apiBlock.locator('.sync-button')).toHaveCount(0)
