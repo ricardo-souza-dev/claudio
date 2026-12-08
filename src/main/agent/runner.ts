@@ -139,6 +139,8 @@ export class Runner {
 
   get hasActiveRuns(): boolean { return this.active.size > 0 }
 
+  get runningIds(): string[] { return [...this.active.keys()] }
+
   isRunning(threadId: string): boolean {
     return this.active.has(threadId)
   }

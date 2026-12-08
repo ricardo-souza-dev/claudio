@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
-import type { ApprovalDecision, ApprovalRequest, FileOpenMode, GitAction, ModelRef, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
+import type { ApprovalDecision, ApprovalRequest, FileOpenMode, GitAction, ModelRef, PendingState, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
 import { ActivityLog } from './activity'
 import { changesFrom, revertChanges, RestoreStore } from './restore'
 import { Runner } from './agent/runner'
@@ -172,8 +172,9 @@ async function start(): Promise<void> {
     for (const terminal of terminals.list()) terminals.close(terminal.id)
   })
 
-  const pendingApprovals = new Map<string, (decision: ApprovalDecision) => void>()
-  const pendingQuestions = new Map<string, (answers: QuestionAnswer[] | null) => void>()
+  // Kept with their conversation and request, so a reloaded window can show them again.
+  const pendingApprovals = new Map<string, { threadId: string; request: ApprovalRequest; finish: (decision: ApprovalDecision) => void }>()
+  const pendingQuestions = new Map<string, { threadId: string; request: QuestionRequest; finish: (answers: QuestionAnswer[] | null) => void }>()
 
   const toolsFor = (workspace: string | null) => [...(workspace ? workspaceTools(workspace, restore) : []), ...mcp.tools()]
 
@@ -199,7 +200,7 @@ async function start(): Promise<void> {
         }
         const onAbort = (): void => finish('deny')
         signal.addEventListener('abort', onAbort, { once: true })
-        pendingApprovals.set(request.id, finish)
+        pendingApprovals.set(request.id, { threadId, request, finish })
         emitAndNotify({ type: 'approval', threadId, approval: request })
       }),
     askUser: (threadId: string, request: QuestionRequest, signal: AbortSignal) =>
@@ -212,7 +213,7 @@ async function start(): Promise<void> {
         }
         const onAbort = (): void => finish(null)
         signal.addEventListener('abort', onAbort, { once: true })
-        pendingQuestions.set(request.id, finish)
+        pendingQuestions.set(request.id, { threadId, request, finish })
         emitAndNotify({ type: 'question', threadId, request })
       })
   })
@@ -326,7 +327,13 @@ async function start(): Promise<void> {
   })
   handle('chat.stop', (threadId: string) => runner.stop(threadId))
   handle('chat.respond', (_threadId: string, approvalId: string, decision: ApprovalDecision) => {
-    pendingApprovals.get(approvalId)?.(decision)
+    pendingApprovals.get(approvalId)?.finish(decision)
+  })
+  handle('chat.pending', (): PendingState => {
+    const state: PendingState = { running: runner.runningIds, approvals: {}, questions: {} }
+    for (const { threadId, request } of pendingApprovals.values()) (state.approvals[threadId] ??= []).push(request)
+    for (const { threadId, request } of pendingQuestions.values()) (state.questions[threadId] ??= []).push(request)
+    return state
   })
   handle('chat.answer', (_threadId: string, requestId: string, answers: unknown) => {
     // Only lists of words go back to the model, whatever the page sends.
@@ -336,7 +343,7 @@ async function start(): Promise<void> {
           ...(typeof answer?.other === 'string' ? { other: answer.other } : {})
         }))
       : null
-    pendingQuestions.get(requestId)?.(clean)
+    pendingQuestions.get(requestId)?.finish(clean)
   })
 
   // Each request names a conversation, and the project folder comes from it, not from the page.

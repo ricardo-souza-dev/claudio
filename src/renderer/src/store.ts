@@ -4,6 +4,7 @@ import {
   type McpStatus,
   type ModelListing,
   type ModelRef,
+  type PendingState,
   type Preferences,
   type ProviderView,
   type QuestionRequest,
@@ -93,6 +94,7 @@ type Action =
   | { type: 'deltas'; deltas: Delta[] }
   | { type: 'patch'; patch: Partial<AppState> }
   | { type: 'open'; thread: Thread | null }
+  | { type: 'pending'; pending: PendingState }
 
 function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
   const { [key]: _removed, ...rest } = record
@@ -211,6 +213,18 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, ...action.patch }
     case 'open':
       return { ...state, thread: action.thread, activeId: action.thread?.id ?? null, unseen: action.thread ? withoutKey(state.unseen, action.thread.id) : state.unseen }
+    case 'pending': {
+      // The main process is the source of truth: a reloaded window, or a send it refused, starts from it.
+      const { pending } = action
+      const running: Record<string, boolean> = {}
+      const live = { ...state.live }
+      for (const id of pending.running) {
+        running[id] = true
+        // The real start is not known here; the clock counts from when the window learned of the run.
+        if (!state.running[id]) live[id] = { ...EMPTY_LIVE, startedAt: Date.now() }
+      }
+      return { ...state, running, live, approvals: pending.approvals, questions: pending.questions }
+    }
   }
 }
 
@@ -262,11 +276,12 @@ export function useAppStore() {
 
     let cancelled = false
     void (async () => {
-      const [prefs, providers, mcp, summaries] = await Promise.all([
+      const [prefs, providers, mcp, summaries, pending] = await Promise.all([
         api.prefs.get(),
         api.providers.list(),
         api.mcp.list(),
-        api.threads.list()
+        api.threads.list(),
+        api.chat.pending()
       ])
       if (cancelled) return
       let list = summaries
@@ -280,6 +295,8 @@ export function useAppStore() {
         list = [{ id: thread.id, title: thread.title, updatedAt: thread.updatedAt, workspace: null }]
       }
       if (cancelled) return
+      // Runs outlive the window (a reload, a dev rebuild): show them and what they wait on again.
+      dispatch({ type: 'pending', pending })
       dispatch({ type: 'patch', patch: { prefs, providers, mcp, summaries: list, thread, activeId: thread?.id ?? null, ready: true } })
       void refreshModels()
     })()
@@ -335,7 +352,13 @@ export function useAppStore() {
   const send = useCallback((request: SendRequest) => {
     const { threadId } = request
     dispatch({ type: 'event', event: { type: 'run', threadId, running: true } })
-    api.chat.send(request).catch((error: unknown) => {
+    api.chat.send(request).catch(async (error: unknown) => {
+      // Refused because a run is still going there (this window lost track of it): show that run instead of an error.
+      const pending = await api.chat.pending().catch(() => null)
+      if (pending?.running.includes(threadId)) {
+        dispatch({ type: 'pending', pending })
+        return
+      }
       dispatch({ type: 'event', event: { type: 'run', threadId, running: false } })
       dispatch({ type: 'event', event: { type: 'error', threadId, text: remoteErrorMessage(error) } })
     })

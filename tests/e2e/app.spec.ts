@@ -903,7 +903,6 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
       `fetch('${leak}/fetch').catch(() => {});`,
       `try { new WebSocket('${leak.replace('http', 'ws')}/ws') } catch {}`,
       `window.open('${leak}/janela');`,
-      `setTimeout(() => { location.href = '${leak}/navegar' }, 100);`,
       '</script></body></html>'
     ].join('')
     await send(page, `ferramenta: write_file ${JSON.stringify({ path: 'prototypes/login.html', content: html })}`)
@@ -915,23 +914,40 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
     await expect(panel.locator('.design-row', { hasText: 'login' })).toBeVisible()
     await shot(page, '41-aba-design')
 
-    const opened = app.waitForEvent('window')
     await panel.locator('.design-open', { hasText: 'login' }).click()
-    const preview = await opened
+    // The window holds two pages: the app's toolbar and, in its own view, the prototype.
+    const pageOf = async (prefix: string): Promise<Page> => {
+      await expect.poll(() => app.windows().some((entry) => entry.url().startsWith(prefix)), { timeout: 10_000 }).toBe(true)
+      return app.windows().find((entry) => entry.url().startsWith(prefix))!
+    }
+    const preview = await pageOf('claudio-prototype:')
+    const bar = await pageOf('data:text/html')
     await expect(preview.locator('#t')).toHaveText('Tela de login')
+    await expect(bar.getByRole('button', { name: 'Desktop, 1440 px' })).toHaveAttribute('aria-pressed', 'true')
     expect(preview.url()).toMatch(/^claudio-prototype:\/\/[0-9a-f-]+\/login\.html$/)
     // The window shows the file's name and width, never the title the HTML sets.
     const titles = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))
     expect(titles.some((title) => /^login\.html · 1440 px/.test(title))).toBe(true)
     expect(titles).not.toContain('Título do HTML')
 
-    // Nothing left the window, and it never navigated away.
+    // The image, fetch, WebSocket and window.open in the file reached nothing, and neither does this.
     const fetched = await preview.evaluate((url) => fetch(url).then(() => 'saiu', () => 'bloqueado'), `${leak}/evaluate`)
     expect(fetched).toBe('bloqueado')
-    await preview.waitForTimeout(500)
-    expect(preview.url()).toMatch(/^claudio-prototype:/)
-    expect(hits).toEqual([])
-    expect(app.windows()).toHaveLength(2)
+    expect(app.windows()).toHaveLength(3)
+
+    // The toolbar changes the width the prototype is drawn at.
+    await bar.getByRole('button', { name: 'Celular, 390 px' }).click()
+    await expect(bar.getByRole('button', { name: 'Celular, 390 px' })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => preview.evaluate(() => window.innerWidth)).toBe(390)
+    await expect.poll(async () => (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))).includes('login.html · 390 px')).toBe(true)
+    if (SHOTS) {
+      // The window as drawn on screen: toolbar and prototype together.
+      const png = await app.evaluate(async ({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows().find((entry) => entry.getTitle().startsWith('login.html'))!
+        return (await window.capturePage()).toPNG().toString('base64')
+      })
+      await writeFile(path.join(SHOTS, '43-janela-prototipo.png'), Buffer.from(png, 'base64'))
+    }
 
     // Changing the file reloads the preview.
     await writeFile(path.join(workspace, 'prototypes', 'login.html'), '<h1 id="t">Tela nova</h1>')
@@ -948,9 +964,22 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
     }))
     expect(outsideFile).not.toContain('segredo')
 
+    // Navigating away is cancelled. Checked from the main process: Playwright keeps waiting for a navigation that never ends.
+    await preview.evaluate((url) => setTimeout(() => { location.href = url }, 0), `${leak}/navegar`)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const urls = await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((contents) => contents.getURL()))
+    expect(urls.filter((url) => url.startsWith('claudio-prototype:'))).toHaveLength(1)
+    expect(urls.some((url) => url.includes('/navegar'))).toBe(false)
+    expect(hits).toEqual([])
+
     // "Implementar no projeto" leaves the request in the box, unsent.
     await panel.getByRole('button', { name: 'Implementar login no projeto' }).click()
-    await expect(page.getByLabel('Mensagem', { exact: true })).toHaveValue(/Implemente no código real do projeto a tela do protótipo prototypes\/login\.html/)
+    const box = page.getByLabel('Mensagem', { exact: true })
+    await expect(box).toHaveValue(/Implemente no código real do projeto a tela do protótipo prototypes\/login\.html/)
+    // The same from the preview's toolbar, which brings the conversation forward.
+    await box.fill('')
+    await bar.getByRole('button', { name: /Implementar/ }).click()
+    await expect(box).toHaveValue(/a tela do protótipo prototypes\/login\.html/)
     expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
   } finally {
     await new Promise((resolve) => outside.close(resolve))

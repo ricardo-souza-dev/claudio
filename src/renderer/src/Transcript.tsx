@@ -235,26 +235,41 @@ function ApprovalCard({ threadId, approval }: { threadId: string; approval: Appr
   )
 }
 
-/** Options to click. Takes no focus, like approvals: an Enter meant for the message box answers nothing. */
+/**
+ * Options to click, one question at a time. Takes no focus, like approvals: an Enter meant for the message box answers nothing.
+ * Picking a single option moves to the next question; on the last one it sends, once every question has an answer.
+ */
 function QuestionCard({ threadId, request }: { threadId: string; request: QuestionRequest }) {
+  const total = request.questions.length
   const [chosen, setChosen] = useState<string[][]>(() => request.questions.map(() => []))
   const [own, setOwn] = useState<string[]>(() => request.questions.map(() => ''))
-  const instant = request.questions.length === 1 && !request.questions[0].multiple
+  const [step, setStep] = useState(0)
+  const instant = total === 1 && !request.questions[0].multiple
   const send = (answers: QuestionAnswer[] | null) => void api.chat.answer(threadId, request.id, answers)
   const answers = (picked = chosen): QuestionAnswer[] => picked.map((labels, index) => ({ chosen: labels, ...(own[index].trim() ? { other: own[index].trim() } : {}) }))
   const [writing, setWriting] = useState<boolean[]>(() => request.questions.map(() => false))
-  const complete = request.questions.every((_, index) => chosen[index].length > 0 || own[index].trim())
-  // Number keys pick, as long as nothing editable has the focus: typing a number in the message box answers nothing.
-  const shortcuts = request.questions.length === 1
+  const isAnswered = (index: number, picked = chosen): boolean => picked[index].length > 0 || own[index].trim() !== ''
+  const complete = request.questions.every((_, index) => isAnswered(index))
+  const last = step === total - 1
+  /** A question can be opened once every one before it has an answer. */
+  const reachable = (index: number): boolean => request.questions.slice(0, index).every((_, i) => isAnswered(i))
+  const advance = (picked = chosen): void => {
+    if (!isAnswered(step, picked)) return
+    if (!last) return setStep(step + 1)
+    if (request.questions.every((_, index) => isAnswered(index, picked))) send(answers(picked))
+    else setStep(request.questions.findIndex((_, index) => !isAnswered(index, picked)))
+  }
   const pick = (index: number, label: string, multiple: boolean): void => {
     if (instant) return send(answers([[label]]))
-    setChosen((all) => all.map((labels, i) => (i !== index ? labels : multiple ? (labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label]) : [label])))
+    const picked = chosen.map((labels, i) => (i !== index ? labels : multiple ? (labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label]) : [label]))
+    setChosen(picked)
+    if (!multiple) advance(picked)
   }
+  // Number keys pick on the question shown, as long as nothing editable has the focus: typing a number in the message box answers nothing.
   const latestPick = useRef(pick)
   latestPick.current = pick
   useEffect(() => {
-    if (!shortcuts) return
-    const question = request.questions[0]
+    const question = request.questions[step]
     const onKey = (event: KeyboardEvent): void => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
@@ -262,32 +277,49 @@ function QuestionCard({ threadId, request }: { threadId: string; request: Questi
       const option = question.options[Number(event.key) - 1]
       if (!/^[1-9]$/.test(event.key) || !option) return
       event.preventDefault()
-      latestPick.current(0, option.label, question.multiple === true)
+      latestPick.current(step, option.label, question.multiple === true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shortcuts, request])
-  const plural = request.questions.length > 1
+  }, [step, request])
+  const plural = total > 1
+  const index = step
+  const question = request.questions[step]
   return (
     <div className="question-card" role="group" aria-label="Perguntas do modelo">
       <div className="question-head">
         <CircleHelp size={13} aria-hidden />
-        <span>{plural ? `${request.questions.length} perguntas` : 'Pergunta'}</span>
+        <span>{plural ? `Pergunta ${step + 1} de ${total}` : 'Pergunta'}</span>
+        {plural && (
+          <span className="question-steps" role="tablist" aria-label="Perguntas">
+            {request.questions.map((q, i) => (
+              <button
+                key={i}
+                role="tab"
+                aria-selected={i === step}
+                aria-label={`Pergunta ${i + 1}${isAnswered(i) ? ', respondida' : ''}`}
+                title={q.question}
+                disabled={!reachable(i)}
+                className={`question-dot${i === step ? ' current' : ''}${isAnswered(i) ? ' done' : ''}`}
+                onClick={() => setStep(i)}
+              />
+            ))}
+          </span>
+        )}
         <button className="question-skip" onClick={() => send(null)}>
           Pular
         </button>
       </div>
-      {request.questions.map((question, index) => (
+      {[question].map((question) => (
         <div key={index} className="question">
           <div className="question-title">
-            {plural && <span className="question-step">{index + 1}.</span>}
             {question.question}
           </div>
           {question.multiple && <div className="question-hint">Escolha uma ou mais</div>}
           <div className="question-options">
             {question.options.map((option, optionIndex) => {
               const selected = chosen[index].includes(option.label)
-              const key = shortcuts && optionIndex < 9
+              const key = optionIndex < 9
               return (
                 <button
                   key={option.label}
@@ -320,7 +352,7 @@ function QuestionCard({ threadId, request }: { threadId: string; request: Questi
                   onChange={(event) => setOwn((all) => all.map((text, i) => (i === index ? event.target.value : text)))}
                   onBlur={() => setWriting((all) => all.map((open, i) => (i === index ? false : open)))}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' && complete) send(answers())
+                    if (event.key === 'Enter') advance()
                     if (event.key === 'Escape') {
                       setOwn((all) => all.map((text, i) => (i === index ? '' : text)))
                       event.currentTarget.blur()
@@ -346,9 +378,20 @@ function QuestionCard({ threadId, request }: { threadId: string; request: Questi
       ))}
       {!instant && (
         <div className="question-actions">
-          <button className="button primary" disabled={!complete} onClick={() => send(answers())}>
-            Responder
-          </button>
+          {step > 0 && (
+            <button className="button quiet" onClick={() => setStep(step - 1)}>
+              Voltar
+            </button>
+          )}
+          {last ? (
+            <button className="button primary" disabled={!complete} onClick={() => send(answers())}>
+              Responder
+            </button>
+          ) : (
+            <button className="button primary" disabled={!isAnswered(step)} onClick={() => setStep(step + 1)}>
+              Próxima
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -231,6 +231,13 @@ export interface QuestionRequest {
   questions: Question[]
 }
 
+/** Runs in progress and what they wait on, by conversation. */
+export interface PendingState {
+  running: string[]
+  approvals: Record<string, ApprovalRequest[]>
+  questions: Record<string, QuestionRequest[]>
+}
+
 /** One per question, in order: the options chosen and, when written, the person's own words. */
 export interface QuestionAnswer {
   chosen: string[]
@@ -601,6 +608,8 @@ export interface UniApi {
     respond(threadId: string, approvalId: string, decision: ApprovalDecision): Promise<void>
     /** Null means the person skipped the questions. */
     answer(threadId: string, requestId: string, answers: QuestionAnswer[] | null): Promise<void>
+    /** What the main process is doing now, so a reloaded window can show it again. */
+    pending(): Promise<PendingState>
   }
   mcp: {
     list(): Promise<McpStatus[]>

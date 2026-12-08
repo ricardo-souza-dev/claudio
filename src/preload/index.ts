@@ -34,7 +34,7 @@ const api: UniApi = {
     setWorkspace: call('threads.setWorkspace'),
     setModel: call('threads.setModel')
   },
-  chat: { send: call('chat.send'), compact: call('chat.compact'), stop: call('chat.stop'), respond: call('chat.respond'), answer: call('chat.answer') },
+  chat: { send: call('chat.send'), compact: call('chat.compact'), stop: call('chat.stop'), respond: call('chat.respond'), answer: call('chat.answer'), pending: call('chat.pending') },
   mcp: { list: call('mcp.list'), add: call('mcp.add'), remove: call('mcp.remove'), reconnect: call('mcp.reconnect') },
   terminal: {
     list: call('terminal.list'), create: call('terminal.create'), read: call('terminal.read'),

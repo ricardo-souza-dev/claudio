@@ -5,6 +5,7 @@ import { ActivityTab } from './ActivityTab'
 import { DesignTab } from './DesignTab'
 import { FileIcon, FolderIcon } from './FileIcon'
 import { describeGitProblem, folderName, remoteErrorMessage, timeAgo } from './format'
+import { FileLinkContext, Markdown, RunCommandContext, type FileLinks } from './Markdown'
 import { api } from './store'
 
 const POLL_MS = 5000
@@ -67,13 +68,38 @@ function DiffView({ text }: { text: string }) {
   )
 }
 
-export function Viewer({ threadId, viewing, onClose }: { threadId: string; viewing: Viewing; onClose(): void }) {
+const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i
+
+/** A link in a document points next to the document; absolute paths stay as written. */
+function besideDocument(documentPath: string, href: string): string {
+  if (/^([A-Za-z]:[\\/]|[\\/])/.test(href)) return href
+  const parts = documentPath.split(/[\\/]/).slice(0, -1)
+  for (const part of href.split(/[\\/]/)) {
+    if (part === '..') parts.pop()
+    else if (part && part !== '.') parts.push(part)
+  }
+  return parts.join('/')
+}
+
+export function Viewer({ threadId, viewing: requested, onClose }: { threadId: string; viewing: Viewing; onClose(): void }) {
+  // Links inside a document open the next file here, without leaving the viewer.
+  const [viewing, setViewing] = useState<Viewing>(requested)
+  useEffect(() => setViewing(requested), [requested])
   const [diff, setDiff] = useState<string | null>(null)
   const [file, setFile] = useState<ProjectFile | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [source, setSource] = useState(false)
   const label = viewing.kind === 'diff' && viewing.repo ? `${viewing.repo}/${viewing.path}` : viewing.path
+  const markdown = viewing.kind === 'file' && MARKDOWN_FILE.test(viewing.path)
+  const documentPath = viewing.kind === 'file' ? viewing.path : ''
+  const links = useMemo<FileLinks>(() => ({ threadId, view: (path) => setViewing({ kind: 'file', path: besideDocument(documentPath, path) }) }), [threadId, documentPath])
+  const bodyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
+    setDiff(null)
+    setFile(null)
+    setProblem(null)
+    bodyRef.current?.scrollTo(0, 0)
     let cancelled = false
     const load =
       viewing.kind === 'diff'
@@ -103,14 +129,38 @@ export function Viewer({ threadId, viewing, onClose }: { threadId: string; viewi
         <header className="viewer-head">
           <span className="viewer-path">{label}</span>
           {viewing.kind === 'diff' && <span className="viewer-tag">{viewing.staged ? 'preparado' : 'alterações'}</span>}
+          {markdown && file && !file.binary && (
+            <div className="viewer-mode" role="group" aria-label="Modo de exibição">
+              <button className={source ? '' : 'on'} aria-pressed={!source} onClick={() => setSource(false)}>
+                Formatado
+              </button>
+              <button className={source ? 'on' : ''} aria-pressed={source} onClick={() => setSource(true)}>
+                Código
+              </button>
+            </div>
+          )}
           <button className="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={onClose}>
             <X size={15} />
           </button>
         </header>
-        <div className="viewer-body">
+        <div className="viewer-body" ref={bodyRef}>
           {problem && <p className="result failed">{problem}</p>}
           {diff !== null && (diff ? <DiffView text={diff} /> : <p className="panel-empty">Nenhuma diferença.</p>)}
-          {file && (file.binary ? <p className="panel-empty">Arquivo binário.</p> : <pre className="viewer-text">{file.text}</pre>)}
+          {file &&
+            (file.binary ? (
+              <p className="panel-empty">Arquivo binário.</p>
+            ) : markdown && !source ? (
+              // A document is read, not run: its code blocks get no "run" button.
+              <FileLinkContext.Provider value={links}>
+                <RunCommandContext.Provider value={null}>
+                  <article className="viewer-document">
+                    <Markdown text={file.text} />
+                  </article>
+                </RunCommandContext.Provider>
+              </FileLinkContext.Provider>
+            ) : (
+              <pre className={`viewer-text${markdown ? ' wrap' : ''}`}>{file.text}</pre>
+            ))}
           {file?.truncated && <p className="panel-empty">Mostrando só o início do arquivo.</p>}
         </div>
       </div>

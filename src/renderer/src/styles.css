@@ -1565,6 +1565,90 @@ button:disabled {
 .viewer-diff {
   padding: 0;
 }
+.viewer-text.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.viewer-mode {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--bg-sunken);
+}
+.viewer-mode button {
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.viewer-mode button:hover {
+  color: var(--ink);
+}
+.viewer-mode button.on {
+  background: var(--bg-raised);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--rule-strong);
+}
+.viewer-mode button:focus-visible {
+  outline: 2px solid var(--thread);
+  outline-offset: 1px;
+}
+
+/* A Markdown file, rendered for reading: a narrower column with document-sized headings. */
+.viewer-document {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 32px 40px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.viewer-document .markdown h1 {
+  margin-top: 0.4em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--rule);
+  font-size: 1.75em;
+  line-height: 1.25;
+}
+.viewer-document .markdown h2 {
+  margin-top: 1.8em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--rule);
+  font-size: 1.35em;
+}
+.viewer-document .markdown h3 {
+  margin-top: 1.5em;
+  font-size: 1.12em;
+}
+.viewer-document .markdown h4 {
+  margin-top: 1.3em;
+  color: var(--ink-2);
+}
+.viewer-document .markdown p,
+.viewer-document .markdown ul,
+.viewer-document .markdown ol,
+.viewer-document .markdown blockquote,
+.viewer-document .code-block,
+.viewer-document .table-wrap {
+  margin-bottom: 1em;
+}
+.viewer-document .markdown li + li {
+  margin-top: 0.3em;
+}
+.viewer-document .code-block pre {
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  line-height: 1.55;
+}
+.viewer-document .markdown table {
+  font-size: 13px;
+}
+.viewer-document .markdown th,
+.viewer-document .markdown td {
+  padding: 6px 12px;
+}
 .viewer-line {
   display: block;
   padding: 0 14px;
@@ -2902,10 +2986,45 @@ button:disabled {
   line-height: 1.45;
   color: var(--ink);
 }
-.question-step {
-  margin-right: 6px;
-  font-weight: 400;
-  color: var(--ink-3);
+/* One dot per question: filled once answered, wider for the one shown. */
+.question-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+}
+.question-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border-radius: 3px;
+  background: var(--rule-strong);
+  transition: width 0.16s ease-out, background-color 0.12s;
+}
+.question-dot.done {
+  background: color-mix(in srgb, var(--thread) 55%, transparent);
+}
+.question-dot.current {
+  width: 16px;
+  background: var(--thread);
+}
+.question-dot:not(:disabled):hover {
+  background: var(--ink-3);
+}
+.question-dot.current:hover {
+  background: var(--thread);
+}
+.question-dot:disabled {
+  cursor: default;
+}
+.question-dot:focus-visible {
+  outline: 2px solid var(--thread);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .question-dot {
+    transition: none;
+  }
 }
 .question-hint {
   margin-top: 2px;

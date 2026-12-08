@@ -36,7 +36,7 @@ body {
 button {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
   border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+  transition: color 120ms ease;
 }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .sizes {
