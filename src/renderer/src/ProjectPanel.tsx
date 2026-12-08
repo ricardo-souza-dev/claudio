@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FileText, Folder, FolderGit2, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { GitAction, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
 import { folderName, remoteErrorMessage, timeAgo } from './format'
 import { api } from './store'
@@ -572,20 +572,46 @@ function GitTab({
 
       {status.commits.length > 0 && (
         <Section title="Commits recentes">
-          <ul className="commit-list">
-            {status.commits.map((commit) => (
-              <li key={commit.hash} className="commit" title={`${commit.hash} · ${commit.author}`}>
-                <span className="commit-subject">{commit.subject}</span>
-                <div className="commit-meta">
-                  <span className="commit-hash">{commit.hash.slice(0, 7)}</span>
-                  <span className="commit-author">{commit.author}</span>
-                  <span className="commit-when">{timeAgo(commit.at)}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <CommitList commits={status.commits} />
         </Section>
       )}
+    </div>
+  )
+}
+
+const VISIBLE_COMMITS = 5
+
+/** The newest commits in view, the rest a scroll away. Subjects wrap, so the cut is measured. */
+function CommitList({ commits }: { commits: GitCommit[] }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    const element = box.current
+    if (!element) return
+    const measure = (): void => {
+      const items = element.querySelectorAll<HTMLElement>('.commit')
+      const last = items[VISIBLE_COMMITS - 1]
+      setHeight(items.length > VISIBLE_COMMITS && last ? last.offsetTop + last.offsetHeight : undefined)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [commits])
+  return (
+    <div ref={box} className="commit-scroll" style={height ? { maxHeight: height } : undefined}>
+      <ul className="commit-list">
+        {commits.map((commit) => (
+          <li key={commit.hash} className="commit" title={`${commit.hash} · ${commit.author}`}>
+            <span className="commit-subject">{commit.subject}</span>
+            <div className="commit-meta">
+              <span className="commit-hash">{commit.hash.slice(0, 7)}</span>
+              <span className="commit-author">{commit.author}</span>
+              <span className="commit-when">{timeAgo(commit.at)}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
