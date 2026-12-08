@@ -315,6 +315,8 @@ export function App() {
     updateQueue([queue[index], ...queue.filter((_, position) => position !== index)])
     if (running) void api.chat.stop(thread.id)
   }
+  // Answering a closing yes-or-no question in one click, wherever the message box could send. A queued message already answers it.
+  const quickReply = thread.workspace !== null && model && queue.length === 0 ? send : undefined
 
   const chooseProject = async (folder?: string): Promise<void> => {
     setProjectError(null)
@@ -533,6 +535,7 @@ export function App() {
               await api.terminal.write(session.id, `${command.replace(/\n/g, '\r')}\r`)
               if (activeThreadId.current === session.threadId) setTerminalOpen(true)
             }}
+            onReply={quickReply}
           />
         )}
 

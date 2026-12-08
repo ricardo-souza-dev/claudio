@@ -39,6 +39,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/renderer/src/Composer.tsx` | Caixa de mensagem, anexos, modelo, força e permissões |
 | `src/renderer/src/ModelPicker.tsx` | Seletor de modelos, com recomendação e estimativas |
 | `src/renderer/src/ChangesPanel.tsx` | Arquivos alterados pelo agente e botões de desfazer |
+| `src/renderer/src/yes-no.ts` | Se a resposta termina com uma pergunta de sim ou não, que ganha os botões Sim e Não |
 | `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |
 | `src/renderer/src/ContextMeter.tsx` | Medidor de contexto, tokens e custo |
 | `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |

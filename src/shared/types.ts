@@ -377,6 +377,27 @@ export interface GitCommit {
   at: number
 }
 
+/** A local change that the commits to bring also touch, so a fast-forward refuses it. */
+export interface GitOverlap {
+  path: string
+  /** Not tracked yet, and the incoming commits create a file with this name. */
+  untracked?: boolean
+  /** Untracked, with the same contents as the incoming file: setting it aside loses nothing. */
+  same?: boolean
+  submodule?: boolean
+}
+
+/** Local changes set aside to bring commits in, while they are put back on top of them. */
+export interface GitReapply {
+  upstream: string
+  /** Where the person's version and the incoming one clash. */
+  conflicted: string[]
+  /** The conflicted files that still have conflict markers. */
+  unresolved: string[]
+  /** The other files that were set aside, already in place. */
+  ready: string[]
+}
+
 export interface GitStatus {
   isRepo: boolean
   branch: string | null
@@ -387,6 +408,10 @@ export interface GitStatus {
   files: GitFile[]
   branches: GitBranch[]
   commits: GitCommit[]
+  /** Only when the branch is behind its upstream, not ahead, and local changes are in the way. */
+  overlap?: GitOverlap[]
+  /** After "Guardar, trazer e reaplicar" hit a conflict, until the person concludes or cancels. */
+  reapply?: GitReapply
 }
 
 export type GitAction =
@@ -400,6 +425,16 @@ export type GitAction =
   | { type: 'pull' }
   | { type: 'push' }
   | { type: 'sync' }
+  /**
+   * Sets aside the local changes the incoming commits touch, fast-forwards, and puts them back.
+   * `replace` names new files that differ from the incoming ones: the person's copy goes to the stash.
+   */
+  | { type: 'stash-and-sync'; replace: string[] }
+  /** While reapplying, keeps one side of a conflicted file. */
+  | { type: 'take'; path: string; side: 'mine' | 'remote' }
+  | { type: 'finish-reapply' }
+  /** Back to how it was before "Guardar, trazer e reaplicar". */
+  | { type: 'cancel-reapply' }
   | { type: 'init' }
   | { type: 'init-submodules' }
 

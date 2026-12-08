@@ -1813,6 +1813,17 @@ button:disabled {
   color: var(--ink-3);
 }
 
+/* One-click answers under a reply that closes asking yes or no. */
+.yes-no {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+.yes-no .button {
+  min-width: 56px;
+  justify-content: center;
+}
+
 .notice {
   position: relative;
   margin-bottom: 12px;
@@ -3216,6 +3227,8 @@ button.chip:hover {
 }
 
 .run-status {
+  /* The ring and the shine share one beat, so they move in step. */
+  --run-beat: 1s;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3227,6 +3240,59 @@ button.chip:hover {
   color: var(--ink-3);
   /* The clock ticks every second: fixed-width digits keep it from jittering. */
   font-variant-numeric: tabular-nums;
+}
+
+/* While the model works, a ring bursts from the dot and a shine runs across the label.
+   Waiting for the person stops both. */
+.run-status .node {
+  /* Holds the ring. The offset in .node is for nodes on the thread line, not this one. */
+  position: relative;
+  left: auto;
+}
+.run-status.busy .node::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--thread);
+  animation: run-ping var(--run-beat) cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+.run-status.busy .run-activity {
+  /* A long tail behind a sharp front reads as motion. The tile is twice the label wide,
+     so sliding it by one tile loops without a jump. */
+  background: linear-gradient(90deg, var(--ink-3) calc(50% - 2.4em), var(--ink) 50%, var(--ink-3) calc(50% + 0.6em)) 0 0 / 200% 100% repeat-x;
+  background-clip: text;
+  color: transparent;
+  animation: run-shine var(--run-beat) linear infinite;
+}
+@keyframes run-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  60%,
+  to {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+@keyframes run-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .run-status.busy .node::after {
+    content: none;
+  }
+  .run-status.busy .run-activity {
+    animation: none;
+    background: none;
+    color: inherit;
+  }
 }
 
 .queue {
@@ -4299,23 +4365,7 @@ button.chip:hover {
   font-style: italic;
 }
 
-/* Activity tab */
-
-.activity {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 4px 2px 12px;
-  font-size: 12px;
-}
-.activity-heading {
-  margin: 0 0 4px;
-  color: var(--ink-3);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
+/* Label and value pairs. The Spending tab uses it too. */
 .activity-grid {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -4330,85 +4380,710 @@ button.chip:hover {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.activity-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.activity-table th {
-  padding: 0 4px 3px 0;
-  color: var(--ink-3);
-  font-weight: 500;
-  text-align: left;
-}
-.activity-table td {
-  padding: 2px 4px 2px 0;
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.activity-tools {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.activity-tools li {
+/* Activity tab: the cost leads, the figures sit on cards, and the timeline hangs from a rail,
+   like the conversation's own line. */
+
+.activity {
+  --activity-card: color-mix(in srgb, var(--bg-raised) 78%, var(--bg-sunken));
+  --activity-line: color-mix(in srgb, var(--rule-strong) 45%, var(--rule));
+  --activity-bar: color-mix(in srgb, var(--ink) 8%, transparent);
+  --activity-edge: inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
+  --activity-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 1px 0;
-  font-family: var(--mono);
-  font-size: 11.5px;
+  flex-direction: column;
+  gap: 22px;
+  padding: 2px 0 4px;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
-.activity-note {
-  margin: 4px 0 0;
-  color: var(--ink-3);
+/* Zero specificity, so every class below sets its own spacing. */
+:where(.activity) :where(h3, h4, p, dl, dd, ol, ul) {
+  margin: 0;
 }
-.activity-timeline-head {
+:where(.activity) :where(ol, ul) {
+  padding: 0;
+  list-style: none;
+}
+
+.activity-section-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
 }
-.activity-filter {
+.activity-section-head h3,
+.activity-hero-head h3 {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.activity-section-head::after {
+  content: '';
+  order: 1;
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--rule-strong), transparent);
+}
+.activity-count {
+  order: 2;
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  text-align: center;
+  font: 500 10px/16px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+
+.activity-card {
+  overflow: hidden;
+  border: 1px solid var(--activity-line);
+  border-radius: 10px;
+  background: var(--activity-card);
+  box-shadow: var(--activity-edge), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Cost */
+
+.activity-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 13px 14px 14px;
+  border: 1px solid color-mix(in srgb, var(--thread) 24%, var(--activity-line));
+  border-radius: 12px;
+  background:
+    radial-gradient(130% 100% at 100% 0%, color-mix(in srgb, var(--thread) 16%, transparent), transparent 55%),
+    var(--activity-card);
+  box-shadow:
+    var(--activity-edge),
+    0 10px 26px -16px color-mix(in srgb, var(--thread) 50%, transparent);
+}
+.activity-hero-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.activity-hero-head h3 {
+  flex: 1;
+}
+.activity-hero-icon {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 7px;
+  background: var(--thread-soft);
+  color: var(--thread);
+}
+.activity-hero-value {
+  margin-top: 10px;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.activity-hero-unit {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+.activity-meters {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--activity-line);
+}
+.activity-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 5px 10px;
+}
+.activity-meter dt {
+  color: var(--ink-2);
+}
+.activity-meter dd {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.activity-meter strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.activity-meter .activity-track {
+  grid-column: 1 / -1;
+}
+.activity-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--activity-bar);
+}
+.activity-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--thread) 55%, transparent), var(--thread));
+}
+.activity-callout {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
+  border-radius: 8px;
+  background: var(--warn-soft);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.activity-callout > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--warn);
+}
+.activity-callout-title {
+  font-weight: 600;
+  color: var(--ink);
+}
+.activity-callout-note {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.activity-nowrap {
+  white-space: nowrap;
+}
+
+/* Figures: one card, split by hairlines (the gaps show the line color behind). */
+
+.activity-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--activity-line);
+  border-radius: 10px;
+  background: var(--activity-line);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.activity-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 10px 12px 11px;
+  background: var(--activity-card);
+}
+/* An odd one out fills the last row, as a single line. */
+.activity-stat:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.activity-stat dt {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.activity-stat-value {
+  margin-top: 3px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.activity-stat:last-child:nth-child(odd) .activity-stat-value {
+  margin-top: 0;
+  font-size: 15px;
+}
+.activity-stat.zero .activity-stat-value {
+  color: var(--ink-3);
+}
+.activity-stat.tone-bad {
+  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--activity-card);
+}
+.activity-stat.tone-bad .activity-stat-value {
+  color: var(--danger);
+}
+.activity-stat-note {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.activity-stat-note.tone-warn {
+  color: var(--warn);
+}
+
+/* By model: name and cost, then tokens and responses, then its share of the cost. */
+
+.activity-models li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  padding: 10px 12px 11px;
+}
+.activity-models li + li {
+  border-top: 1px solid var(--activity-line);
+}
+.activity-model-name,
+.activity-model-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.activity-model-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+.activity-model-cost {
+  text-align: right;
+  white-space: nowrap;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.activity-model-cost.unpriced {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.activity-model-meta {
+  margin-top: 1px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.activity-model-meta.end {
+  text-align: right;
+}
+.activity-model-bar {
+  grid-column: 1 / -1;
+  height: 4px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--activity-bar);
+}
+.activity-model-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--thread) 55%, transparent), var(--thread));
+}
+
+/* Tools: who decided, then how often each one ran */
+
+.activity [data-decision='auto'] {
+  --tint: var(--ink-3);
+}
+.activity [data-decision='approved'] {
+  --tint: var(--thread);
+}
+.activity [data-decision='approved-always'] {
+  --tint: color-mix(in srgb, var(--thread) 55%, var(--ink-3));
+}
+.activity [data-decision='denied'] {
+  --tint: var(--danger);
+}
+.activity [data-decision='blocked'] {
+  --tint: color-mix(in srgb, var(--danger) 65%, var(--warn));
+}
+.activity [data-decision='invalid'],
+.activity [data-tone='warn'] {
+  --tint: var(--warn);
+}
+.activity-decisions {
+  padding: 12px 12px 11px;
+  border-bottom: 1px solid var(--activity-line);
+}
+.activity-decision-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.activity-decision-bar > span {
+  flex-basis: 0;
+  min-width: 4px;
+  background: var(--tint);
+}
+/* The usual case stays quiet, so approvals and refusals stand out. */
+.activity-decision-bar > [data-decision='auto'] {
+  opacity: 0.5;
+}
+.activity-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 9px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.activity-legend li {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  color: var(--ink-2);
+  gap: 6px;
 }
-.activity-timeline {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-.activity-timeline li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  padding: 3px 0 3px 8px;
-  border-left: 2px solid var(--rule-strong);
-}
-.activity-timeline li.tone-ok { border-left-color: var(--ok); }
-.activity-timeline li.tone-warn { border-left-color: var(--warn); }
-.activity-timeline li.tone-bad { border-left-color: var(--danger); }
-.activity-time {
-  color: var(--ink-3);
+.activity-legend strong {
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
-.activity-label {
-  font-weight: 500;
+.activity-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tint);
 }
-.activity-detail {
-  flex-basis: 100%;
+.activity-tools {
+  padding: 4px 12px 8px;
+}
+/* Name and count, with a bar under them as long as the share of the busiest tool. */
+.activity-tools li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 6px 0 4px;
+  font-size: 12px;
+}
+.activity-tool-name {
+  grid-column: 1;
+  grid-row: 1;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ink-2);
+  text-overflow: ellipsis;
   font-family: var(--mono);
   font-size: 11.5px;
+  color: var(--ink);
+}
+.activity-tool-server {
+  color: var(--ink-3);
+}
+.activity-tool-count {
+  grid-column: 2;
+  grid-row: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.activity-tool-bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--activity-bar);
+}
+.activity-tool-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--thread) 70%, var(--activity-card));
+}
+
+/* Timeline */
+
+.activity-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+}
+.activity-switch:hover {
+  color: var(--ink);
+}
+/* The checkbox itself is the switch, so it stays the element that is clicked and announced. */
+.activity-switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 15px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--rule-strong);
+  cursor: pointer;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.activity-switch input::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+.activity-switch input:checked {
+  background: var(--thread);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--thread) 45%, transparent);
+}
+.activity-switch input:checked::before {
+  transform: translateX(11px);
+}
+.activity-switch input:focus-visible {
+  outline: 2px solid var(--thread);
+  outline-offset: 2px;
+}
+.activity-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* Stays in view while its day scrolls by. Sticky offsets start inside the panel's 14px top
+   padding, so -14px pins it to the edge and nothing shows above it. */
+.activity-day-label {
+  position: sticky;
+  top: -14px;
+  z-index: 2;
+  container-type: scroll-state;
+}
+/* Spans the panel's side padding, so what scrolls under it is covered edge to edge. */
+.activity-day-label > span {
+  display: block;
+  margin: 0 -14px;
+  padding: 6px 14px;
+  background: var(--bg-sunken);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  transition: box-shadow 0.15s ease;
+}
+/* Once pinned, a soft edge separates it from what scrolls underneath. */
+@container scroll-state(stuck: top) {
+  .activity-day-label > span {
+    box-shadow: 0 1px 0 var(--activity-line), 0 10px 14px -12px rgba(0, 0, 0, 0.5);
+  }
+}
+.activity-events {
+  position: relative;
+}
+.activity-events::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 10px;
+  width: 1px;
+  background: linear-gradient(180deg, var(--rule-strong), color-mix(in srgb, var(--rule-strong) 35%, transparent));
+}
+.activity-event {
+  position: relative;
+  display: flex;
+  gap: 6px;
+}
+.activity-event-node {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  margin-top: 3px;
+  border: 1px solid var(--activity-line);
+  border-radius: 50%;
+  background: var(--bg-sunken);
+  color: var(--ink-3);
+}
+.activity-event.tone-ok .activity-event-node {
+  --tint: var(--ok);
+}
+.activity-event.tone-warn .activity-event-node {
+  --tint: var(--warn);
+}
+.activity-event.tone-bad .activity-event-node {
+  --tint: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.activity-event:is(.tone-ok, .tone-warn, .tone-bad) .activity-event-node {
+  border-color: color-mix(in srgb, var(--tint) 45%, transparent);
+  background: color-mix(in srgb, var(--tint) 14%, var(--bg-sunken));
+  color: var(--tint);
+}
+.activity-event-body {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px 5px;
+  border-radius: 8px;
+  transition: background-color 0.12s ease;
+}
+.activity-event:hover .activity-event-body {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.activity-event-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.activity-event-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.activity-event-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  color: var(--ink);
+}
+.activity-event-name.code {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.activity-time {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.activity-detail {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.activity-detail.code {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.activity-badge {
+  --tint: var(--ink-3);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 24%, transparent);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--tint);
+}
+
+.activity-note {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.activity-quiet {
+  padding: 14px 12px;
+  border: 1px dashed var(--activity-line);
+  border-radius: 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.activity-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding-top: 14px;
+  border-top: 1px solid var(--activity-line);
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.activity-privacy > svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.activity-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 18px;
+  padding: 26px 18px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.activity-empty p {
+  margin: 0;
+}
+.activity-empty-icon {
+  display: inline-flex;
+  margin-bottom: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--thread-soft);
+  color: var(--thread);
+}
+.activity-empty-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Bars grow in when the tab opens. */
+@keyframes activity-grow {
+  from {
+    width: 0;
+  }
+}
+@keyframes activity-reveal {
+  from {
+    clip-path: inset(0 100% 0 0 round 999px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 999px);
+  }
+}
+.activity-track > span,
+.activity-model-bar > span,
+.activity-tool-bar > span {
+  animation: activity-grow 0.7s var(--activity-ease) both;
+}
+.activity-decision-bar {
+  animation: activity-reveal 0.7s var(--activity-ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-track > span,
+  .activity-model-bar > span,
+  .activity-tool-bar > span,
+  .activity-decision-bar {
+    animation: none;
+  }
+  .activity-switch input,
+  .activity-switch input::before,
+  .activity-event-body {
+    transition: none;
+  }
 }
 
 /* Typed prices */

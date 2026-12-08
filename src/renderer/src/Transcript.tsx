@@ -23,6 +23,7 @@ import { commandSteps, folderName, formatFileSize, readableOutput, modelLabel, p
 import { FileLinkContext, Markdown, RunCommandContext, type FileLinks } from './Markdown'
 import { Viewer, type Viewing } from './ProjectPanel'
 import { api, type LiveTurn } from './store'
+import { asksYesOrNo } from './yes-no'
 
 interface TranscriptProps {
   thread: Thread
@@ -38,6 +39,8 @@ interface TranscriptProps {
   onRetry(): void
   onChangeModel(): void
   onRunCommand(command: string): Promise<void>
+  /** Sends a message as if typed. Absent when the conversation can't take one now. */
+  onReply?: (text: string) => void
 }
 
 const RISK_TITLE: Record<ApprovalRequest['risk'], string> = {
@@ -501,6 +504,8 @@ interface AssistantProps {
   latest: boolean
   /** Output of commands still running, by call. Only the newest message gets it. */
   toolOutput?: Record<string, string>
+  /** Set when this reply closes asking yes or no and can be answered now: sends the answer. */
+  reply?: (text: string) => void
 }
 
 /** What a running command has printed, following the end unless the reader scrolled up. */
@@ -530,7 +535,7 @@ function LiveOutput({ text }: { text: string }) {
 }
 
 function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantProps }) {
-  const [expanded, setExpanded] = useState<boolean | null>(null)
+  const [expanded, setExpanded] = useState(false)
   const id = useId()
   // A call without a result in an older message was cut off: only the newest can still be running.
   const inProgress = props.running && props.latest
@@ -541,14 +546,12 @@ function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantPr
   })
   // Never ran: the run stopped before it, often while waiting for permission. Nothing failed, so it stays quiet.
   const stopped = !inProgress && calls.some((call) => !props.results.has(call.id))
-  useEffect(() => {
-    if (failed) setExpanded((current) => current === true ? true : null)
-  }, [failed])
   const active = calls.find((call) => !props.results.has(call.id))
   const executing = !!active && inProgress && !waiting
   const liveOutput = executing && active ? props.toolOutput?.[active.id] : undefined
   // Approval controls can never be hidden. Manual expansion survives completion.
-  const open = waiting || (expanded ?? failed)
+  // A failure stays closed: the header already marks it, and the failed call inside opens with the group.
+  const open = waiting || expanded
   // A lone call needs no count; the summary already names it.
   const count = calls.length > 1 ? `${calls.length} chamadas` : ''
   // While waiting, the card below and the status above the message box already say so.
@@ -623,6 +626,21 @@ function renderPart(part: Part, index: number) {
   }
 }
 
+const YES_NO = ['Sim', 'Não'] as const
+
+/** One click answers a closing yes-or-no question, as if typed. Takes no focus: an Enter meant for the message box sends only what was written there. */
+function YesNoReply({ onReply }: { onReply(text: string): void }) {
+  return (
+    <div className="yes-no" role="group" aria-label="Responder à pergunta">
+      {YES_NO.map((answer) => (
+        <button key={answer} className="button" title={`Enviar “${answer}”`} onClick={() => onReply(answer)}>
+          {answer}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 const AssistantMessage = memo(function AssistantMessage(props: AssistantProps) {
   const { message, showHeader, handoff, models } = props
   return (
@@ -637,6 +655,7 @@ const AssistantMessage = memo(function AssistantMessage(props: AssistantProps) {
       )}
       {assistantParts(props)}
       {props.approvals.filter((approval) => approval.preview.kind === 'plan' && approval.callId === message.id).map((approval) => <ApprovalCard key={approval.id} threadId={props.threadId} approval={approval} />)}
+      {props.reply && <YesNoReply onReply={props.reply} />}
       {message.stop === 'aborted' && <div className="turn-note">Interrompido por você.</div>}
       {message.excluded && <div className="turn-note">Esta resposta fica fora do contexto dos próximos modelos.</div>}
     </article>
@@ -697,11 +716,14 @@ function CompactionDivider({ summary }: { summary: string }) {
   )
 }
 
-export function Transcript({ thread, models, live, running, approvals, questions, notices, error, toolOutput, onRetry, onChangeModel, onRunCommand }: TranscriptProps) {
+export function Transcript({ thread, models, live, running, approvals, questions, notices, error, toolOutput, onRetry, onChangeModel, onRunCommand, onReply }: TranscriptProps) {
   // Stable identity, so finished messages don't re-render on every token.
   const latestRun = useRef(onRunCommand)
   latestRun.current = onRunCommand
   const runCommand = useCallback((command: string) => latestRun.current(command), [])
+  const latestReply = useRef(onReply)
+  latestReply.current = onReply
+  const reply = useCallback((text: string) => latestReply.current?.(text), [])
   // Kept as one object, so the viewer doesn't reload the file on every streamed token.
   const [viewingFile, setViewingFile] = useState<Viewing | null>(null)
   const closeFile = useCallback(() => setViewingFile(null), [])
@@ -714,6 +736,9 @@ export function Transcript({ thread, models, live, running, approvals, questions
   const stuck = useRef(true)
   const results = useMemo(() => resultsByMessage(thread.messages), [thread.messages])
   const latestAssistant = thread.messages.findLast((message) => message.role === 'assistant')
+  // Only the very last message, and only while nothing runs or failed: the buttons never outlive the question.
+  const last = thread.messages.at(-1)
+  const askingYesOrNo = onReply && !running && !error && last && asksYesOrNo(last) ? last : null
 
   useEffect(() => {
     stuck.current = true
@@ -782,6 +807,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
         running={running}
         latest={message === latestAssistant}
         toolOutput={message === latestAssistant ? toolOutput : undefined}
+        reply={message === askingYesOrNo ? reply : undefined}
       />
     )
   })

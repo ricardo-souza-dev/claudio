@@ -50,6 +50,7 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Ícone próprio em todos os tamanhos
 - Linha contínua que marca onde cada modelo assumiu
 - Erros com "Tentar de novo" e "Trocar de modelo"
+- Botões Sim e Não sob a resposta que termina com uma pergunta de sim ou não
 - Chaves e segredos do MCP criptografados com `safeStorage`
 
 ## O que foi verificado
