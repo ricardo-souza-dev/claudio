@@ -25,7 +25,7 @@ import { flattenHistory, newId, textOf, toolCallsOf } from '../providers/history
 import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
 import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
 import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
-import { buildSystemPrompt } from './context'
+import { buildSystemPrompt, MAX_INSTRUCTION_CHARS } from './context'
 import { chooseCut, compactionOf } from '../../shared/compaction'
 import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcriptOf, viewOf } from './compaction'
 
@@ -177,9 +177,13 @@ export class Runner {
         return
       }
       if (thread.system === null) {
-        const { system, files } = await buildSystemPrompt(thread.workspace, deps.memory())
+        const { system, files, clipped } = await buildSystemPrompt(thread.workspace, deps.memory())
         thread.system = system
         thread.contextFiles = files
+        if (clipped.length > 0) {
+          const verb = clipped.length > 1 ? 'passam' : 'passa'
+          deps.emit({ type: 'notice', threadId: thread.id, text: `${clipped.join(' e ')} ${verb} de ${MAX_INSTRUCTION_CHARS / 1000} mil caracteres: o fim não vai para os modelos nesta conversa.` })
+        }
       }
       thread.model = request.model
       this.publish(thread)

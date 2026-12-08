@@ -1,6 +1,6 @@
 import OpenAI from 'openai'
-import type { ResponseInputContent, ResponseInputItem, ResponseOutputItem } from 'openai/resources/responses/responses'
-import { clampEffort, type AttachmentPart, type Message, type ModelInfo, type Part, type StopReason } from '../../shared/types'
+import type { ResponseCreateParamsStreaming, ResponseInputContent, ResponseInputItem, ResponseOutputItem, ResponseUsage } from 'openai/resources/responses/responses'
+import { clampEffort, type AttachmentPart, type Message, type ModelInfo, type Part, type StopReason, type Usage } from '../../shared/types'
 import { attachmentAsText, contextOf, isImage, isPdf, replayable, safeToolId, textOf, toolResultsOf } from './history'
 import { isSelectableOpenAiModel, isTextModel, listOpenAiStyleModels } from './openai-models'
 import {
@@ -8,6 +8,7 @@ import {
   describeError,
   isAbort,
   ProviderError,
+  type CompletionRequest,
   type CompletionResult,
   type ProviderAdapter,
   type ProviderConnection
@@ -85,6 +86,44 @@ function partsOf(output: ResponseOutputItem[]): { parts: Part[]; refused: boolea
   return { parts, refused }
 }
 
+export function buildResponsesRequest(request: CompletionRequest, official: boolean): ResponseCreateParamsStreaming {
+  const { model, system, messages, tools, replayRaw } = request
+  const effort = request.effort && model.efforts?.length ? clampEffort(request.effort, model.efforts) : undefined
+  const input = toResponsesInput(messages, model, replayRaw)
+  return {
+    model: model.id,
+    // From GPT-6.2 on, OpenAI places top-level instructions after the input and bills them
+    // uncached on every request. A first developer message stays in the cached prefix on every
+    // model. Other servers that speak this protocol keep `instructions`, which they all accept.
+    ...(official ? { input: [{ role: 'developer' as const, content: system }, ...input] } : { instructions: system, input }),
+    store: false,
+    stream: true,
+    ...(effort ? { reasoning: { effort: effort as 'low' | 'medium' | 'high' } } : {}),
+    ...(tools.length > 0
+      ? {
+          tools: tools.map((tool) => ({
+            type: 'function' as const,
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.schema,
+            strict: false
+          }))
+        }
+      : {})
+  }
+}
+
+/** Tokens written to the cache are billed above plain input from GPT-5.6 on, so they are counted apart. */
+export function usageOf(usage: ResponseUsage): Usage {
+  const details = usage.input_tokens_details as Partial<ResponseUsage.InputTokensDetails> | undefined
+  return {
+    input: usage.input_tokens,
+    output: usage.output_tokens,
+    cached: details?.cached_tokens,
+    cacheWrite: details?.cache_write_tokens || undefined
+  }
+}
+
 export function createResponsesAdapter(connection: ProviderConnection): ProviderAdapter {
   const client = new OpenAI({
     apiKey: connection.apiKey ?? 'missing',
@@ -98,31 +137,9 @@ export function createResponsesAdapter(connection: ProviderConnection): Provider
     listModels: (signal) => listOpenAiStyleModels(client, connection, connection.id === 'openai' ? isSelectableOpenAiModel : isTextModel, signal),
 
     async stream(request, onEvent): Promise<CompletionResult> {
-      const { model, system, messages, tools, signal, replayRaw } = request
-      const effort = request.effort && model.efforts?.length ? clampEffort(request.effort, model.efforts) : undefined
+      const { signal } = request
       try {
-        const stream = await client.responses.create(
-          {
-            model: model.id,
-            instructions: system,
-            input: toResponsesInput(messages, model, replayRaw),
-            store: false,
-            stream: true,
-            ...(effort ? { reasoning: { effort: effort as 'low' | 'medium' | 'high' } } : {}),
-            ...(tools.length > 0
-              ? {
-                  tools: tools.map((tool) => ({
-                    type: 'function' as const,
-                    name: tool.name,
-                    description: tool.description,
-                    parameters: tool.schema,
-                    strict: false
-                  }))
-                }
-              : {})
-          },
-          { signal }
-        )
+        const stream = await client.responses.create(buildResponsesRequest(request, connection.official), { signal })
 
         for await (const event of stream) {
           if (event.type === 'response.output_text.delta') onEvent({ type: 'text', text: event.delta })
@@ -144,13 +161,7 @@ export function createResponsesAdapter(connection: ProviderConnection): Provider
               stop,
               raw: response.output,
               servedModel: response.model,
-              usage: response.usage
-                ? {
-                    input: response.usage.input_tokens,
-                    output: response.usage.output_tokens,
-                    cached: response.usage.input_tokens_details?.cached_tokens
-                  }
-                : undefined
+              usage: response.usage ? usageOf(response.usage) : undefined
             }
           }
         }
