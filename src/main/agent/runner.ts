@@ -49,6 +49,20 @@ export interface RunnerDeps {
   recordSpeed?(ref: ModelRef, firstTokenMs: number, generatingMs: number, outputTokens: number): void
   /** Appends a decision to the conversation's activity log. Must not throw. */
   activity?(threadId: string, entry: ActivityInput): void
+  /**
+   * The command this project runs after the agent edits files, if the person set one, and how to
+   * run it. Its failures go back to the model to fix. Typed in by the person, so it runs without asking.
+   */
+  projectCheck?(workspace: string): string | undefined
+  runCheck?(command: string, workspace: string, signal: AbortSignal): Promise<{ content: string; isError?: boolean }>
+}
+
+/** Fix-and-check rounds per run: enough for a model to fix what it broke, not enough to loop. */
+export const MAX_CHECK_ROUNDS = 2
+
+/** What the model reads after a failed check. In English, like every instruction to models. */
+export function checkFeedback(command: string, output: string, round: number): string {
+  return `[Claudio: the project check \`${command}\` failed after your edits (attempt ${round} of ${MAX_CHECK_ROUNDS}). Fix the problems below that your changes caused, then finish. If a problem was already there before your changes or cannot be fixed here, say so instead of working around it.]\n\n${output}`
 }
 
 /** What an approval or a block decided about one call, filled in as the call moves through the checks. */
@@ -341,6 +355,9 @@ export class Runner {
     if (signal.aborted) return
     const tools = [...this.deps.toolsFor(thread.workspace)].sort((a, b) => a.name.localeCompare(b.name))
     let turnTools = tools
+    // Files changed since the last check (or since the run began), and fix rounds used.
+    let edited = false
+    let checkRounds = 0
 
     for (let step = 0; step < MAX_AGENT_STEPS; step++) {
       const outcome = await this.streamTurn({
@@ -398,6 +415,13 @@ export class Runner {
       if (calls.length === 0) {
         if (result.stop === 'length') {
           this.deps.emit({ type: 'notice', threadId: thread.id, text: 'A resposta foi cortada pelo limite de tamanho. Peça para continuar.' })
+          return
+        }
+        // The model thinks it is done. If it changed files, the project's own check decides.
+        if (edited && mode !== 'plan' && mode !== 'read-only' && (await this.checkProject(thread, checkRounds, signal))) {
+          edited = false
+          checkRounds++
+          continue
         }
         return
       }
@@ -409,7 +433,7 @@ export class Runner {
         return
       }
 
-      await this.executeCalls(thread, calls, turnTools, mode, signal)
+      if ((await this.executeCalls(thread, calls, turnTools, mode, signal)) > 0) edited = true
       await this.deps.save(thread)
       if (signal.aborted) return
     }
@@ -425,9 +449,42 @@ export class Runner {
     this.publish(thread)
   }
 
-  private async executeCalls(thread: Thread, calls: ToolCallPart[], tools: Tool[], mode: PermissionMode, signal: AbortSignal): Promise<void> {
+  /**
+   * Runs the project's check after the agent edited files. True when it failed and the model got
+   * the output to fix (the caller continues the run); false when it passed, isn't set, or rounds ran out.
+   */
+  private async checkProject(thread: Thread, roundsUsed: number, signal: AbortSignal): Promise<boolean> {
+    const { deps } = this
+    const command = thread.workspace ? deps.projectCheck?.(thread.workspace)?.trim() : undefined
+    if (!command || !deps.runCheck || signal.aborted) return false
+    deps.emit({ type: 'notice', threadId: thread.id, text: `Verificando o projeto: ${command}` })
+    const startedAt = Date.now()
+    const outcome = await deps.runCheck(command, thread.workspace!, signal).catch((error: Error) => ({ content: error.message, isError: true }))
+    if (signal.aborted) return false
+    const failed = outcome.isError === true
+    deps.activity?.(thread.id, { type: 'check', command, passed: !failed, round: roundsUsed + 1, durationMs: Math.max(0, Date.now() - startedAt) })
+    if (!failed) {
+      deps.emit({ type: 'notice', threadId: thread.id, text: `A verificação do projeto passou: ${command}` })
+      return false
+    }
+    if (roundsUsed >= MAX_CHECK_ROUNDS) {
+      deps.emit({ type: 'notice', threadId: thread.id, text: `A verificação do projeto ainda falha depois de ${MAX_CHECK_ROUNDS} correções: ${command}. Veja a saída e decida como seguir.` })
+      return false
+    }
+    thread.messages.push({
+      id: newId('m_'), role: 'user', createdAt: Date.now(),
+      parts: [{ type: 'text', appContext: 'check', text: checkFeedback(command, outcome.content, roundsUsed + 1) }]
+    })
+    this.publish(thread)
+    await deps.save(thread)
+    return true
+  }
+
+  /** Runs the calls in order and records their results. Returns how many files they changed. */
+  private async executeCalls(thread: Thread, calls: ToolCallPart[], tools: Tool[], mode: PermissionMode, signal: AbortSignal): Promise<number> {
     const message: Message = { id: newId('m_'), role: 'tool', parts: [], createdAt: Date.now() }
     thread.messages.push(message)
+    let changed = 0
     for (const call of calls) {
       const trace: CallTrace = { decision: 'auto' }
       const startedAt = Date.now()
@@ -441,9 +498,11 @@ export class Runner {
         isError: result.isError === true, durationMs: Math.max(0, Date.now() - startedAt)
       })
       for (const change of trace.changes ?? []) this.deps.activity?.(thread.id, { type: 'change', id: newId('ch_'), callId: call.id, tool: call.name, ...change })
+      changed += trace.changes?.length ?? 0
       message.parts.push(result)
       this.publish(thread)
     }
+    return changed
   }
 
   private async executeCall(thread: Thread, call: ToolCallPart, tools: Tool[], mode: PermissionMode, signal: AbortSignal, trace: CallTrace): Promise<ToolResultPart> {

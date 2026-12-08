@@ -153,6 +153,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - **Desfazer só toca no arquivo se ele ainda tem o hash gravado pelo agente.** Se a pessoa editou depois, é `changed-since` e nada é sobrescrito. Percorre o registro do fim para o começo.
 - **Arquivos de segredo nunca são copiados** (`restorable: false`). `run_command` não é desfeito.
 - **Cada alteração tem `id` próprio, e é ele que o desfazer usa.** O `callId` das ferramentas pode se repetir entre turnos (o servidor simulado e alguns provedores fazem isso), então usá-lo como chave desfazia arquivos errados.
+- **Por tarefa:** tarefa é cada mensagem da pessoa. `groupByTask` (`src/renderer/src/changes.ts`) dá cada alteração à última mensagem da pessoa com `createdAt` até o `at` da alteração. É por tempo, não por `callId`, que se repete. Os dois horários vêm do relógio do processo principal. Com mais de uma tarefa, o painel tem "Desfazer última tarefa" e agrupa os arquivos por tarefa, cada uma com o próprio botão. Com uma só, fica apenas "Desfazer tudo". Desfazer uma tarefa antiga cujo arquivo uma tarefa posterior mudou dá `changed-since`, e nada é sobrescrito.
 - IPC `restore.list` e `restore.revert` (recusa enquanto a conversa roda). `ChangesPanel.tsx` fica acima da caixa de mensagem: uma linha por arquivo, "Desfazer" com segundo clique para confirmar, e aviso do que não pôde ser desfeito e por quê.
 
 ### Anexos
@@ -291,7 +292,7 @@ Em ordem de prioridade:
 
 1. **Testar a edição com um modelo real,** em uma pasta descartável com Git, e depois com Anthropic e Gemini. Vem primeiro porque pode invalidar partes do que já existe.
 2. **Desfazer alterações.** Pontos de restauração para reverter o que um modelo mudou, inclusive sem Git. Sem isso, ninguém deixa um agente editar sem supervisão.
-3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real.
+3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real. Um subagente de exploração só de leitura, num modelo mais barato, está proposto em `docs/adr-0003-subagentes.md` e espera o item 1.
 4. **Saída de comandos ao vivo.** Os terminais da pessoa já mostram a saída ao vivo, mas o `run_command` do agente só devolve o resultado quando o comando termina.
 5. **Chrome de primeira classe.** Validar os atalhos, repassar imagens de ferramentas MCP aos modelos, que hoje são omitidas, e avaliar uma extensão própria, com permissão por site e capturas de tela na conversa.
 6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.

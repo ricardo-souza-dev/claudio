@@ -1,18 +1,19 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
-import type { ApprovalDecision, ApprovalRequest, GitAction, ModelRef, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
+import type { ApprovalDecision, ApprovalRequest, FileOpenMode, GitAction, ModelRef, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
 import { ActivityLog } from './activity'
 import { changesFrom, revertChanges, RestoreStore } from './restore'
 import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
+import { openProjectFile } from './file-open'
 import { cloneRepository, discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
 import { Notifier, titleOf } from './notifications'
-import { resolveProjectRoot } from './project'
+import { resolveProjectRoot, suggestChecks } from './project'
 import { SettingsStore, ThreadStore, type Vault } from './store'
-import { resolveInside, workspaceTools } from './tools/builtin'
+import { resolveInside, runCommand, workspaceTools } from './tools/builtin'
 import { McpManager, parseMcpJson } from './tools/mcp'
 import electronUpdater from 'electron-updater'
 import { UpdateService } from './updates'
@@ -22,6 +23,8 @@ import { loadWindowState, trackWindowState } from './window-state'
 const DARK = { background: '#1e1e1e', symbols: '#ececec' }
 const LIGHT = { background: '#f7f7f7', symbols: '#1a1a1a' }
 const TITLE_BAR_HEIGHT = 40
+/** A full typecheck or test run of a large project can take minutes. */
+const PROJECT_CHECK_TIMEOUT_MS = 5 * 60_000
 const ICON = join(__dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
 
 const vault: Vault = {
@@ -178,6 +181,8 @@ async function start(): Promise<void> {
     saveAttachments: (files) => attachments.save(files),
     loadAttachments: (messages, model) => attachments.load(messages, model),
     activity: (threadId, entry) => void activity.record(threadId, entry),
+    projectCheck: (workspace) => settings.prefs().projectChecks?.[workspace],
+    runCheck: (command, workspace, signal) => runCommand(command, workspace, PROJECT_CHECK_TIMEOUT_MS, signal),
     recordSpeed: (ref, firstTokenMs, generatingMs, outputTokens) => settings.recordSpeed(ref, firstTokenMs, generatingMs, outputTokens),
     requestApproval: (threadId: string, request: ApprovalRequest, signal: AbortSignal) =>
       new Promise<ApprovalDecision>((resolve) => {
@@ -363,7 +368,13 @@ async function start(): Promise<void> {
   })
   handle('project.directory', async (threadId: string, directory: string) => (await gitFor(threadId)).listDirectory(directory))
   handle('project.files', async (threadId: string) => (await gitFor(threadId)).searchFiles())
+  handle('project.checkSuggestions', async (threadId: string) => suggestChecks(await workspaceOf(threadId)))
   handle('project.read', async (threadId: string, file: string) => (await gitFor(threadId)).read(file))
+  handle('project.open', async (threadId: string, file: string, mode: FileOpenMode) => {
+    if (typeof file !== 'string' || !['preview', 'external', 'folder'].includes(mode)) throw new Error('Pedido inválido.')
+    const resolved = await resolveInside(await workspaceOf(threadId), file)
+    await openProjectFile(resolved, mode, { icon: ICON, background: palette().background })
+  })
 
   handle('mcp.list', () => mcp.status())
   handle('mcp.add', async (json: string) => {

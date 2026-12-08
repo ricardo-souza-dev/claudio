@@ -15,6 +15,8 @@ export type ActivityEntry =
   | (Base & { type: 'change'; id: string; callId: string; tool: string; path: string; before: string | null; after: string | null; restorable: boolean })
   | (Base & { type: 'compact'; upTo: number; summarized: number; model: ModelRef; usage?: Usage })
   | (Base & { type: 'revert'; id: string; path: string; status: string })
+  /** The project's check after the agent edited files. The command is the person's, never output. */
+  | (Base & { type: 'check'; command: string; passed: boolean; round: number; durationMs: number })
   | (Base & { type: 'tool'; callId: string; tool: string; risk?: Risk; decision: ToolDecision; input?: unknown; isError: boolean; durationMs: number })
 
 /** What callers pass in: version and time are added when it is written. */
@@ -169,6 +171,8 @@ export function describeEntry(entry: ActivityEntry): TimelineItem | null {
       return { at: entry.at, tone: entry.status === 'restored' || entry.status === 'removed' ? 'ok' : 'warn', label: 'Desfeito', detail: `${entry.path} (${REVERT_LABELS[entry.status] ?? entry.status})`, attention: false }
     case 'compact':
       return { at: entry.at, tone: 'neutral', label: 'Conversa compactada', detail: `${entry.summarized} mensagens resumidas`, attention: false }
+    case 'check':
+      return { at: entry.at, tone: entry.passed ? 'ok' : 'warn', label: entry.passed ? 'Verificação passou' : 'Verificação falhou', detail: clip(entry.command), attention: !entry.passed }
     default:
       return null
   }

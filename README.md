@@ -143,7 +143,7 @@ Os testes usam um servidor local que simula os quatro protocolos, passando pelos
 ## Limitações atuais
 
 - Só modelos de texto: geração de imagem, áudio e vídeo ainda não entram.
-- Ainda não dá para desfazer de uma vez o que um modelo alterou. Use o Git para isso.
+- Desfazer cobre os arquivos que o agente gravou ou editou. O que um comando mudou (instalar pacotes, apagar arquivos) não volta: use o Git para isso.
 - Conversas muito longas ainda não são compactadas.
 - Imagens devolvidas por ferramentas MCP são omitidas, inclusive capturas de tela do navegador.
 - MCP remoto funciona com cabeçalhos fixos. OAuth ainda não é suportado.

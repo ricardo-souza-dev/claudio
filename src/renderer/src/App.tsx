@@ -1,7 +1,7 @@
 import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, Moon, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
-import { modelKey, NEW_THREAD_TITLE, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
+import { isAppMessage, modelKey, NEW_THREAD_TITLE, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { chooseCut } from '../../shared/compaction'
 import { summarizeUsage } from '../../shared/usage'
 import { ChangesPanel } from './ChangesPanel'
@@ -346,6 +346,12 @@ export function App() {
   const empty = thread.messages.length === 0 && !running
   const showTerminals = terminalOpen && thread.workspace !== null
   const showPanel = panelOpen && thread.workspace !== null
+  // The person's messages, oldest first: what the agent changed until the next one is that task.
+  const tasks = thread.messages.flatMap((message) =>
+    message.role === 'user' && !isAppMessage(message)
+      ? [{ at: message.createdAt, text: message.parts.map((part) => (part.type === 'text' && !part.appContext ? part.text : '')).join('') }]
+      : []
+  )
 
   return (
     <div className={`app${showPanel ? ' with-panel' : ''}${showTerminals ? ' with-terminal' : ''}`}>
@@ -549,7 +555,7 @@ export function App() {
                 <button className="icon-button" aria-label="Dispensar" onClick={() => setCompactError(null)}>×</button>
               </div>
             )}
-            <ChangesPanel threadId={thread.id} running={running} version={thread.messages.length} />
+            <ChangesPanel threadId={thread.id} running={running} version={thread.messages.length} tasks={tasks} />
             <LivePanel
               thread={thread}
               live={state.live[thread.id]}
@@ -594,7 +600,14 @@ export function App() {
         )}
       </main>
 
-      {showPanel && <ProjectPanel threadId={thread.id} workspace={thread.workspace!} running={running} commitModel={commitModel} models={listing.models} onRunScript={async (path) => {
+      {showPanel && <ProjectPanel threadId={thread.id} workspace={thread.workspace!} running={running} commitModel={commitModel} models={listing.models}
+        check={prefs.projectChecks?.[thread.workspace!] ?? ''}
+        onCheck={(command) => {
+          // The patch is shallow: send the whole map, with this project's entry set or removed.
+          const { [thread.workspace!]: _previous, ...others } = prefs.projectChecks ?? {}
+          void store.setPrefs({ projectChecks: command ? { ...others, [thread.workspace!]: command } : others })
+        }}
+        onRunScript={async (path) => {
         const session = await api.terminal.create(thread.id, path)
         if (activeThreadId.current === session.threadId) setTerminalOpen(true)
       }} onClose={() => setPanelOpen(false)} />}

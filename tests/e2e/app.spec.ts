@@ -647,6 +647,87 @@ test('restore points: the agent\'s file changes can be undone, one file or all, 
   expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
 })
 
+test('project check runs after the agent edits, and its failure goes back to the model to fix', async () => {
+  await seedProviders()
+  // Fails until a.txt says "ok". The output tells the simulated model how to fix it.
+  await writeFile(path.join(workspace, 'check.js'), [
+    "const fs = require('fs')",
+    "const text = fs.existsSync('a.txt') ? fs.readFileSync('a.txt', 'utf8') : ''",
+    "if (text !== 'ok') { console.log('a.txt: valor inesperado'); console.log('ferramenta: write_file {\"path\":\"a.txt\",\"content\":\"ok\"}'); process.exit(1) }",
+    "console.log('tudo certo')"
+  ].join('\n'))
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'chat-mock')
+
+  // Set in the project panel, with suggestions from the project's own files.
+  const panel = page.getByRole('complementary', { name: /^Projeto/ })
+  await panel.getByRole('button', { name: 'Configurar verificação do projeto' }).click()
+  const settings = panel.getByRole('group', { name: 'Verificação do projeto' })
+  await settings.getByRole('textbox').fill('node check.js')
+  await settings.getByRole('button', { name: 'Salvar' }).click()
+  await expect(panel.getByRole('button', { name: 'Verificação do projeto: node check.js' })).toBeVisible()
+
+  await send(page, 'ferramenta: write_file {"path":"a.txt","content":"quebrado"}')
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 15_000 })
+  // The fix the model makes after reading the failure asks too, as any edit in this mode.
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 30_000 })
+  await idle(page)
+
+  expect(await readFile(path.join(workspace, 'a.txt'), 'utf8')).toBe('ok')
+  // The failure shows as part of the agent's work, with its output on demand.
+  const failure = page.locator('.check-failure')
+  await expect(failure).toHaveCount(1)
+  await expect(failure).toContainText('Verificação do projeto falhou: node check.js')
+  await expect(failure).toContainText('enviada ao modelo · 1 de 2')
+  await failure.getByRole('button').click()
+  await expect(failure.locator('.tool-output')).toContainText('a.txt: valor inesperado')
+  // It is not one of your messages: no user bubble carries it.
+  await expect(page.locator('.turn.user')).toHaveCount(1)
+  await expect(page.getByRole('status').filter({ hasText: 'A verificação do projeto passou: node check.js' })).toBeVisible()
+  expect(problems).toEqual([])
+  await app.close()
+})
+
+test('undo the last task: only what its message changed goes back, older tasks stay', async () => {
+  await seedProviders()
+  await writeFile(path.join(workspace, 'base.txt'), 'original')
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  const panel = page.getByRole('region', { name: 'Alterações do agente' })
+
+  // Two tasks, each its own message.
+  for (const call of ['write_file {"path":"base.txt","content":"tarefa um"}', 'write_file {"path":"segunda.txt","content":"tarefa dois"}']) {
+    await send(page, `ferramenta: ${call}`)
+    await page.getByRole('button', { name: 'Permitir', exact: true }).click({ timeout: 15_000 })
+    await idle(page)
+  }
+  await expect(panel).toContainText('2 arquivos alterados pelo agente')
+
+  // Grouped by the message that caused them, newest first.
+  await panel.getByRole('button', { name: /arquivos alterados/ }).click()
+  const tasks = panel.locator('.changes-task')
+  await expect(tasks).toHaveCount(2)
+  await expect(tasks.first()).toContainText('segunda.txt')
+  await expect(tasks.last()).toContainText('base.txt')
+
+  // One click arms it, the second undoes only the latest task.
+  const undoLatest = panel.getByRole('button', { name: /^Desfazer a última tarefa/ })
+  await undoLatest.click()
+  await panel.getByRole('button', { name: /^Confirmar: Desfazer a última tarefa/ }).click()
+  await expect(panel.getByRole('status')).toContainText('1 alteração desfeita')
+  await expect(readFile(path.join(workspace, 'segunda.txt'), 'utf8')).rejects.toThrow()
+  expect(await readFile(path.join(workspace, 'base.txt'), 'utf8')).toBe('tarefa um')
+
+  // With one task left, "the last task" and "everything" are the same: one button remains.
+  await expect(panel).toContainText('1 arquivo alterado pelo agente')
+  await expect(undoLatest).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Desfazer todas as alterações do agente' })).toBeVisible()
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+  await app.close()
+})
+
 test('compaction: older rounds become a summary for the model, and stay visible for you', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()
@@ -728,7 +809,8 @@ test('permission modes: menu, persistence, bypass warning and approved planning'
   await pickModel(page, 'chat-mock')
   const mode = () => page.getByRole('button', { name: /^Modo:/ })
   await expect(mode()).toHaveText('Manual')
-  await expect(mode().locator('svg')).toHaveCount(0)
+  // Same chevron as the other pickers beside it.
+  await expect(mode().locator('svg')).toHaveCount(1)
   await expect(mode()).toHaveCSS('font-size', '12px')
   await mode().click()
   await expect(page.getByRole('menu', { name: 'Modo', exact: true })).toBeVisible()

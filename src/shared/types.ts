@@ -81,7 +81,7 @@ export type StopReason = 'end' | 'tool_use' | 'length' | 'refusal' | 'aborted' |
 
 export interface TextPart {
   /** App-authored mode context; render a localized label, but replay the original text. */
-  appContext?: 'plan' | 'compact'
+  appContext?: 'plan' | 'compact' | 'check'
   type: 'text'
   text: string
 }
@@ -426,6 +426,28 @@ export interface ProjectFile {
   binary: boolean
 }
 
+export type FileOpenMode = 'preview' | 'external' | 'folder'
+
+/** Shown by the app's own window: PDFs in Chromium's viewer, images as they are. */
+export function canPreviewFile(path: string): boolean {
+  return /\.(pdf|png|jpe?g|gif|webp)$/i.test(path)
+}
+
+/**
+ * The default app may only open documents. A link written by a model must never
+ * start a program or a script, and macro-enabled Office formats stay out too.
+ */
+export function canOpenExternally(path: string): boolean {
+  return /\.(pdf|png|jpe?g|gif|webp|txt|md|csv|json|xml|log|docx|xlsx|pptx|odt|ods|odp|rtf)$/i.test(path)
+}
+
+/** What clicking a link to a project file does: its own window, the default app, or the text viewer. */
+export function fileLinkAction(path: string): 'preview' | 'external' | 'text' {
+  if (canPreviewFile(path)) return 'preview'
+  if (/\.(docx|xlsx|pptx|odt|ods|odp|rtf)$/i.test(path)) return 'external'
+  return 'text'
+}
+
 export interface Preferences {
   theme: 'system' | 'light' | 'dark'
   memory: string
@@ -445,6 +467,11 @@ export interface Preferences {
   planUsd?: number
   /** System notifications when the window is not in front. On unless turned off. */
   notifications?: boolean
+  /**
+   * A command each project runs after the agent edits files (`npm run typecheck`, say), by the
+   * project folder exactly as the conversation stores it. Typed in by the person, so it runs without asking.
+   */
+  projectChecks?: Record<string, string>
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */
@@ -556,8 +583,12 @@ export interface UniApi {
     /** Has a model read the changes and write the commit message. */
     commitMessage(threadId: string, repo: string, model: ModelRef): Promise<string>
     files(threadId: string): Promise<string[]>
+    /** Commands that look like a project check (typecheck, lint, tests), from the project's own files. */
+    checkSuggestions(threadId: string): Promise<string[]>
     directory(threadId: string, directory: string): Promise<string[]>
     read(threadId: string, path: string): Promise<ProjectFile>
+    /** Shows a project file in its own window, in the default app, or in its folder. */
+    open(threadId: string, path: string, mode: FileOpenMode): Promise<void>
   }
   system: {
     pickFolder(): Promise<string | null>
@@ -576,4 +607,9 @@ export function modelKey(ref: ModelRef): string {
 
 export function sameModel(a: ModelRef | null | undefined, b: ModelRef | null | undefined): boolean {
   return !!a && !!b && a.provider === b.provider && a.id === b.id
+}
+
+/** A user-role message the app wrote itself (only app context, such as a failed project check). It starts no task. */
+export function isAppMessage(message: Message): boolean {
+  return message.role === 'user' && message.parts.length > 0 && message.parts.every((part) => part.type === 'text' && part.appContext !== undefined)
 }

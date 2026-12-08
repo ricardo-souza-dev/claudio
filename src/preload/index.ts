@@ -51,8 +51,10 @@ const api: UniApi = {
     checkoutPr: call('project.checkoutPr'),
     commitMessage: call('project.commitMessage'),
     files: call('project.files'),
+    checkSuggestions: call('project.checkSuggestions'),
     directory: call('project.directory'),
-    read: call('project.read')
+    read: call('project.read'),
+    open: call('project.open')
   },
   system: {
     pickFolder: call('system.pickFolder'),

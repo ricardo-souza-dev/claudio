@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { SpendData, SpendRecord, SpendTask } from '../shared/spending'
-import { modelKey, NEW_THREAD_TITLE, type ModelRef, type ModelSpeed, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary } from '../shared/types'
+import { isAppMessage, modelKey, NEW_THREAD_TITLE, type ModelRef, type ModelSpeed, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary } from '../shared/types'
 import { PROVIDER_CATALOG } from './providers/catalog'
 import type { ProviderConnection } from './providers/types'
 import type { McpServerConfig } from './tools/mcp'
@@ -297,7 +297,8 @@ export class ThreadStore {
       const base = { threadId: thread.id, workspace: thread.workspace }
       let taskId: string | null = null
       for (const message of thread.messages) {
-        if (message.role === 'user') {
+        // A failed check the app sent the model continues the task, it doesn't start one.
+        if (message.role === 'user' && !isAppMessage(message)) {
           taskId = message.id
           const text = message.parts.flatMap((part) => (part.type === 'text' && !part.appContext ? [part.text] : [])).join(' ').replace(/\s+/g, ' ').trim()
           tasks.push({ id: message.id, threadId: thread.id, title: thread.title, text: text.slice(0, 160), at: message.createdAt })

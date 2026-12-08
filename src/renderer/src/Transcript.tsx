@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowRight, Check, ChevronRight, CircleHelp, CircleSlash
 import { memo, useCallback, useEffect,useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ASK_TOOL,
+  isAppMessage,
   PLAN_TOOL,
   sameModel,
   type ApprovalDecision,
@@ -19,7 +20,7 @@ import {
   type ToolResultPart
 } from '../../shared/types'
 import { commandSteps, folderName, formatFileSize, readableOutput, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
-import { Markdown, RunCommandContext } from './Markdown'
+import { FileLinkContext, Markdown, RunCommandContext } from './Markdown'
 import { api, type LiveTurn } from './store'
 
 interface TranscriptProps {
@@ -662,6 +663,29 @@ function resultsByMessage(messages: Message[]): Map<string, Map<string, ToolResu
 
 const NO_RESULTS = new Map<string, ToolResultPart>()
 
+/** A failed project check the app sent back to the model, read from the text the runner wrote. */
+function CheckFailure({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const head = /the project check `([^`]*)` failed[^(]*\(attempt (\d+) of (\d+)\)/.exec(text)
+  const output = text.slice(text.indexOf(']\n\n') + 3)
+  return (
+    <div className="check-failure tool-group tool-group-failed">
+      <button className="tool-group-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <ChevronRight size={13} className={`chevron${open ? ' rotated' : ''}`} aria-hidden />
+        <AlertTriangle size={13} aria-hidden />
+        <span className="tool-group-summary">Verificação do projeto falhou{head ? `: ${head[1]}` : ''}</span>
+        {head && <span className="tool-group-count">enviada ao modelo · {head[2]} de {head[3]}</span>}
+      </button>
+      <div id={id} className="tool-group-body" hidden={!open}>
+        <div className="tool-detail">
+          <pre className="tool-output failed">{output}</pre>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** Where the older messages stopped being sent to models, with the summary that stands in for them. */
 function CompactionDivider({ summary }: { summary: string }) {
   return (
@@ -701,6 +725,12 @@ export function Transcript({ thread, models, live, running, approvals, questions
     if (message.role === 'tool') {
       previousRole = 'tool'
       return null
+    }
+    const check = message.parts.find((part) => part.type === 'text' && part.appContext === 'check')
+    if (message.role === 'user' && check && isAppMessage(message)) {
+      // Part of the agent's work, not something the person said: the same model carries on below.
+      previousRole = 'tool'
+      return <CheckFailure key={message.id} text={(check as { text: string }).text} />
     }
     if (message.role === 'user') {
       previousRole = 'user'
@@ -768,23 +798,26 @@ export function Transcript({ thread, models, live, running, approvals, questions
       }}
     >
       <div className="transcript-inner">
-        {/* Finished messages only: a command still being written must not be runnable. */}
-        <RunCommandContext.Provider value={runCommand}>{withDividers}</RunCommandContext.Provider>
+        {/* Links to project files open them; without a project there is nothing to open. */}
+        <FileLinkContext.Provider value={thread.workspace ? thread.id : null}>
+          {/* Finished messages only: a command still being written must not be runnable. */}
+          <RunCommandContext.Provider value={runCommand}>{withDividers}</RunCommandContext.Provider>
 
-        {liveTurn && (
-          <article className={`turn assistant live${liveContinues ? ' continued' : ''}`}>
-            {!liveContinues && (
-              <header className="turn-header">
-                <span className={`node pulse${liveHandoff ? ' handoff' : ''}`} aria-hidden />
-                <span className="author">{modelLabel(nextModel, models)}</span>
-                <span className="provider">{providerLabel(nextModel, models)}</span>
-                {liveHandoff && <span className="handoff-tag">assumiu aqui</span>}
-              </header>
-            )}
-            {live.reasoning && <Reasoning text={live.reasoning} active={!live.text} />}
-            {live.text && <Markdown text={live.text} />}
-          </article>
-        )}
+          {liveTurn && (
+            <article className={`turn assistant live${liveContinues ? ' continued' : ''}`}>
+              {!liveContinues && (
+                <header className="turn-header">
+                  <span className={`node pulse${liveHandoff ? ' handoff' : ''}`} aria-hidden />
+                  <span className="author">{modelLabel(nextModel, models)}</span>
+                  <span className="provider">{providerLabel(nextModel, models)}</span>
+                  {liveHandoff && <span className="handoff-tag">assumiu aqui</span>}
+                </header>
+              )}
+              {live.reasoning && <Reasoning text={live.reasoning} active={!live.text} />}
+              {live.text && <Markdown text={live.text} />}
+            </article>
+          )}
+        </FileLinkContext.Provider>
 
         {notices.map((notice) => (
           <div className="notice" key={notice} role="status">

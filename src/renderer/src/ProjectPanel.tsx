@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
@@ -14,7 +14,7 @@ export interface CommitModel {
   label: string
 }
 
-type Viewing = { kind: 'diff'; repo: string; path: string; staged: boolean } | { kind: 'file'; path: string }
+export type Viewing = { kind: 'diff'; repo: string; path: string; staged: boolean } | { kind: 'file'; path: string }
 
 const STATUS_NAMES: Record<string, string> = {
   M: 'Modificado',
@@ -66,7 +66,7 @@ function DiffView({ text }: { text: string }) {
   )
 }
 
-function Viewer({ threadId, viewing, onClose }: { threadId: string; viewing: Viewing; onClose(): void }) {
+export function Viewer({ threadId, viewing, onClose }: { threadId: string; viewing: Viewing; onClose(): void }) {
   const [diff, setDiff] = useState<string | null>(null)
   const [file, setFile] = useState<ProjectFile | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -969,7 +969,57 @@ function RepoBlock({
   )
 }
 
-export function ProjectPanel({ threadId, workspace, running, commitModel, models, onClose, onRunScript }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; onClose(): void; onRunScript(path: string): Promise<void> }) {
+/** The command this project runs after the agent edits files. Saved on Enter or "Salvar"; empty turns it off. */
+function CheckSettings({ threadId, check, onCheck, onClose }: { threadId: string; check: string; onCheck(command: string): void; onClose(): void }) {
+  const [draft, setDraft] = useState(check)
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  useEffect(() => {
+    let cancelled = false
+    void api.project.checkSuggestions(threadId).then((list) => !cancelled && setSuggestions(list)).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [threadId])
+  const save = (command: string): void => {
+    onCheck(command.trim())
+    onClose()
+  }
+  return (
+    <div className="check-settings" role="group" aria-label="Verificação do projeto">
+      <label className="check-settings-label" htmlFor={`${threadId}-check`}>Depois que o agente editar arquivos, rodar:</label>
+      <div className="check-settings-row">
+        <input
+          id={`${threadId}-check`}
+          className="panel-input"
+          autoFocus
+          spellCheck={false}
+          placeholder="npm run typecheck"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') save(draft)
+            if (event.key === 'Escape') {
+              event.stopPropagation()
+              onClose()
+            }
+          }}
+        />
+        <button className="button primary" onClick={() => save(draft)}>Salvar</button>
+      </div>
+      {suggestions.length > 0 && (
+        <div className="check-suggestions" aria-label="Sugestões deste projeto">
+          {suggestions.map((command) => (
+            <button key={command} className="chip" onClick={() => setDraft(command)}>{command}</button>
+          ))}
+        </div>
+      )}
+      <p className="check-settings-note">
+        Se falhar, a saída volta para o modelo corrigir, até 2 vezes por execução. Roda sem pedir confirmação, como um comando seu. Deixe vazio para desligar.
+      </p>
+    </div>
+  )
+}
+
+export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void> }) {
+  const [checkOpen, setCheckOpen] = useState(false)
   const [found, setFound] = useState<ProjectRepos | null>(null)
   const [statuses, setStatuses] = useState<Record<string, GitStatus>>({})
   const [tab, setTab] = useState<'git' | 'files' | 'activity'>('git')
@@ -1056,6 +1106,17 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
     <aside className="project-panel" aria-label={`Projeto ${folderName(workspace)}`}>
       <header className="panel-head">
         <strong className="panel-title">Projeto</strong>
+        {onCheck && (
+          <button
+            className={`icon-button${check ? ' on' : ''}`}
+            aria-label={check ? `Verificação do projeto: ${check}` : 'Configurar verificação do projeto'}
+            aria-expanded={checkOpen}
+            title={check ? `Depois de editar, o agente roda: ${check}` : 'Rodar uma verificação depois que o agente editar arquivos'}
+            onClick={() => setCheckOpen(!checkOpen)}
+          >
+            <ShieldCheck size={13} />
+          </button>
+        )}
         <button className="icon-button" aria-label="Atualizar painel" title="Atualizar" onClick={() => void refresh()}>
           <RefreshCw size={13} />
         </button>
@@ -1063,6 +1124,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           <X size={13} />
         </button>
       </header>
+      {checkOpen && onCheck && <CheckSettings threadId={threadId} check={check} onCheck={onCheck} onClose={() => setCheckOpen(false)} />}
       {/* Own row: beside the window controls the header has no room for the tabs. */}
       <div className="panel-tabs" role="tablist">
         {hasGit && (

@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest, ModelInfo, ModelRef, PermissionMode, Thread, UniEvent } from '../src/shared/types'
-import { Runner } from '../src/main/agent/runner'
+import { MAX_CHECK_ROUNDS, Runner, type RunnerDeps } from '../src/main/agent/runner'
 import { createAdapter } from '../src/main/providers/catalog'
 import { textOf } from '../src/main/providers/history'
 import type { ProviderConnection } from '../src/main/providers/types'
-import { workspaceTools } from '../src/main/tools/builtin'
+import { runCommand, workspaceTools } from '../src/main/tools/builtin'
 import { startMockLlm, type MockLlm } from './fixtures/mock-llm'
 
 const CLAUDE: ModelRef = { provider: 'anthropic', id: 'claude-mock' }
@@ -53,7 +53,7 @@ interface Harness {
   onApproval?: () => void
 }
 
-function harness(decision: ApprovalDecision = 'allow', useWorkspace = true): Harness {
+function harness(decision: ApprovalDecision = 'allow', useWorkspace = true, extra: Partial<RunnerDeps> = {}): Harness {
   const state: Harness = {
     events: [],
     approvals: [],
@@ -68,11 +68,38 @@ function harness(decision: ApprovalDecision = 'allow', useWorkspace = true): Har
         state.approvals.push(request)
         state.onApproval?.()
         return state.decision
-      }
+      },
+      ...extra
     })
   }
   return state
 }
+
+/**
+ * A project check that fails until a.txt says "ok". Its output carries the fix in the mock
+ * model's own command language, so the simulated model "reads the error and fixes it".
+ */
+const CHECK_SCRIPT = `const fs = require('fs')
+const text = fs.existsSync('a.txt') ? fs.readFileSync('a.txt', 'utf8') : ''
+if (text !== 'ok') {
+  console.log('a.txt: valor inesperado')
+  console.log('ferramenta: write_file {"path":"a.txt","content":"' + (process.env.NUNCA_CORRIGE ? 'ainda-quebrado' : 'ok') + '"}')
+  process.exit(1)
+}
+console.log('tudo certo')
+`
+
+function withCheck(command: string | undefined, env: Record<string, string> = {}): Partial<RunnerDeps> {
+  return {
+    projectCheck: () => command,
+    runCheck: (cmd, cwd, signal) => {
+      Object.assign(process.env, env)
+      return runCommand(cmd, cwd, 60_000, signal).finally(() => { for (const key of Object.keys(env)) delete process.env[key] })
+    }
+  }
+}
+
+const checkMessages = (thread: Thread) => thread.messages.filter((message) => message.parts.some((part) => part.type === 'text' && part.appContext === 'check'))
 
 function newThread(): Thread {
   const now = Date.now()
@@ -439,6 +466,62 @@ describe('segurança das ferramentas', () => {
     expect(thread.messages.find((message) => message.role === 'tool')!.parts[0]).toMatchObject({ content: expect.stringContaining('parte-dois') })
     // Streaming is screen-only: nothing of it is kept in the conversation.
     expect(JSON.stringify(thread)).not.toContain('tool-output')
+  })
+
+  describe('project check after edits', () => {
+    it('sends a failed check back to the model, which fixes it, and stops once it passes', async () => {
+      await writeFile(path.join(workspace, 'check.js'), CHECK_SCRIPT)
+      const h = harness('allow', true, withCheck('node check.js'))
+      const thread = newThread()
+      await h.runner.send(thread, agent(thread, 'ferramenta: write_file {"path":"a.txt","content":"quebrado"}', COMPAT, 'auto'))
+
+      expect(errorsOf(h)).toEqual([])
+      expect(await import('node:fs/promises').then((fs) => fs.readFile(path.join(workspace, 'a.txt'), 'utf8'))).toBe('ok')
+      // One failure went to the model, as app context, not as the person's words.
+      const feedback = checkMessages(thread)
+      expect(feedback).toHaveLength(1)
+      expect(feedback[0].role).toBe('user')
+      const text = (feedback[0].parts[0] as { text: string }).text
+      expect(text).toContain('project check `node check.js` failed')
+      expect(text).toContain('a.txt: valor inesperado')
+      expect(JSON.stringify(llm.requests.map((request) => request.body))).toContain('a.txt: valor inesperado')
+      expect(noticesOf(h)).toContain('A verificação do projeto passou: node check.js')
+      expect(thread.lastRun).toBe('completed')
+    })
+
+    it(`gives up after ${MAX_CHECK_ROUNDS} fix rounds instead of looping`, async () => {
+      await writeFile(path.join(workspace, 'check.js'), CHECK_SCRIPT)
+      const h = harness('allow', true, withCheck('node check.js', { NUNCA_CORRIGE: '1' }))
+      const thread = newThread()
+      await h.runner.send(thread, agent(thread, 'ferramenta: write_file {"path":"a.txt","content":"quebrado"}', COMPAT, 'auto'))
+
+      expect(checkMessages(thread)).toHaveLength(MAX_CHECK_ROUNDS)
+      expect(noticesOf(h).some((notice) => notice.startsWith(`A verificação do projeto ainda falha depois de ${MAX_CHECK_ROUNDS} correções`))).toBe(true)
+      expect(thread.lastRun).toBe('completed')
+    })
+
+    it('does not run when nothing was edited, nor while planning, nor when no check is set', async () => {
+      await writeFile(path.join(workspace, 'check.js'), CHECK_SCRIPT)
+      await writeFile(path.join(workspace, 'nota.txt'), 'x')
+      const ran: string[] = []
+      const counting: Partial<RunnerDeps> = { projectCheck: () => 'node check.js', runCheck: async (command) => { ran.push(command); return { content: 'falhou', isError: true } } }
+
+      const reading = harness('allow', true, counting)
+      const thread = newThread()
+      await reading.runner.send(thread, agent(thread, 'ferramenta: read_file {"path":"nota.txt"}', COMPAT, 'auto'))
+      expect(ran).toEqual([])
+
+      const planning = harness('deny', true, counting)
+      const planned = newThread()
+      await planning.runner.send(planned, agent(planned, 'ferramenta: write_file {"path":"a.txt","content":"x"}', COMPAT, 'plan'))
+      expect(ran).toEqual([])
+
+      const unset = harness('allow', true, withCheck(undefined))
+      const plain = newThread()
+      await unset.runner.send(plain, agent(plain, 'ferramenta: write_file {"path":"a.txt","content":"x"}', COMPAT, 'auto'))
+      expect(checkMessages(plain)).toHaveLength(0)
+      expect(noticesOf(unset).some((notice) => notice.includes('Verificando'))).toBe(false)
+    })
   })
 
   it('asks before reading a secrets file, even in auto-edit mode', async () => {

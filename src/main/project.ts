@@ -93,3 +93,33 @@ export async function describeProject(root: string): Promise<string> {
   }
   return sections.join('\n\n')
 }
+
+// Script names that usually mean "check the code", in the order they are worth trying.
+const CHECK_SCRIPTS = ['typecheck', 'type-check', 'check', 'lint', 'test:unit', 'test', 'build']
+
+/**
+ * Commands that look like a project check, from the project's own manifest files. Only offered to
+ * the person, who picks one: nothing here runs by itself.
+ */
+export async function suggestChecks(root: string): Promise<string[]> {
+  const suggestions: string[] = []
+  const exists = async (name: string): Promise<boolean> => !!(await stat(path.join(root, name)).catch(() => null))
+  const manifest = await readFile(path.join(root, 'package.json'), 'utf8').catch(() => null)
+  if (manifest) {
+    let scripts: Record<string, unknown> = {}
+    try { scripts = (JSON.parse(manifest) as { scripts?: Record<string, unknown> }).scripts ?? {} } catch { /* Not valid JSON: no npm suggestions. */ }
+    const runner = (await exists('pnpm-lock.yaml')) ? 'pnpm' : (await exists('yarn.lock')) ? 'yarn' : (await exists('bun.lockb')) || (await exists('bun.lock')) ? 'bun run' : 'npm run'
+    for (const name of CHECK_SCRIPTS) {
+      if (typeof scripts[name] !== 'string') continue
+      // `npm test` watches in some setups; plain `test` is offered only when it is not a watcher.
+      if (name === 'test' && /\b(--watch|watch)\b/.test(scripts[name] as string)) continue
+      suggestions.push(`${runner} ${name}`)
+    }
+    if (!suggestions.length && (await exists('tsconfig.json'))) suggestions.push('npx tsc --noEmit')
+  }
+  if (await exists('Cargo.toml')) suggestions.push('cargo check')
+  if (await exists('go.mod')) suggestions.push('go vet ./...')
+  if ((await exists('pyproject.toml')) || (await exists('setup.py'))) suggestions.push('python -m compileall -q .')
+  if (await exists('pom.xml')) suggestions.push('mvn -q compile')
+  return [...new Set(suggestions)].slice(0, 5)
+}

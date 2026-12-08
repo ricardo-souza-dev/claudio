@@ -1,58 +1,25 @@
 import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ChangeRecord, RevertResult } from '../../shared/types'
+import type { ChangeRecord } from '../../shared/types'
+import { describeResults, groupByTask, groupChanges, type TaskMark } from './changes'
 import { api } from './store'
-
-const WHY: Record<string, string> = {
-  'changed-since': 'mudou depois do agente',
-  'no-backup': 'a cópia anterior não existe mais',
-  unrestorable: 'não dá para desfazer',
-  error: 'erro ao desfazer'
-}
-
-export interface FileGroup {
-  path: string
-  ids: string[]
-  /** Created by the agent: undoing removes the file. */
-  created: boolean
-  restorable: boolean
-}
-
-/** One row per file, so a file edited five times is one thing to undo, not five. */
-export function groupChanges(changes: ChangeRecord[]): FileGroup[] {
-  const groups = new Map<string, FileGroup>()
-  for (const change of changes) {
-    if (change.reverted) continue
-    const group = groups.get(change.path) ?? { path: change.path, ids: [], created: false, restorable: true }
-    group.ids.push(change.id)
-    // The oldest change decides whether the file existed before the agent touched it.
-    if (group.ids.length === 1) group.created = change.before === null
-    group.restorable &&= change.restorable
-    groups.set(change.path, group)
-  }
-  return [...groups.values()]
-}
-
-/** Summary of what an undo did, in words for the person. */
-export function describeResults(results: RevertResult[]): string {
-  const done = results.filter((result) => result.status === 'restored' || result.status === 'removed').length
-  const left = results.filter((result) => result.status !== 'restored' && result.status !== 'removed' && result.status !== 'already')
-  const parts: string[] = []
-  if (done > 0) parts.push(`${done} ${done === 1 ? 'alteração desfeita' : 'alterações desfeitas'}.`)
-  const files = [...new Set(left.map((result) => `${result.path} (${WHY[result.status] ?? result.status})`))]
-  if (files.length > 0) parts.push(`Não desfeito: ${files.join('; ')}.`)
-  return parts.join(' ') || 'Nada a desfazer.'
-}
 
 interface Props {
   threadId: string
   running: boolean
   /** Changes whenever the conversation moves, so the list is read again. */
   version: number
+  /** The person's messages, oldest first, to split the changes by task. */
+  tasks: TaskMark[]
+}
+
+const brief = (text: string): string => {
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > 70 ? `${line.slice(0, 69)}…` : line || 'Mensagem sem texto'
 }
 
 /** The files the agent changed in this conversation, with a way back. Commands are not covered. */
-export function ChangesPanel({ threadId, running, version }: Props) {
+export function ChangesPanel({ threadId, running, version, tasks }: Props) {
   const [changes, setChanges] = useState<ChangeRecord[]>([])
   const [open, setOpen] = useState(false)
   const [armed, setArmed] = useState<string | null>(null)
@@ -75,7 +42,10 @@ export function ChangesPanel({ threadId, running, version }: Props) {
   useEffect(() => { void refresh() }, [refresh, running, version])
 
   const groups = groupChanges(changes)
+  const byTask = groupByTask(changes, tasks)
   if (groups.length === 0 && !message) return null
+  // With one task, "the last task" and "everything" are the same thing: one button says it.
+  const latest = byTask.length > 1 ? byTask[0] : undefined
 
   const undo = async (changeIds?: string[]): Promise<void> => {
     setBusy(true)
@@ -113,22 +83,39 @@ export function ChangesPanel({ threadId, running, version }: Props) {
         ) : (
           <span className="changes-toggle">Alterações do agente</span>
         )}
-        {groups.length > 0 && confirm('all', 'Desfazer todas as alterações do agente', undefined, 'Desfazer tudo')}
+        {groups.length > 0 && (
+          <span className="changes-actions">
+            {latest && confirm('latest', `Desfazer a última tarefa: ${brief(latest.text)}`, latest.ids, 'Desfazer última tarefa')}
+            {confirm('all', 'Desfazer todas as alterações do agente', undefined, 'Desfazer tudo')}
+          </span>
+        )}
       </div>
       {message && <div className="changes-message" role="status">{message}</div>}
       {open && groups.length > 0 && (
         <>
-          <ul className="changes-list">
-            {groups.map((group) => (
-              <li key={group.path} className="changes-item">
-                <span className="changes-tag">{group.created ? 'novo' : 'editado'}</span>
-                <span className="changes-path" title={group.path}>{group.path}</span>
-                {group.restorable
-                  ? confirm(`f:${group.path}`, `Desfazer alterações em ${group.path}`, group.ids, 'Desfazer')
-                  : <span className="changes-note" title="Arquivos que costumam guardar segredos não são copiados">sem como desfazer</span>}
-              </li>
+          <div className="changes-list">
+            {byTask.map((task) => (
+              <section key={task.index} className="changes-task" aria-label={`Tarefa: ${brief(task.text)}`}>
+                {byTask.length > 1 && (
+                  <div className="changes-task-head">
+                    <span className="changes-task-text" title={task.text}>“{brief(task.text)}”</span>
+                    {confirm(`t:${task.index}`, `Desfazer a tarefa: ${brief(task.text)}`, task.ids, 'Desfazer tarefa')}
+                  </div>
+                )}
+                <ul className="changes-files">
+                  {task.files.map((group) => (
+                    <li key={group.path} className="changes-item">
+                      <span className="changes-tag">{group.created ? 'novo' : 'editado'}</span>
+                      <span className="changes-path" title={group.path}>{group.path}</span>
+                      {group.restorable
+                        ? confirm(`f:${task.index}:${group.path}`, `Desfazer alterações em ${group.path}`, group.ids, 'Desfazer')
+                        : <span className="changes-note" title="Arquivos que costumam guardar segredos não são copiados">sem como desfazer</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
           <div className="changes-foot">Comandos executados não são desfeitos. Arquivos editados por você depois do agente são preservados.</div>
         </>
       )}

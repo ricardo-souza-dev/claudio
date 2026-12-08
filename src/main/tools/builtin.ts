@@ -179,7 +179,8 @@ function compactCommandOutput(text: string): string {
   ].join('\n')
 }
 
-function runCommand(command: string, cwd: string, timeoutMs: number, signal: AbortSignal, onOutput?: (chunk: string) => void): Promise<ToolResult> {
+/** Also runs the project check after edits; never rejects. */
+export function runCommand(command: string, cwd: string, timeoutMs: number, signal: AbortSignal, onOutput?: (chunk: string) => void): Promise<ToolResult> {
   if (signal.aborted) return Promise.resolve({ content: 'Cancelado pelo usuário.', isError: true })
   return new Promise((resolve) => {
     const windows = process.platform === 'win32'
