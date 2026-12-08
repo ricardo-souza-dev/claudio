@@ -1570,9 +1570,11 @@ button:disabled {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* Reserving the scrollbar keeps this column, and its line, aligned with the composer's. */
+  /* Reserving the scrollbar keeps this column, and its line, aligned with the composer's.
+     The right padding plus the 8px scrollbar must equal the composer's 24px, or the centred
+     column shifts and the line jogs where it meets the composer. */
   scrollbar-gutter: stable;
-  padding: 26px 14px 10px 24px;
+  padding: 26px 16px 10px 24px;
 }
 
 .transcript-inner {

@@ -167,6 +167,30 @@ test('provider pickers curate OpenAI and Anthropic without restricting custom pr
   }
 })
 
+test('the thread line meets the composer without a jog', async () => {
+  await seedProviders()
+  const { app, page } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'chat-mock')
+  await send(page, 'olá')
+  await idle(page)
+  for (const width of [1600, 1240, 760]) {
+    await page.setViewportSize({ width, height: 820 })
+    await expect(async () => {
+      const [transcript, composer] = await page.evaluate(() => {
+        const lineX = (selector: string): number => {
+          const element = document.querySelector(selector)!
+          const style = getComputedStyle(element, '::before')
+          return element.getBoundingClientRect().left + parseFloat(style.left) + parseFloat(style.marginLeft)
+        }
+        return [lineX('.transcript-inner'), lineX('.composer')]
+      })
+      expect(Math.abs(transcript - composer)).toBeLessThan(0.5)
+    }).toPass({ timeout: 5000 })
+  }
+  await app.close()
+})
+
 test('composer status controls share height and vertical alignment', async () => {
   await seedProviders()
   const { app, page } = await launch()
