@@ -69,6 +69,52 @@ export function summarizeUsage(messages: Message[], models: ModelInfo[], compact
   return summary
 }
 
+/** What the next request can read from a provider's cache: the prompt of the last answer. */
+export interface PromptCache {
+  /** Caches belong to one model: another model starts without it. */
+  model: ModelRef
+  /** When that answer arrived. Caches expire some minutes after their last use. */
+  at: number
+  /** That answer's prompt, which the next request repeats as its prefix. */
+  tokens: number
+}
+
+/**
+ * The cache the last answer left, when its provider showed that it caches (it reported tokens read
+ * from or written to the cache). A compaction after that answer changes the prefix, so then none.
+ */
+export function promptCacheOf(messages: Message[], compactions: Compaction[] = []): PromptCache | null {
+  const last = messages.findLast((message) => message.role === 'assistant' && message.usage && !message.excluded)
+  if (!last?.usage || !last.model || !(last.usage.cached || last.usage.cacheWrite)) return null
+  if (compactions.some((compaction) => compaction.createdAt >= last.createdAt)) return null
+  return { model: last.model, at: last.createdAt, tokens: last.usage.input }
+}
+
+/** A dearer price tier that the conversation is in or about to enter. */
+export interface TierNotice {
+  /** The tier applies to prompts above this many tokens. */
+  above: number
+  input: number
+  output: number
+  /** The tier's input price as a multiple of the base one, when the base is known. */
+  factor: number | null
+  /** True when the conversation is already past it. */
+  crossed: boolean
+}
+
+/** From this share of the way to a tier, the person is told before crossing it. */
+const TIER_WARNING_AT = 0.8
+
+/** The next dearer tier once the context is near it, or else the dearest one it already passed. */
+export function tierNotice(price: ModelPricing, contextTokens: number): TierNotice | null {
+  const tiers = price.tiers ?? []
+  const ahead = tiers.find((tier) => contextTokens <= tier.above && contextTokens >= tier.above * TIER_WARNING_AT)
+  const passed = tiers.findLast((tier) => contextTokens > tier.above)
+  const tier = ahead ?? passed
+  if (!tier) return null
+  return { above: tier.above, input: tier.input, output: tier.output, factor: price.input > 0 ? tier.input / price.input : null, crossed: tier === passed }
+}
+
 /** Output tokens of the work since the last user message. */
 export function outputSinceLastUser(messages: Message[]): number {
   let total = 0
