@@ -354,18 +354,18 @@ button:disabled {
 .repo-block + .repo-fold {
   border-top: 1px solid var(--rule);
 }
-/* The open repository reads as one card, apart from the list around it. */
-.repo-block.open {
-  margin: 4px -6px;
-  padding: 0 6px;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+/* An open repository can be long. Its name stays pinned while scrolling through it, and a guide
+   line under the chevron marks what belongs to it. Nothing moves when it opens. */
+.repo-block.open > .repo-head {
+  position: sticky;
+  top: -14px; /* .panel-body's top padding: pinned flush with the edge */
+  z-index: 2;
+  background: var(--bg-sunken);
 }
-/* The card's own border separates it; a divider right under it would double up. */
-.repo-block.open + .repo-block,
-.repo-block.open + .repo-fold {
-  border-top-color: transparent;
+.repo-block.open > .repo-body {
+  margin-left: 9px;
+  padding-left: 11px;
+  border-left: 1px solid var(--rule);
 }
 .git-file-icon {
   flex: none;
