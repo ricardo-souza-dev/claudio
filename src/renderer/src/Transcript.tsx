@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, ChevronRight, FileText, Loader2, RotateCcw, Shuffle } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ChevronRight, CircleHelp, CircleSlash, CornerDownLeft, Eye, FilePen, FileText, Folder, KeyRound, ListChecks, Loader2, Pencil, Plug, RotateCcw, Shuffle, SquareTerminal } from 'lucide-react'
 import { memo, useCallback, useEffect,useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ASK_TOOL,
@@ -18,7 +18,7 @@ import {
   type ToolCallPart,
   type ToolResultPart
 } from '../../shared/types'
-import { formatFileSize, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
+import { commandSteps, folderName, formatFileSize, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
 import { Markdown, RunCommandContext } from './Markdown'
 import { api, type LiveTurn } from './store'
 
@@ -94,17 +94,53 @@ function Diff({ before, after }: { before: string; after: string }) {
   )
 }
 
+const RISK_HEAD: Record<ApprovalRequest['risk'], { label: string; Icon: typeof Eye }> = {
+  read: { label: 'Leitura', Icon: Eye },
+  sensitive: { label: 'Arquivo sensível', Icon: KeyRound },
+  write: { label: 'Edição', Icon: FilePen },
+  exec: { label: 'Comando', Icon: SquareTerminal },
+  external: { label: 'Ferramenta externa', Icon: Plug }
+}
+
+/** One step per line, so a chain of commands reads as the list it is. */
+function CommandPreview({ command }: { command: string }) {
+  const steps = commandSteps(command)
+  return (
+    <pre className="approval-code approval-command">
+      {(steps.length ? steps : [{ text: command, joiner: '' as const }]).map((step, index) => (
+        <span className="command-step" key={index}>
+          <span className="command-prompt" aria-hidden>$</span>
+          <span className="command-text">
+            {step.text}
+            {step.joiner && <span className="command-joiner"> {step.joiner}</span>}
+          </span>
+        </span>
+      ))}
+    </pre>
+  )
+}
+
 function ApprovalCard({ threadId, approval }: { threadId: string; approval: ApprovalRequest }) {
   const { preview } = approval
   const isPlan = preview.kind === 'plan'
   const title = isPlan ? 'Aprovar este plano?' : RISK_TITLE[approval.risk]
+  const head = isPlan ? { label: 'Plano', Icon: ListChecks } : RISK_HEAD[approval.risk]
   const respond = (decision: ApprovalDecision) => void api.chat.respond(threadId, approval.id, decision)
   // Takes no focus when it appears: an Enter meant for the message box must never approve an action.
   return (
     <div className="approval" role="group" aria-label={title}>
+      <div className="approval-head">
+        <head.Icon size={13} aria-hidden />
+        <span>Permissão · {head.label}</span>
+        {preview.kind === 'command' && preview.cwd && (
+          <span className="approval-where" title={preview.cwd}>
+            <Folder size={12} aria-hidden /> {folderName(preview.cwd)}
+          </span>
+        )}
+      </div>
       <div className="approval-title">{title}</div>
-      {preview.kind === 'plan' && <><pre className="approval-code tall">{preview.text}</pre><p>Ao aprovar, edições comuns serão aceitas. Comandos, ferramentas externas e arquivos sensíveis continuam pedindo confirmação.</p></>}
-      {preview.kind === 'command' && <pre className="approval-code">{preview.command}</pre>}
+      {preview.kind === 'plan' && <><pre className="approval-code tall">{preview.text}</pre><p className="approval-note">Ao aprovar, edições comuns serão aceitas. Comandos, ferramentas externas e arquivos sensíveis continuam pedindo confirmação.</p></>}
+      {preview.kind === 'command' && <CommandPreview command={preview.command} />}
       {preview.kind === 'path' && <pre className="approval-code">{preview.path}</pre>}
       {preview.kind === 'json' && <pre className="approval-code">{preview.json}</pre>}
       {preview.kind === 'edit' && (
@@ -143,63 +179,115 @@ function QuestionCard({ threadId, request }: { threadId: string; request: Questi
   const instant = request.questions.length === 1 && !request.questions[0].multiple
   const send = (answers: QuestionAnswer[] | null) => void api.chat.answer(threadId, request.id, answers)
   const answers = (picked = chosen): QuestionAnswer[] => picked.map((labels, index) => ({ chosen: labels, ...(own[index].trim() ? { other: own[index].trim() } : {}) }))
+  const [writing, setWriting] = useState<boolean[]>(() => request.questions.map(() => false))
   const complete = request.questions.every((_, index) => chosen[index].length > 0 || own[index].trim())
+  // Number keys pick, as long as nothing editable has the focus: typing a number in the message box answers nothing.
+  const shortcuts = request.questions.length === 1
   const pick = (index: number, label: string, multiple: boolean): void => {
     if (instant) return send(answers([[label]]))
     setChosen((all) => all.map((labels, i) => (i !== index ? labels : multiple ? (labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label]) : [label])))
   }
+  const latestPick = useRef(pick)
+  latestPick.current = pick
+  useEffect(() => {
+    if (!shortcuts) return
+    const question = request.questions[0]
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return
+      const option = question.options[Number(event.key) - 1]
+      if (!/^[1-9]$/.test(event.key) || !option) return
+      event.preventDefault()
+      latestPick.current(0, option.label, question.multiple === true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [shortcuts, request])
+  const plural = request.questions.length > 1
   return (
     <div className="question-card" role="group" aria-label="Perguntas do modelo">
+      <div className="question-head">
+        <CircleHelp size={13} aria-hidden />
+        <span>{plural ? `${request.questions.length} perguntas` : 'Pergunta'}</span>
+        <button className="question-skip" onClick={() => send(null)}>
+          Pular
+        </button>
+      </div>
       {request.questions.map((question, index) => (
         <div key={index} className="question">
           <div className="question-title">
-            {request.questions.length > 1 && <span className="question-step">{index + 1} de {request.questions.length}</span>}
+            {plural && <span className="question-step">{index + 1}.</span>}
             {question.question}
           </div>
           {question.multiple && <div className="question-hint">Escolha uma ou mais</div>}
           <div className="question-options">
             {question.options.map((option, optionIndex) => {
               const selected = chosen[index].includes(option.label)
+              const key = shortcuts && optionIndex < 9
               return (
                 <button
                   key={option.label}
                   className={`question-option${selected ? ' selected' : ''}`}
                   aria-label={option.label}
                   aria-description={option.description}
+                  aria-keyshortcuts={key ? String(optionIndex + 1) : undefined}
                   aria-pressed={instant ? undefined : selected}
                   onClick={() => pick(index, option.label, question.multiple === true)}
                 >
-                  <span className={`question-marker${question.multiple ? ' square' : ''}`} aria-hidden>
-                    {selected ? <Check size={12} strokeWidth={2.5} /> : question.multiple ? null : optionIndex + 1}
+                  <span className={`question-marker${key && !selected ? ' key' : ''}${question.multiple ? ' square' : ''}`} aria-hidden>
+                    {selected ? <Check size={12} strokeWidth={2.5} /> : key ? optionIndex + 1 : null}
                   </span>
                   <span className="question-text">
                     <span className="question-label">{option.label}</span>
                     {option.description && <span className="question-description">{option.description}</span>}
                   </span>
+                  {instant && <ArrowRight size={14} className="question-go" aria-hidden />}
                 </button>
               )
             })}
+            {writing[index] || own[index] ? (
+              <div className="question-own">
+                <Pencil size={13} className="question-own-icon" aria-hidden />
+                <input
+                  autoFocus
+                  aria-label={`Outra resposta: ${question.question}`}
+                  placeholder="Escreva sua resposta…"
+                  value={own[index]}
+                  onChange={(event) => setOwn((all) => all.map((text, i) => (i === index ? event.target.value : text)))}
+                  onBlur={() => setWriting((all) => all.map((open, i) => (i === index ? false : open)))}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && complete) send(answers())
+                    if (event.key === 'Escape') {
+                      setOwn((all) => all.map((text, i) => (i === index ? '' : text)))
+                      event.currentTarget.blur()
+                    }
+                  }}
+                />
+                {instant && own[index].trim() && (
+                  <button className="question-send" aria-label="Responder" title="Responder (Enter)" onMouseDown={(event) => event.preventDefault()} onClick={() => send(answers())}>
+                    <CornerDownLeft size={13} aria-hidden />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button className="question-option question-other" onClick={() => setWriting((all) => all.map((open, i) => (i === index ? true : open)))}>
+                <span className="question-marker plain" aria-hidden>
+                  <Pencil size={12} />
+                </span>
+                <span className="question-label">Outra resposta…</span>
+              </button>
+            )}
           </div>
-          <input
-            className="panel-input question-own"
-            aria-label={`Outra resposta: ${question.question}`}
-            placeholder="Ou escreva sua resposta…"
-            value={own[index]}
-            onChange={(event) => setOwn((all) => all.map((text, i) => (i === index ? event.target.value : text)))}
-            onKeyDown={(event) => event.key === 'Enter' && complete && send(answers())}
-          />
         </div>
       ))}
-      <div className="question-actions">
-        <button className="button quiet" onClick={() => send(null)}>
-          Pular
-        </button>
-        {(!instant || own[0].trim()) && (
+      {!instant && (
+        <div className="question-actions">
           <button className="button primary" disabled={!complete} onClick={() => send(answers())}>
             Responder
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -260,7 +348,10 @@ function QuestionBlock({ call, result, request, threadId, running }: { call: Too
     <div className={`question-summary${answered ? '' : ' muted'}`} role="group" aria-label="Perguntas respondidas">
       {questions.map((question, index) => (
         <div key={index} className="question-summary-row">
-          <span className="question-summary-question">{question.question}</span>
+          <span className="question-summary-question">
+            <CircleHelp size={13} aria-hidden />
+            {question.question}
+          </span>
           {answered && (
             <span className="question-summary-answer">
               <Check size={13} aria-hidden />
@@ -298,7 +389,7 @@ function ToolRow({
         ? 'error'
         : 'ok'
     : interrupted
-      ? 'error'
+      ? 'stopped'
       : approval || question
         ? 'waiting'
         : 'running'
@@ -306,8 +397,16 @@ function ToolRow({
   useEffect(() => {
     if (failed) setExpanded((current) => current === true ? true : null)
   }, [failed])
-  const statusText = { ok: '', denied: 'não permitido', error: 'erro', waiting: 'aguardando você', running: 'executando' }[status]
+  const statusText = { ok: '', denied: 'não permitido', error: 'erro', stopped: 'não concluído', waiting: '', running: 'executando' }[status]
   const open = expanded ?? (status === 'error' || status === 'denied')
+  // While it waits, the card says everything the row would: show the action once.
+  if (approval) {
+    return (
+      <div className="tool tool-waiting">
+        <ApprovalCard threadId={threadId} approval={approval} />
+      </div>
+    )
+  }
   return (
     <div className={`tool tool-${status}`}>
       <button className="tool-row" aria-expanded={open} onClick={() => setExpanded(!open)}>
@@ -338,39 +437,45 @@ interface AssistantProps {
   questions: QuestionRequest[]
   threadId: string
   running: boolean
+  /** The newest assistant message: only its unanswered calls can still be in progress. */
+  latest: boolean
 }
 
 function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantProps }) {
   const [expanded, setExpanded] = useState<boolean | null>(null)
   const id = useId()
+  // A call without a result in an older message was cut off: only the newest can still be running.
+  const inProgress = props.running && props.latest
   const waiting = calls.some((call) => props.approvals.some((entry) => entry.callId === call.id) || props.questions.some((entry) => entry.callId === call.id))
   const failed = calls.some((call) => {
     const result = props.results.get(call.id)
-    return result ? result.isError || result.denied : !props.running
+    return result ? result.isError || result.denied : false
   })
+  // Never ran: the run stopped before it, often while waiting for permission. Nothing failed, so it stays quiet.
+  const stopped = !inProgress && calls.some((call) => !props.results.has(call.id))
   useEffect(() => {
     if (failed) setExpanded((current) => current === true ? true : null)
   }, [failed])
   const active = calls.find((call) => !props.results.has(call.id))
-  const executing = !!active && props.running && !waiting
+  const executing = !!active && inProgress && !waiting
   // Approval controls can never be hidden. Manual expansion survives completion.
   const open = waiting || (expanded ?? failed)
   const count = `${calls.length} ${calls.length === 1 ? 'chamada de ferramenta' : 'chamadas de ferramenta'}`
-  const status = waiting ? 'Aguardando você' : executing ? 'Executando' : failed ? 'Com falha ou recusa' : 'Concluído'
+  const status = waiting ? 'Aguardando você' : executing ? 'Executando' : failed ? 'Com falha ou recusa' : stopped ? 'Não concluído' : 'Concluído'
   const activities = [...new Set(calls.map((call) => toolActivity(call.name, call.input)))]
   const summary = executing && active ? toolActivity(active.name, active.input) : activities.slice(0, 2).join(' · ') + (activities.length > 2 ? ` · +${activities.length - 2}` : '')
   return (
     <div className={`tool-group${failed ? ' tool-group-failed' : ''}`}>
       <button className="tool-group-toggle" aria-expanded={open} aria-controls={id} onClick={() => setExpanded(!open)}>
         <ChevronRight size={13} className={`chevron${open ? ' rotated' : ''}`} aria-hidden />
-        {executing ? <Loader2 size={13} className="spin" aria-hidden /> : failed ? <AlertTriangle size={13} aria-hidden /> : !waiting ? <Check size={13} aria-hidden /> : null}
+        {executing ? <Loader2 size={13} className="spin" aria-hidden /> : failed ? <AlertTriangle size={13} aria-hidden /> : stopped ? <CircleSlash size={13} aria-hidden /> : !waiting ? <Check size={13} aria-hidden /> : null}
         <span className="tool-group-summary" title={summary}>{summary}</span>
         <span className="tool-group-count">{count}</span>
         <span className="tool-group-status">{status}</span>
       </button>
       <div id={id} className="tool-group-body" hidden={!open}>
         {calls.map((call, index) => (
-          <ToolRow key={`${call.id}-${index}`} call={call} result={props.results.get(call.id)} approval={props.approvals.find((entry) => entry.callId === call.id)} question={props.questions.find((entry) => entry.callId === call.id)} threadId={props.threadId} interrupted={!props.running} />
+          <ToolRow key={`${call.id}-${index}`} call={call} result={props.results.get(call.id)} approval={props.approvals.find((entry) => entry.callId === call.id)} question={props.questions.find((entry) => entry.callId === call.id)} threadId={props.threadId} interrupted={!inProgress} />
         ))}
       </div>
     </div>
@@ -396,7 +501,7 @@ function assistantParts(props: AssistantProps): ReactNode[] {
           result={props.results.get(part.id)}
           request={props.questions.find((entry) => entry.callId === part.id)}
           threadId={props.threadId}
-          running={props.running}
+          running={props.running && props.latest}
         />
       )
     } else if (part.type === 'tool_call') {
@@ -544,6 +649,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
         questions={message === latestAssistant ? questions : NO_QUESTIONS}
         threadId={thread.id}
         running={running}
+        latest={message === latestAssistant}
       />
     )
   })

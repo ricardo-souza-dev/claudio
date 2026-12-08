@@ -113,3 +113,43 @@ export function shortToolName(name: string): string {
   const match = /^mcp__(.+?)__(.+)$/.exec(name)
   return match ? `${match[1]} · ${match[2]}` : name
 }
+
+/**
+ * A chained command split for reading, one step per line. Splits at `;`, `&&`, `||` and
+ * line breaks outside quotes, keeping `&&` and `||` because they change what runs. Display only.
+ */
+export function commandSteps(command: string): { text: string; joiner: '' | '&&' | '||' }[] {
+  const steps: { text: string; joiner: '' | '&&' | '||' }[] = []
+  let current = ''
+  let quote: string | null = null
+  const push = (joiner: '' | '&&' | '||'): void => {
+    if (current.trim()) steps.push({ text: current.trim(), joiner })
+    else if (joiner && steps.length) steps[steps.length - 1].joiner = joiner
+    current = ''
+  }
+  for (let index = 0; index < command.length; index++) {
+    const char = command[index]
+    const pair = command.slice(index, index + 2)
+    if (quote) {
+      if ((char === '\\' || char === '`') && quote === '"' && index + 1 < command.length) {
+        current += char + command[++index]
+        continue
+      }
+      if (char === quote) quote = null
+      current += char
+    } else if (char === '"' || char === "'") {
+      quote = char
+      current += char
+    } else if (pair === '&&' || pair === '||') {
+      push(pair)
+      index++
+    } else if (char === ';' || char === '\n') {
+      push('')
+    } else {
+      current += char
+    }
+  }
+  push('')
+  if (steps.length) steps[steps.length - 1].joiner = ''
+  return steps
+}

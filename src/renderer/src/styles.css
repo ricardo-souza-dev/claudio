@@ -1822,16 +1822,61 @@ button:disabled {
   color: var(--danger);
 }
 
+/* Same card as the model's questions; the warning colour stays in the icon and the edge. */
 .approval {
-  margin: 6px 0 10px 19px;
-  padding: 10px 12px;
-  border-left: 2px solid var(--warn);
-  background: var(--warn-soft);
-  border-radius: 0 6px 6px 0;
+  margin: 8px 0 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--rule-strong));
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.08);
+  animation: question-in 0.16s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .approval {
+    animation: none;
+  }
+}
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.approval-head > svg {
+  flex: none;
+  color: var(--warn);
+}
+.approval-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.approval-where > svg {
+  flex: none;
 }
 .approval-title {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+  font-size: 14px;
   font-weight: 500;
+  line-height: 1.45;
+}
+.approval-note {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
 }
 .approval-path {
   margin-bottom: 4px;
@@ -1844,11 +1889,32 @@ button:disabled {
   padding: 8px 10px;
   max-height: 180px;
   overflow: auto;
-  border-radius: 5px;
-  background: var(--bg-raised);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--bg-sunken);
   font: 400 12.5px/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.approval-command {
+  display: grid;
+  gap: 2px;
+}
+.command-step {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.command-prompt {
+  flex: none;
+  color: var(--ink-3);
+  user-select: none;
+}
+.command-text {
+  min-width: 0;
+}
+.command-joiner {
+  color: var(--ink-3);
 }
 .approval-code.tall,
 .diff {
@@ -1887,17 +1953,54 @@ button:disabled {
 }
 
 /* Questions from the model */
+@keyframes question-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
 .question-card {
   margin: 10px 0 12px;
-  padding: 14px 14px 12px;
+  padding: 10px 12px 12px;
   border: 1px solid var(--rule-strong);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--bg-raised);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 6px 20px rgba(0, 0, 0, 0.08);
+  animation: question-in 0.16s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .question-card {
+    animation: none;
+  }
+}
+.question-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.question-head > svg {
+  color: var(--thread);
+}
+.question-skip {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.question-skip:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
 }
 .question + .question {
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid var(--rule);
 }
 .question-title {
@@ -1907,9 +2010,7 @@ button:disabled {
   color: var(--ink);
 }
 .question-step {
-  display: block;
-  margin-bottom: 2px;
-  font-size: 11px;
+  margin-right: 6px;
   font-weight: 400;
   color: var(--ink-3);
 }
@@ -1920,7 +2021,7 @@ button:disabled {
 }
 .question-options {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   margin-top: 10px;
 }
 .question-option {
@@ -1928,16 +2029,16 @@ button:disabled {
   align-items: flex-start;
   gap: 10px;
   width: 100%;
-  padding: 9px 12px;
-  border: 1px solid var(--rule);
+  padding: 9px 10px;
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: transparent;
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
   text-align: left;
   color: var(--ink);
   transition: background-color 0.12s, border-color 0.12s;
 }
 .question-option:hover {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
   border-color: var(--rule-strong);
 }
 .question-option:focus-visible {
@@ -1945,7 +2046,7 @@ button:disabled {
   outline-offset: 1px;
 }
 .question-option.selected {
-  border-color: var(--thread);
+  border-color: color-mix(in srgb, var(--thread) 60%, transparent);
   background: var(--thread-soft);
 }
 .question-marker {
@@ -1955,18 +2056,29 @@ button:disabled {
   justify-content: center;
   width: 20px;
   height: 20px;
-  margin-top: 1px;
+  margin-top: 0.5px;
   border: 1px solid var(--rule-strong);
   border-radius: 50%;
-  font-size: 11px;
-  font-weight: 500;
+  font: 500 11px var(--mono);
   color: var(--ink-2);
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
 }
 .question-marker.square {
   border-radius: 5px;
 }
-.question-option:hover .question-marker {
+/* A keycap: the number pressed to choose. */
+.question-marker.key {
+  border-radius: 5px;
+  border-bottom-width: 2px;
+  background: transparent;
+}
+.question-marker.plain {
+  border-color: transparent;
+  color: var(--ink-3);
+}
+.question-option:hover .question-marker:not(.plain) {
   border-color: var(--ink-3);
+  color: var(--ink);
 }
 .question-option.selected .question-marker {
   border-color: var(--thread);
@@ -1974,6 +2086,7 @@ button:disabled {
   color: var(--on-thread);
 }
 .question-text {
+  flex: 1;
   display: grid;
   gap: 2px;
   min-width: 0;
@@ -1981,16 +2094,74 @@ button:disabled {
 .question-label {
   font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 .question-description {
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--ink-2);
 }
+.question-go {
+  flex: none;
+  align-self: center;
+  color: var(--ink-3);
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 0.12s, transform 0.12s;
+}
+.question-option:hover .question-go,
+.question-option:focus-visible .question-go {
+  opacity: 1;
+  transform: none;
+}
+.question-other {
+  background: transparent;
+}
+.question-other .question-label {
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.question-other:hover .question-label {
+  color: var(--ink);
+}
 .question-own {
-  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--thread);
   border-radius: 8px;
+  background: var(--bg);
+}
+.question-own-icon {
+  flex: none;
+  width: 20px;
+  color: var(--ink-3);
+}
+.question-own input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.question-own input::placeholder {
+  color: var(--ink-3);
+}
+.question-send {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--thread);
+  color: var(--on-thread);
 }
 .question-actions {
   display: flex;
@@ -1999,33 +2170,40 @@ button:disabled {
   margin-top: 12px;
 }
 
+/* History, not something to act on: no card, aligned like the tool rows. */
 .question-summary {
-  margin: 8px 0 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
+  margin: 6px 0 10px;
   display: grid;
   gap: 8px;
 }
 .question-summary-row {
   display: grid;
-  gap: 3px;
+  gap: 2px;
 }
 .question-summary-question {
-  font-size: 13px;
-  color: var(--ink-2);
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.question-summary-question > svg,
+.question-summary-answer > svg {
+  flex: none;
+  margin-top: 2px;
 }
 .question-summary-answer {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+  padding-left: 19px;
   font-size: 13.5px;
   font-weight: 500;
+  line-height: 1.45;
   color: var(--ink);
 }
 .question-summary-answer > svg {
-  flex: none;
-  margin-top: 3px;
   color: var(--ok);
 }
 .question-answer.none {
@@ -2036,6 +2214,7 @@ button:disabled {
   color: var(--ink-3);
 }
 .question-summary-note {
+  padding-left: 19px;
   font-size: 12px;
   color: var(--ink-3);
 }

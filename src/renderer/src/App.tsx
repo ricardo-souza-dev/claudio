@@ -570,6 +570,7 @@ export function App() {
               effort={prefs.effort}
               permission={prefs.permissionMode}
               running={running}
+              asking={(state.questions[thread.id]?.length ?? 0) + (state.approvals[thread.id]?.length ?? 0) > 0}
               hasTools={toolCount > 0}
               meter={<ContextMeter messages={thread.messages} models={listing.models} model={listing.models.find((entry) => model && modelKey(entry) === modelKey(model))} effort={prefs.effort}
                 compactions={thread.compactions}

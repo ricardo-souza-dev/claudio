@@ -39,6 +39,8 @@ interface ComposerProps {
   effort: Effort | null
   permission: PermissionMode
   running: boolean
+  /** The run waits on a question or a permission, answered in the card above. */
+  asking?: boolean
   hasTools: boolean
   meter: ReactNode
   onPickModel(): void
@@ -134,7 +136,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   // Under "Automático" the model isn't known yet, so every level is offered and each model takes its closest.
   const current = models.find((entry) => model && modelKey(entry) === modelKey(model))
   const efforts = auto ? EFFORT_LEVELS : (current?.efforts ?? [])
-  const placeholder = running ? 'Enter adiciona à fila' : 'O que vamos fazer?'
+  const placeholder = props.asking ? 'Responda acima, ou escreva aqui para a fila' : running ? 'Enter adiciona à fila' : 'O que vamos fazer?'
 
   return (
     <div className={`composer${running ? ' running' : ''}`}>

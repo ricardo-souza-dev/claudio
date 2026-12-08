@@ -289,7 +289,7 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
     {
       name: ASK_TOOL,
       description:
-        'Ask the user one to four questions, each with two to four options to click, and wait for the answers. Whenever you need a decision or a preference from the user, use this instead of asking in the text of your reply: choosing is faster than typing. Put the option you recommend first and say so in its label, in the language of the conversation. The user can also answer in their own words, or skip.',
+        'Ask the user one to four questions, each with two to four options to click, and wait for the answers. Whenever you need a decision or a preference from the user, use this instead of asking in the text of your reply: choosing is faster than typing. Put the option you recommend first and say so in its label, in the language of the conversation. The user can also answer in their own words, or skip, so do not add an "other" or "something else" option.',
       schema: {
         type: 'object',
         properties: {
