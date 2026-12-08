@@ -142,6 +142,7 @@ export function createResponsesAdapter(connection: ProviderConnection): Provider
         const stream = await client.responses.create(buildResponsesRequest(request, connection.official), { signal })
 
         for await (const event of stream) {
+          onEvent({ type: 'alive' })
           if (event.type === 'response.output_text.delta') onEvent({ type: 'text', text: event.delta })
           if (event.type === 'response.refusal.delta') onEvent({ type: 'text', text: event.delta })
           if (event.type === 'response.reasoning_summary_text.delta') onEvent({ type: 'reasoning', text: event.delta })

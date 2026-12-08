@@ -170,6 +170,7 @@ export function createAnthropicAdapter(connection: ProviderConnection): Provider
     void _stream
     const stream = client.beta.messages.stream(body, { signal })
     for await (const event of stream) {
+      onEvent({ type: 'alive' })
       if (event.type === 'content_block_delta') {
         if (event.delta.type === 'text_delta') onEvent({ type: 'text', text: event.delta.text })
         if (event.delta.type === 'thinking_delta') onEvent({ type: 'reasoning', text: event.delta.thinking })

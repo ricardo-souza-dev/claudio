@@ -30,6 +30,8 @@ export interface LiveStream {
 
 export interface LiveTurn extends LiveStream {
   startedAt: number
+  /** The call running now and when it began, to time it apart from the whole run. */
+  tool?: { callId: string; startedAt: number }
 }
 
 const EMPTY_STREAM: LiveStream = { text: '', reasoning: '' }
@@ -151,6 +153,8 @@ function applyEvent(state: AppState, event: UniEvent): AppState {
         toolOutput: { ...state.toolOutput, [event.threadId]: { ...calls, [event.callId]: text.length > MAX_TOOL_OUTPUT ? text.slice(-MAX_TOOL_OUTPUT) : text } }
       }
     }
+    case 'tool-start':
+      return withLive(state, event.threadId, { ...liveOf(state, event.threadId), tool: { callId: event.callId, startedAt: Date.now() } })
     case 'question':
       return { ...state, questions: { ...state.questions, [event.threadId]: [...(state.questions[event.threadId] ?? []), event.request] } }
     case 'question-done':

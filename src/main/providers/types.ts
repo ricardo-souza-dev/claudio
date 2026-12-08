@@ -13,6 +13,8 @@ export type StreamEvent =
   /** Discard what was streamed so far: the turn is being issued again. */
   | { type: 'reset' }
   | { type: 'notice'; text: string }
+  /** Something arrived from the server, even if nothing to show (tool arguments, usage). Proves the stream is alive. */
+  | { type: 'alive' }
 
 export interface CompletionRequest {
   model: ModelInfo

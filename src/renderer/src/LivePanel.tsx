@@ -24,17 +24,17 @@ function Plan({ items, running }: { items: PlanItem[]; running: boolean }) {
 }
 
 /** What the run is doing right now, in a few words. */
-function activityOf(thread: Thread, live: LiveTurn | undefined, waiting: boolean): string {
-  if (waiting) return 'Aguardando você'
-  if (live?.text) return 'Escrevendo'
-  if (live?.reasoning) return 'Raciocinando'
+function activityOf(thread: Thread, live: LiveTurn | undefined, waiting: boolean): { label: string; callId?: string } {
+  if (waiting) return { label: 'Aguardando você' }
+  if (live?.text) return { label: 'Escrevendo' }
+  if (live?.reasoning) return { label: 'Raciocinando' }
 
   const assistant = thread.messages.findLast((message) => message.role === 'assistant')
   const results = thread.messages.at(-1)?.role === 'tool' ? thread.messages.at(-1)!.parts : []
   const answered = new Set(results.flatMap((part: Part) => (part.type === 'tool_result' ? [part.callId] : [])))
   const pending = assistant?.parts.find((part) => part.type === 'tool_call' && part.name !== PLAN_TOOL && !answered.has(part.id))
-  if (pending?.type === 'tool_call' && thread.messages.at(-1)?.role !== 'user') return `Executando ${shortToolName(pending.name)}`
-  return 'Pensando'
+  if (pending?.type === 'tool_call' && thread.messages.at(-1)?.role !== 'user') return { label: `Executando ${shortToolName(pending.name)}`, callId: pending.id }
+  return { label: 'Pensando' }
 }
 
 function RunStatus({ thread, live, waiting }: { thread: Thread; live: LiveTurn | undefined; waiting: boolean }) {
@@ -60,12 +60,21 @@ function RunStatus({ thread, live, waiting }: { thread: Thread; live: LiveTurn |
   const tokens = outputSinceLastUser(thread.messages) + Math.ceil(streamed / CHARS_PER_TOKEN)
   const until = paused.current.since ?? Math.max(now, Date.now() - 999)
   const elapsed = live?.startedAt ? formatElapsed(Math.max(0, until - live.startedAt - paused.current.total)) : null
+  const activity = activityOf(thread, live, waiting)
+  // The tool's own clock: the run's clock also counts the model and the calls before it.
+  const toolStartedAt = activity.callId && live?.tool?.callId === activity.callId ? live.tool.startedAt : null
+  const toolElapsed = toolStartedAt ? formatElapsed(Math.max(0, until - toolStartedAt)) : null
 
   return (
     <div className={`run-status${waiting ? '' : ' busy'}`} role="status">
       <span className="node small" aria-hidden />
-      <span className="run-activity">{activityOf(thread, live, waiting)}</span>
-      {elapsed && <span className="run-figure" title={tokens > 0 ? `${formatTokens(tokens)} tokens de saída` : undefined}>{elapsed}</span>}
+      <span className="run-activity">{activity.label}</span>
+      {toolElapsed && <span className="run-figure" title="Tempo desta ferramenta">{toolElapsed}</span>}
+      {elapsed && (
+        <span className="run-figure" title={['Tempo total desde a sua mensagem', tokens > 0 ? `${formatTokens(tokens)} tokens de saída` : ''].filter(Boolean).join(' · ')}>
+          {toolElapsed ? `total ${elapsed}` : elapsed}
+        </span>
+      )}
     </div>
   )
 }

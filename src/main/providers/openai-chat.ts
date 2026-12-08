@@ -115,6 +115,7 @@ export function createChatAdapter(connection: ProviderConnection): ProviderAdapt
         const pending = new Map<number, PendingCall>()
 
         for await (const chunk of stream) {
+          onEvent({ type: 'alive' })
           if (chunk.usage) {
             usage = {
               input: chunk.usage.prompt_tokens,

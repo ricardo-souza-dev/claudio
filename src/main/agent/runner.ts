@@ -55,7 +55,16 @@ export interface RunnerDeps {
    */
   projectCheck?(workspace: string): string | undefined
   runCheck?(command: string, workspace: string, signal: AbortSignal): Promise<{ content: string; isError?: boolean }>
+  /** How long a model may stay silent before its turn is given up. Defaults to STREAM_IDLE_MS. */
+  streamIdleMs?: number
 }
+
+/**
+ * Silence allowed from the model's server, counted from the request and reset by anything it sends.
+ * Generous on purpose: a local model reading a long prompt, or a reasoning model thinking without a
+ * summary, can go minutes without sending anything and still be working.
+ */
+export const STREAM_IDLE_MS = 5 * 60_000
 
 /** Fix-and-check rounds per run: enough for a model to fix what it broke, not enough to loop. */
 export const MAX_CHECK_ROUNDS = 2
@@ -256,7 +265,7 @@ export class Runner {
   }
 
   /** Streams one model turn. If the model turns out not to accept tools, reruns without them. */
-  private async streamTurn(options: TurnOptions): Promise<{ parts: Part[]; result?: Awaited<ReturnType<ProviderAdapter['stream']>>; toolsDropped: boolean }> {
+  private async streamTurn(options: TurnOptions): Promise<{ parts: Part[]; result?: Awaited<ReturnType<ProviderAdapter['stream']>>; toolsDropped: boolean; stalled?: boolean }> {
     const { info, adapter, system, tools, threadId, signal } = options
     let { messages, replayRaw, effort } = options
     let toolList = tools
@@ -266,10 +275,24 @@ export class Runner {
       let partialReasoning = ''
       const startedAt = Date.now()
       let firstTokenAt: number | null = null
+      // A server that stops sending without closing the connection would otherwise hold the run forever.
+      const turn = new AbortController()
+      const forwardAbort = (): void => turn.abort()
+      signal.addEventListener('abort', forwardAbort, { once: true })
+      let stalled = false
+      let idleTimer: NodeJS.Timeout | undefined
+      const stillAlive = (): void => {
+        clearTimeout(idleTimer)
+        idleTimer = setTimeout(() => {
+          stalled = true
+          turn.abort()
+        }, this.deps.streamIdleMs ?? STREAM_IDLE_MS)
+      }
       try {
         if (signal.aborted) throw new AbortedError()
         const loaded = this.deps.loadAttachments ? await this.deps.loadAttachments(messages, info) : messages
         if (signal.aborted) throw new AbortedError()
+        stillAlive()
         const result = await adapter.stream(
           {
             model: info,
@@ -278,9 +301,11 @@ export class Runner {
             tools: toolList.map(({ name, description, schema }) => ({ name, description, schema })),
             replayRaw,
             effort,
-            signal
+            signal: turn.signal
           },
           (event) => {
+            stillAlive()
+            if (event.type === 'alive') return
             if (event.type === 'text' || event.type === 'reasoning') {
               firstTokenAt ??= Date.now()
               if (event.type === 'text') partialText += event.text
@@ -300,11 +325,11 @@ export class Runner {
         }
         return { parts: result.parts, result, toolsDropped }
       } catch (error) {
-        if (error instanceof AbortedError || signal.aborted) {
+        if (error instanceof AbortedError || turn.signal.aborted) {
           const parts: Part[] = []
           if (partialReasoning) parts.push({ type: 'reasoning', text: partialReasoning })
           if (partialText) parts.push({ type: 'text', text: partialText })
-          return { parts, toolsDropped }
+          return { parts, toolsDropped, stalled: stalled && !signal.aborted }
         }
         if (error instanceof ProviderError && error.toolsUnsupported && toolList.length > 0) {
           toolList = []
@@ -323,6 +348,9 @@ export class Runner {
           continue
         }
         throw error
+      } finally {
+        clearTimeout(idleTimer)
+        signal.removeEventListener('abort', forwardAbort)
       }
     }
   }
@@ -376,6 +404,16 @@ export class Runner {
         signal
       })
       if (outcome.toolsDropped) turnTools = []
+
+      if (outcome.stalled) {
+        if (outcome.parts.length > 0) {
+          thread.messages.push(this.assistantMessage(outcome, ref, thread.id, false))
+          this.publish(thread)
+          await this.deps.save(thread)
+        }
+        const minutes = Math.round((this.deps.streamIdleMs ?? STREAM_IDLE_MS) / 60_000)
+        throw new ProviderError(`${info.label} ficou ${minutes > 0 ? `${minutes} min` : 'tempo demais'} sem enviar nada e a execução foi interrompida. Peça para continuar ou troque de modelo.`)
+      }
 
       const { result } = outcome
       if (outcome.parts.length === 0) {
@@ -582,6 +620,7 @@ export class Runner {
       pending += chunk
       timer ??= setTimeout(flush, TOOL_OUTPUT_FLUSH_MS)
     }
+    this.deps.emit({ type: 'tool-start', threadId, callId: call.id })
     const output: ToolResult = await tool.run(input, signal, onOutput).catch((error: Error) => ({ content: error.message, isError: true }))
     clearTimeout(timer)
     flush()

@@ -186,6 +186,7 @@ export function createGeminiAdapter(connection: ProviderConnection): ProviderAda
     }
 
     for await (const chunk of stream) {
+      onEvent({ type: 'alive' })
       if (chunk.promptFeedback?.blockReason) blocked = true
       if (chunk.usageMetadata) {
         usage = {

@@ -292,6 +292,8 @@ export type UniEvent =
   | { type: 'notice'; threadId: string; text: string }
   /** More output from a tool still running (a command), to append. Never stored nor sent to models. */
   | { type: 'tool-output'; threadId: string; callId: string; text: string }
+  /** A call cleared its checks and approval and began running. Screen only. */
+  | { type: 'tool-start'; threadId: string; callId: string }
   | { type: 'error'; threadId: string; text: string }
   | { type: 'mcp'; servers: McpStatus[] }
   | { type: 'models-changed' }
