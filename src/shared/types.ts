@@ -357,6 +357,10 @@ export interface RepoRef {
   path: string
   name: string
   kind: 'root' | 'submodule' | 'nested'
+  /** Another folder of a repository, on its own branch (`git worktree`). */
+  worktree?: boolean
+  /** The repository in this project the worktree belongs to, when it is one of them. */
+  worktreeOf?: string
 }
 
 export interface ProjectRepos {

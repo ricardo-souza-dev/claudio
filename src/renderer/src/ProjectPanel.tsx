@@ -1186,6 +1186,36 @@ function needsAttention(status: GitStatus | undefined): boolean {
 
 const KIND_LABELS: Record<RepoRef['kind'], string> = { root: 'Repositório principal', submodule: 'Submódulo', nested: 'Repositório nesta pasta' }
 
+/** The last part of a repository's path; the project's own name for its root. */
+const repoName = (repoPath: string): string => repoPath.slice(repoPath.lastIndexOf('/') + 1) || 'repositório principal'
+
+/** A repository and the worktrees it has in this project, shown beneath it as Git tools do. */
+interface RepoGroup {
+  repo: RepoRef
+  worktrees: RepoRef[]
+}
+
+/** "2 repositórios sem alterações", counting their worktrees when they have any. */
+function cleanLabel(groups: RepoGroup[]): string {
+  const worktrees = groups.reduce((sum, group) => sum + group.worktrees.length, 0)
+  const repos = groups.length === 1 ? '1 repositório' : `${groups.length} repositórios`
+  if (worktrees === 0) return `${repos} sem alterações`
+  return `${repos} e ${worktrees === 1 ? '1 worktree' : `${worktrees} worktrees`} sem alterações`
+}
+
+function groupRepos(repos: RepoRef[]): RepoGroup[] {
+  const owners = new Set(repos.filter((repo) => !repo.worktreeOf).map((repo) => repo.path))
+  const groups = new Map<string, RepoGroup>()
+  for (const repo of repos) {
+    if (repo.worktreeOf !== undefined && owners.has(repo.worktreeOf)) continue
+    groups.set(repo.path, { repo, worktrees: [] })
+  }
+  for (const repo of repos) {
+    if (repo.worktreeOf !== undefined) groups.get(repo.worktreeOf)?.worktrees.push(repo)
+  }
+  return [...groups.values()]
+}
+
 /** One repository, collapsible when the project has several. Only what is open keeps polling. */
 function RepoBlock({
   threadId,
@@ -1284,13 +1314,20 @@ function RepoBlock({
 
   const changes = status?.files.length ?? 0
   // The usual branch names say nothing: only a different one is worth the space.
-  const branch = status?.branch && !DEFAULT_BRANCHES.has(status.branch) ? status.branch : ''
+  // A worktree is there for its branch, so it always shows, whatever the name.
+  const branch = status?.branch && (repo.worktree || !DEFAULT_BRANCHES.has(status.branch)) ? status.branch : ''
+  const kind = repo.worktree ? (repo.worktreeOf !== undefined ? `Worktree de ${repoName(repo.worktreeOf)}` : 'Worktree') : KIND_LABELS[repo.kind]
   return (
-    <section ref={section} className={`repo-block${open ? ' open' : ''}`} aria-label={`Repositório ${repo.name}`} hidden={hidden}>
+    <section
+      ref={section}
+      className={`repo-block${open ? ' open' : ''}${repo.worktreeOf !== undefined ? ' worktree' : ''}`}
+      aria-label={repo.worktree ? `Worktree ${repo.name}` : `Repositório ${repo.name}`}
+      hidden={hidden}
+    >
       <div className="repo-head">
-        <button className="repo-toggle" aria-expanded={open} title={`${KIND_LABELS[repo.kind]}: ${repo.path || repo.name}`} onClick={() => setOpen(!open)}>
+        <button className="repo-toggle" aria-expanded={open} title={`${kind}: ${repo.path || repo.name}`} onClick={() => setOpen(!open)}>
           <ChevronRight size={12} className={`chevron${open ? ' rotated' : ''}`} aria-hidden />
-          <FolderIcon name={repo.name} open={false} repository />
+          {repo.worktree ? <BranchIcon size={14} className="repo-worktree-icon" aria-hidden /> : <FolderIcon name={repo.name} open={false} repository />}
           <span className="repo-name">{repo.name}</span>
           {changes > 0 && (
             <span className="panel-count" title={changes === 1 ? '1 arquivo alterado sem commit' : `${changes} arquivos alterados sem commit`}>
@@ -1432,13 +1469,26 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
     return true
   }, [found])
   const query = filter.trim().toLowerCase()
+  // A repository moves and folds together with its worktrees: they are one entry of the list.
+  const groups = groupRepos(repos)
+  const worktreeCount = repos.length - groups.length
   const isClean = (repo: RepoRef): boolean => repo.kind !== 'root' && !pinned.current.has(repo.path)
-  const cleanCount = repos.filter(isClean).length
+  const groupClean = (group: RepoGroup): boolean => isClean(group.repo) && group.worktrees.every(isClean)
+  const cleanCount = groups.filter(groupClean).length
   const folding = !query && cleanCount >= FOLD_CLEAN_FROM
   // Stable within each group: the main repository, then those with work, then the rest.
-  const ordered = folding ? [...repos.filter((repo) => !isClean(repo)), ...repos.filter(isClean)] : repos
-  const hiddenRepo = (repo: RepoRef): boolean => (query ? !repo.name.toLowerCase().includes(query) : folding && !showClean && isClean(repo))
-  const firstClean = folding ? ordered.find(isClean) : undefined
+  const orderedGroups = folding ? [...groups.filter((group) => !groupClean(group)), ...groups.filter(groupClean)] : groups
+  const ordered = orderedGroups.flatMap((group) => [group.repo, ...group.worktrees])
+  // The filter also finds a worktree by its branch, the name people know it by.
+  const matches = (repo: RepoRef): boolean => repo.name.toLowerCase().includes(query) || (statuses[repo.path]?.branch ?? '').toLowerCase().includes(query)
+  const groupOf = (repo: RepoRef): RepoGroup => groups.find((group) => group.repo === repo || group.worktrees.includes(repo)) ?? { repo, worktrees: [] }
+  const hiddenRepo = (repo: RepoRef): boolean => {
+    const group = groupOf(repo)
+    // A matching worktree brings its repository along, for context.
+    if (query) return group.repo === repo ? !matches(repo) && !group.worktrees.some(matches) : !matches(repo) && !matches(group.repo)
+    return folding && !showClean && groupClean(group)
+  }
+  const firstClean = folding ? orderedGroups.find(groupClean)?.repo : undefined
   const activeTab = hasGit || tab === 'activity' ? tab : 'files'
   const changes = repos.reduce((sum, repo) => sum + (statuses[repo.path]?.files.length ?? 0), 0)
   const missing = found?.uninitializedSubmodules ?? []
@@ -1521,7 +1571,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           <input
             type="search"
             aria-label="Filtrar repositórios"
-            placeholder={`Filtrar ${repos.length} repositórios`}
+            placeholder={worktreeCount > 0 ? `Filtrar ${groups.length} repositórios e ${worktreeCount} worktrees` : `Filtrar ${repos.length} repositórios`}
             spellCheck={false}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
@@ -1545,7 +1595,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
                 <button key="fold" className="repo-fold" aria-expanded={showClean} onClick={() => setShowClean(!showClean)}>
                   <ChevronRight size={12} className={`chevron${showClean ? ' rotated' : ''}`} aria-hidden />
                   <CheckCircle2 size={13} aria-hidden />
-                  <span>{cleanCount === 1 ? '1 repositório sem alterações' : `${cleanCount} repositórios sem alterações`}</span>
+                  <span>{cleanLabel(orderedGroups.filter(groupClean))}</span>
                 </button>,
                 block
               ]

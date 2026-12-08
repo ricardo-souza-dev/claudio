@@ -545,6 +545,18 @@ button:disabled {
   padding-left: 11px;
   border-left: 1px solid color-mix(in srgb, var(--rule) 60%, transparent);
 }
+/* A worktree hangs from its repository, one level in, on the same guide line as an open body. */
+.repo-block.worktree {
+  margin-left: 9px;
+  padding-left: 8px;
+  border-left: 1px solid color-mix(in srgb, var(--rule) 60%, transparent);
+}
+.repo-block + .repo-block.worktree {
+  border-top: 0;
+}
+.repo-worktree-icon {
+  color: var(--ink-3);
+}
 /* Light at rest, like a row of the list; the border shows while typing. */
 .repo-filter {
   display: flex;

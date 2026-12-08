@@ -164,7 +164,41 @@ export async function discoverRepositories(root: string): Promise<ProjectRepos> 
   await scan(root, 1)
 
   const repos = [...found.values()].sort((a, b) => a.path.localeCompare(b.path))
+  await markWorktrees(root, repos)
   return { repos, uninitializedSubmodules: uninitialized }
+}
+
+/** Paths compared as the file system does: Windows ignores case. */
+const samePath = (value: string): string => {
+  const resolved = path.resolve(value)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+/**
+ * A worktree is another folder of a repository, on another branch: its Git folder sits under
+ * the repository's own, which `--git-common-dir` names. It is marked, and tied to its
+ * repository when that one is in the project too, so the panel can show it beneath it.
+ */
+async function markWorktrees(root: string, repos: RepoRef[]): Promise<void> {
+  const dirs = await Promise.all(
+    repos.map(async (repo) => {
+      const output = await run('git', ['-C', path.join(root, repo.path), 'rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root).catch(() => '')
+      const [gitDir, commonDir] = output.split('\n').map((line) => line.trim())
+      return gitDir && commonDir ? { gitDir: samePath(gitDir), commonDir: samePath(commonDir) } : null
+    })
+  )
+  const owners = new Map<string, string>()
+  repos.forEach((repo, index) => {
+    const dir = dirs[index]
+    if (dir && dir.gitDir === dir.commonDir) owners.set(dir.gitDir, repo.path)
+  })
+  repos.forEach((repo, index) => {
+    const dir = dirs[index]
+    if (!dir || dir.gitDir === dir.commonDir) return
+    repo.worktree = true
+    const owner = owners.get(dir.commonDir)
+    if (owner !== undefined && owner !== repo.path) repo.worktreeOf = owner
+  })
 }
 
 /** Everything the project panel does with Git, with arguments never passing through a shell. */
