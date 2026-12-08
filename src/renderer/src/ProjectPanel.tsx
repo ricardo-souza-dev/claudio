@@ -78,7 +78,11 @@ export function Viewer({ threadId, viewing, onClose }: { threadId: string; viewi
       viewing.kind === 'diff'
         ? api.project.diff(threadId, viewing.repo, viewing.path, viewing.staged).then((text) => !cancelled && setDiff(text))
         : api.project.read(threadId, viewing.path).then((content) => !cancelled && setFile(content))
-    load.catch((error: unknown) => !cancelled && setProblem(remoteErrorMessage(error)))
+    load.catch((error: unknown) => {
+      // A link in a message can name a file that was never written, or was removed since.
+      const message = remoteErrorMessage(error)
+      if (!cancelled) setProblem(message.includes('ENOENT') ? 'Este arquivo não existe (mais) no projeto.' : message)
+    })
     return () => {
       cancelled = true
     }

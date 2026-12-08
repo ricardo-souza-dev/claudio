@@ -141,6 +141,14 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - O Runner usa `viewOf(thread)` a cada passo e `compact()` segura o mesmo bloqueio de uma execução. O resumo é escrito sem ferramentas, com a conversa como dado (nunca instrução). O custo da chamada entra em `summarizeUsage`, e o medidor mostra uma estimativa do contexto até a próxima resposta real.
 - Hoje é só manual (botão no medidor de contexto) e com o modelo escolhido pela pessoa. Compactar sozinho e usar um modelo barato ficam para depois. **A qualidade do resumo não foi verificada com modelo real.**
 
+### Verificação do projeto
+
+- `prefs.projectChecks` guarda um comando por projeto, com a pasta exatamente como `thread.workspace` a guarda (sem normalizar: os dois lados leem do mesmo campo). A pessoa digita no painel do projeto (escudo no cabeçalho, `CheckSettings`), com sugestões de `suggestChecks` (`project.ts`), que só lê manifestos e nunca executa nada.
+- O Runner (`checkProject`) roda o comando **quando o modelo responde sem chamar ferramentas e algum arquivo mudou desde a última verificação** (`executeCalls` devolve quantas alterações houve). Não roda nos modos Plano e Somente leitura. Usa `runCommand` com 5 minutos de limite. Roda sem aprovação porque o comando foi escrito pela pessoa.
+- Se falhar, entra uma mensagem `user` só com `appContext: 'check'` (`checkFeedback`, em inglês), e o laço continua. No máximo `MAX_CHECK_ROUNDS` (2) rodadas por execução; depois disso, só um aviso. Cada rodada conta nos 40 passos.
+- `isAppMessage` (`shared/types.ts`) marca essas mensagens: elas **não abrem tarefa** (desfazer por tarefa e Gastos ignoram) e aparecem como uma linha "Verificação do projeto falhou" no fluxo do agente, não como mensagem da pessoa. O registro de atividade ganha `type: 'check'` (comando, passou, rodada, duração), nunca a saída.
+- **Não verificado:** um modelo real lendo a falha e corrigindo. O teste usa o servidor simulado, que obedece ao texto da saída.
+
 ### Registro de atividade
 
 - Um arquivo `activity/<threadId>.jsonl` por conversa, só de acréscimo, fora do JSON da conversa e **nunca enviado a modelos**. Desenho em `docs/adr-0001-registro-de-atividade.md`.

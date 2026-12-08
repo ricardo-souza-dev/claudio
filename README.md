@@ -53,6 +53,10 @@ Atalhos: `Ctrl+K` troca de modelo, `Ctrl+N` abre uma conversa nova, `Enter` envi
 - **Medidor de contexto:** mostra quanto do limite já foi usado. Ao clicar, traz tokens de entrada, saída e cache, além do custo estimado. Limites e preços vêm do [models.dev](https://models.dev) e podem variar.
 - **Execução:** tempo, tokens, lista de tarefas e fila de mensagens ficam sempre à vista. Enquanto um comando do agente roda, as últimas linhas que ele imprime aparecem ao vivo na conversa.
 
+### Verificação do projeto
+
+No painel do projeto, o escudo ao lado de **Projeto** define um comando que roda sempre que o agente termina uma resposta depois de editar arquivos, como `npm run typecheck`, `npm run lint` ou `cargo check`. O Claudio sugere comandos lidos do próprio projeto (`package.json`, `Cargo.toml`, `go.mod`...). Se a verificação falhar, a saída volta para o modelo corrigir, até 2 vezes por execução, e aparece na conversa como "Verificação do projeto falhou", com a saída ao clicar. Ela não roda no modo Plano, nem quando nada foi editado. O comando é seu, então roda sem pedir confirmação. Deixe vazio para desligar.
+
 ### Modos de permissão
 
 O menu **Modo**, abaixo da mensagem, oferece:
