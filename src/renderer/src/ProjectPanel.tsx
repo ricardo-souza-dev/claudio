@@ -185,6 +185,39 @@ function ChangeRow({ file, staged, onOpen, onAct }: { file: GitFile; staged: boo
   )
 }
 
+/**
+ * Discards every change that the row's own button could discard: submodules and conflicts
+ * stay, for the same reasons. Asks once, with the count, because it can't be undone.
+ */
+function DiscardAll({ files, onAct }: { files: GitFile[]; onAct(action: GitAction): void }) {
+  const [confirming, setConfirming] = useState(false)
+  const paths = files.filter((file) => !file.submodule && !file.conflicted).map((file) => file.path)
+  if (paths.length === 0) return null
+  const what = paths.length === 1 ? '1 alteração' : `${paths.length} alterações`
+  return confirming ? (
+    <button
+      className="panel-link git-confirm"
+      autoFocus
+      aria-label={`Confirmar: descartar ${what}`}
+      onBlur={() => setConfirming(false)}
+      onClick={() => {
+        setConfirming(false)
+        onAct({ type: 'discard', paths })
+      }}
+    >
+      Descartar {what}?
+    </button>
+  ) : (
+    <button
+      className="panel-link"
+      title={paths.length < files.length ? 'Submódulos e conflitos ficam como estão' : 'Não dá para desfazer'}
+      onClick={() => setConfirming(true)}
+    >
+      Descartar todas
+    </button>
+  )
+}
+
 function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId: string; repo: string; status: GitStatus; onStatus(status: GitStatus): void; onError(message: string | null): void }) {
   const [listing, setListing] = useState<PrListing | null>(null)
   const [creating, setCreating] = useState(false)
@@ -862,7 +895,14 @@ function GitTab({
         </Section>
       )}
 
-      <Section title="Alterações" count={changed.length} actions={changed.length > 0 ? <button className="panel-link" onClick={() => void act({ type: 'stage', paths: changed.map((file) => file.path) })}>Preparar todas</button> : undefined}>
+      <Section title="Alterações" count={changed.length} actions={
+          changed.length > 0 ? (
+            <span className="panel-section-actions panel-links">
+              <DiscardAll files={changed} onAct={(action) => void act(action)} />
+              <button className="panel-link" onClick={() => void act({ type: 'stage', paths: changed.map((file) => file.path) })}>Preparar todas</button>
+            </span>
+          ) : undefined
+        }>
         {changed.length === 0 ? (
           <div className="git-clean">
             <CheckCircle2 size={18} aria-hidden />

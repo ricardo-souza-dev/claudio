@@ -1,9 +1,9 @@
-import { Bug, ChevronRight, FlaskConical, Folder, FolderTree, GitBranch, GitCompare, Lightbulb } from 'lucide-react'
+import { Bug, ChevronRight, FlaskConical, Folder, FolderTree, GitBranch, GitCompare, Lightbulb, Palette } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { GitStatus } from '../../shared/types'
 import { folderName } from './format'
 import { api } from './store'
-import { instructionFilesIn, toolCountLabel, welcomeStarters, type StarterIcon } from './starters'
+import { designSystemStarter, foldersToInspect, instructionFilesIn, toolCountLabel, welcomeStarters, type StarterIcon } from './starters'
 
 /** The app icon, sitting on the conversation's line: the thread starts here. Decorative. */
 export function ThreadMark() {
@@ -32,7 +32,8 @@ const STARTER_ICONS: Record<StarterIcon, ReactNode> = {
   changes: <GitCompare size={15} aria-hidden />,
   bug: <Bug size={15} aria-hidden />,
   tests: <FlaskConical size={15} aria-hidden />,
-  plan: <Lightbulb size={15} aria-hidden />
+  plan: <Lightbulb size={15} aria-hidden />,
+  design: <Palette size={18} aria-hidden />
 }
 
 /** The empty conversation: where it starts, in which project, and a few ways to begin. */
@@ -48,15 +49,32 @@ export function Welcome({ threadId, workspace, toolCount, canStart, children, on
   onStarter(text: string): void
 }) {
   const [git, setGit] = useState<GitStatus | null>(null)
-  const [instructions, setInstructions] = useState<string[]>([])
+  // The root's entries, null until they arrive, and those one folder down.
+  const [entries, setEntries] = useState<string[] | null>(null)
+  const [nested, setNested] = useState<string[]>([])
 
   useEffect(() => {
     let cancelled = false
+    // The folders are opened once per project; the root is read again on focus.
+    let inspected = false
     setGit(null)
-    setInstructions([])
+    setEntries(null)
+    setNested([])
+    const inspect = (list: string[]): void => {
+      inspected = true
+      const folders = foldersToInspect(list)
+      void Promise.all(folders.map((folder) => api.project.directory(threadId, folder).catch(() => [] as string[])))
+        .then((lists) => !cancelled && setNested(lists.flat()))
+    }
     const load = (): void => {
       void api.project.git(threadId, '').then((status) => !cancelled && setGit(status)).catch(() => undefined)
-      void api.project.directory(threadId, '').then((entries) => !cancelled && setInstructions(instructionFilesIn(entries))).catch(() => undefined)
+      void api.project.directory(threadId, '')
+        .then((list) => {
+          if (cancelled) return
+          setEntries(list)
+          if (!inspected) inspect(list)
+        })
+        .catch(() => undefined)
     }
     load()
     // Coming back from an editor or a terminal, the changes may be different.
@@ -68,7 +86,10 @@ export function Welcome({ threadId, workspace, toolCount, canStart, children, on
   }, [threadId, workspace])
 
   const branch = git?.isRepo ? git.branch : null
-  const starters = welcomeStarters(git?.isRepo ? git.files.length : null)
+  const changes = git?.isRepo ? git.files.length : null
+  const starters = welcomeStarters(changes)
+  const instructions = entries ? instructionFilesIn(entries) : []
+  const design = designSystemStarter(entries, nested)
 
   return (
     <WelcomeLayout>
@@ -96,6 +117,19 @@ export function Welcome({ threadId, workspace, toolCount, canStart, children, on
               <ChevronRight size={14} className="welcome-starter-go" aria-hidden />
             </button>
           ))}
+          {design && (
+            <button className="welcome-starter welcome-feature" onClick={() => onStarter(design.text)}>
+              <span className="welcome-feature-tile">{STARTER_ICONS[design.icon]}</span>
+              <span className="welcome-feature-text">
+                <span className="welcome-feature-title">{design.label}</span>
+                <span className="welcome-feature-description">{design.description}</span>
+              </span>
+              <span className="welcome-feature-outputs" aria-hidden>
+                {design.outputs.map((name) => <code key={name}>{name}</code>)}
+              </span>
+              <ChevronRight size={14} className="welcome-starter-go" aria-hidden />
+            </button>
+          )}
         </div>
       )}
     </WelcomeLayout>

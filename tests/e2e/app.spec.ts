@@ -305,8 +305,11 @@ test('welcome: the thread starts at the mark, with the project context and ways 
   const heading = page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })
   const context = page.locator('.welcome-context')
   // By class, so the ones a short window hides still count.
-  const starters = page.locator('.welcome-starter')
-  await expect(page.getByRole('group', { name: 'Sugestões para começar' }).getByRole('button')).toHaveCount(4)
+  const starters = page.locator('.welcome-starter:not(.welcome-feature)')
+  // A project with only instructions in it is about to be built: it is offered a design system too.
+  const design = page.locator('.welcome-feature')
+  await expect(page.getByRole('group', { name: 'Sugestões para começar' }).getByRole('button')).toHaveCount(5)
+  await expect(design).toContainText('Crie o design system do projeto')
   const box = page.getByLabel('Mensagem', { exact: true })
 
   await expect(context).toContainText(path.basename(workspace))
@@ -340,6 +343,17 @@ test('welcome: the thread starts at the mark, with the project context and ways 
       const lastBounds = await starters.nth(visible - 1).boundingBox()
       expect(lastBounds).not.toBeNull()
       expect(lastBounds!.y + lastBounds!.height).toBeLessThan(composerBounds!.y)
+      // The design system card takes its own row below them, and a short window leaves it out.
+      if (size.height < 700) {
+        await expect(design).toBeHidden()
+      } else {
+        await expect(design).toBeVisible()
+        const designBounds = await design.boundingBox()
+        const groupBounds = await page.getByRole('group', { name: 'Sugestões para começar' }).boundingBox()
+        expect(designBounds!.y).toBeGreaterThan(lastBounds!.y + lastBounds!.height)
+        expect(Math.abs(designBounds!.width - groupBounds!.width)).toBeLessThan(1.5)
+        expect(designBounds!.y + designBounds!.height).toBeLessThan(composerBounds!.y)
+      }
       await shot(page, `welcome-${theme}-${size.width}`)
     }
   }
@@ -363,6 +377,20 @@ test('welcome: the thread starts at the mark, with the project context and ways 
   await box.fill('Antes de tudo:')
   await starters.nth(2).click()
   await expect(box).toHaveValue('Antes de tudo:\n\nEncontre a causa deste erro no código antes de propor uma correção. O erro: ')
+
+  // The design system card fills the box with the whole request, rules included, and waits.
+  await box.fill('')
+  await design.click()
+  await expect(box).toHaveValue(/^Crie o design system deste projeto\.\n\n1\. /)
+  await expect(box).toHaveValue(/prototypes\/design-system\.html/)
+  await expect(box).toHaveValue(/O acabamento é premium/)
+  await expect(box).toBeFocused()
+  await expect(heading).toBeVisible()
+  // Once the project has a DESIGN.md, the card is gone the next time the window gets focus.
+  await writeFile(path.join(workspace, 'DESIGN.md'), '---\nname: Teste\n---\n')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(design).toHaveCount(0)
+  await expect(starters).toHaveCount(4)
 
   await send(page, 'Olá')
   await expect(mark).toHaveCount(0)
