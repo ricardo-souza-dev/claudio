@@ -390,6 +390,7 @@ async function start(): Promise<void> {
     await openPrototype(threadId, await workspaceOf(threadId), file, {
       icon: ICON,
       background: palette().background,
+      barPreload: join(__dirname, '../preload/prototype-bar.js'),
       // The request waits in the message box: the person reviews it before anything is sent.
       onImplement: (target, prototype) => {
         void (async () => {
