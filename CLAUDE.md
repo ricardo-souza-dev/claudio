@@ -93,6 +93,7 @@ Estas decisões não são óbvias lendo o código, e quebrá-las causa falhas s�
 ### Projeto
 
 - **Toda conversa tem uma pasta de projeto, e o Git é opcional.** O processo principal recusa enviar mensagem sem projeto. Conversas antigas sem pasta continuam legíveis, mas não podem seguir.
+- **Clonar para começar:** a tela de escolha também clona um repositório (`cloneRepository` em `git.ts`). Só aceita endereços HTTPS, SSH e `file://` (nunca `ext::` ou algo que comece com `-`), a pessoa escolhe a pasta onde ele fica, o endereço vai depois de `--` e nunca sobrescreve uma pasta existente. Credenciais no endereço são removidas da mensagem de erro. **Não verificado:** clonar de um GitHub real, inclusive repositório privado (depende do gerenciador de credenciais do Git, porque `GIT_TERMINAL_PROMPT=0`).
 - **Uma subpasta de repositório abre a raiz dele,** porque o contexto é o projeto inteiro.
 - **O modelo começa sabendo do projeto:** pasta, branch, endereço do repositório sem credenciais, nomes de arquivos de dois níveis e README (`describeProject`). O conteúdo do código só chega pelas ferramentas.
 

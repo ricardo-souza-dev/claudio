@@ -35,7 +35,7 @@ describe('clonar repositório', () => {
     const url = pathToFileURL(source).href
     const target = await cloneRepository(url, parent)
     expect(target).toBe(path.join(parent, path.basename(source)))
-    expect(await readFile(path.join(target, 'README.md'), 'utf8')).toBe('oi\n')
+    expect(await readFile(path.join(target, 'README.md'), 'utf8')).toMatch(/^oi\r?\n$/)
     await expect(cloneRepository(url, parent)).rejects.toThrow('Já existe uma pasta')
   })
 

@@ -2316,7 +2316,7 @@ test('a project can start from a cloned repository', async () => {
   await address.fill(pathToFileURL(source).href)
   await page.getByRole('button', { name: 'Clonar', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })).toBeVisible({ timeout: 30_000 })
-  expect(await readFile(path.join(parent, path.basename(source), 'LEIAME.md'), 'utf8')).toBe('clonado\n')
+  expect(await readFile(path.join(parent, path.basename(source), 'LEIAME.md'), 'utf8')).toMatch(/^clonado\r?\n$/)
   expect(problems).toEqual([])
   await app.close()
 })
