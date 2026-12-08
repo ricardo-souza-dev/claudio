@@ -5,6 +5,12 @@ on:
   # "Run workflow" on main: uses the version in package.json and creates the tag itself,
   # but only after the checks and the build pass.
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Destino do instalador depois de pronto. Rascunho: você confere e publica. Pré-lançamento: publica fora do canal do atualizador. Versão normal: publica e o app instalado passa a oferecê-la.'
+        type: choice
+        options: [rascunho, pre-lancamento, versao-normal]
+        default: rascunho
 permissions:
   contents: read
 concurrency:
@@ -65,6 +71,13 @@ jobs:
         run: ./scripts/upload-release.ps1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publicar (só no disparo manual, se não for rascunho)
+        if: github.event_name == 'workflow_dispatch' && inputs.publicar != 'rascunho'
+        shell: pwsh
+        run: ./scripts/publish-release.ps1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_MODE: ${{ inputs.publicar }}
       - uses: actions/upload-artifact@v4
         with:
           name: claudio-windows-x64

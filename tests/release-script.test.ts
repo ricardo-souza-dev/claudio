@@ -39,6 +39,21 @@ it('can be started by hand on main, and creates the tag only after the checks an
   expect(await readFile('scripts/upload-release.ps1', 'utf8')).toContain('$env:RELEASE_TAG')
 })
 
+it('publishes only when started by hand with a destination, after the draft has its files', async () => {
+  const workflow = await readFile('.github/workflows/release.yml', 'utf8')
+  const publisher = await readFile('scripts/publish-release.ps1', 'utf8')
+  // The safe choice is the default, and a pushed tag never publishes.
+  expect(workflow).toMatch(/options: \[rascunho, pre-lancamento, versao-normal\]\s+default: rascunho/)
+  expect(workflow).toContain("if: github.event_name == 'workflow_dispatch' && inputs.publicar != 'rascunho'")
+  expect(workflow.indexOf('run: ./scripts/upload-release.ps1')).toBeLessThan(workflow.indexOf('run: ./scripts/publish-release.ps1'))
+  // Only one draft, with the three files, becomes public; nothing published is touched.
+  expect(publisher).toContain('$releases.Count -ne 1')
+  expect(publisher).toContain('!$release.draft -or $release.prerelease')
+  expect(publisher).toContain("'pre-lancamento'")
+  expect(publisher).not.toContain('--clobber')
+  expect(publisher).not.toContain('--method DELETE')
+})
+
 // Exercise the real Windows PowerShell 5.1 parser and control flow, never GitHub or git pushes.
 describe.skipIf(process.platform !== 'win32')('Windows release script', () => {
   let root: string
