@@ -2346,7 +2346,8 @@ test('conversation management: new, switch, delete, shortcuts, narrow window, li
 test('update settings show installed version without network access in development', async () => {
   const { app, page } = await launch()
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
-  await page.getByRole('button', { name: 'Atualizações', exact: true }).click()
+  // Updates live in the General tab.
+  await page.getByRole('button', { name: 'Geral', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Atualizações', exact: true })).toBeVisible()
   await expect(page.getByText('Nesta execução de desenvolvimento', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Verificar atualizações', exact: true })).toHaveCount(0)
@@ -2418,7 +2419,8 @@ test('spending tab totals saved conversations by period and by project', async (
   await idle(page)
 
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
-  await page.getByRole('button', { name: 'Gastos', exact: true }).click()
+  // Spending sits at the top of the Costs tab.
+  await page.getByRole('button', { name: 'Custos', exact: true }).click()
   const days = page.getByRole('table', { name: 'Gastos por período' })
   await expect(days.getByRole('row', { name: /Hoje/ })).toContainText('2 resp.')
   await expect(days.getByRole('row', { name: /Hoje/ })).toContainText('US$')

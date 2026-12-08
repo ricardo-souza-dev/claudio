@@ -124,7 +124,7 @@ function PlanComparison({ spent, prefs, onPrefs, now }: { spent: Spend; prefs: P
   )
 }
 
-/** What was spent, from the saved conversations: by day, week or month, by project folder and by task. */
+/** What was spent, from the saved conversations: by day, week or month, by project folder and by task. Shown at the top of Custos. */
 export function SpendingTab({ models, prefs, onPrefs }: { models: ModelInfo[]; prefs: Preferences; onPrefs(patch: Partial<Preferences>): Promise<void> | void }) {
   const [data, setData] = useState<SpendData | null>(null)
   const [period, setPeriod] = useState<Period>('day')
@@ -144,7 +144,7 @@ export function SpendingTab({ models, prefs, onPrefs }: { models: ModelInfo[]; p
   const total = totalOf(buckets)
 
   if (failed) return <p className="result failed">Não foi possível ler as conversas salvas.</p>
-  if (!data || !tasks) return <p className="panel-empty">Carregando…</p>
+  if (!data || !tasks) return <div className="spend-hero loading" aria-label="Carregando gastos" />
 
   const range = RANGE[period]
   // The current period always shows; empty older ones are already visible in the chart.
@@ -159,8 +159,8 @@ export function SpendingTab({ models, prefs, onPrefs }: { models: ModelInfo[]; p
     <div className="spending">
       <div className="spend-title">
         <div>
-          <h2>Gastos</h2>
-          <p className="lede">Estimativa a partir das conversas salvas neste computador.</p>
+          <h3>Gastos</h3>
+          <p className="hint">Estimativa a partir das conversas salvas neste computador.</p>
         </div>
         <div className="segmented" role="group" aria-label="Período">
           {PERIODS.map(([id, label]) => (
@@ -281,8 +281,8 @@ export function SpendingTab({ models, prefs, onPrefs }: { models: ModelInfo[]; p
       <PlanComparison spent={thisMonth} prefs={prefs} onPrefs={onPrefs} now={now} />
 
       <p className="spend-footnote">
-        Os preços de hoje (incluindo os que você digitou em Custos) são aplicados a respostas antigas. Não é uma fatura: confira no painel de cada provedor.
-        {total.unpriced > 0 && ` “Parcial”: ${total.unpriced} respostas são de modelos sem preço conhecido. Informe o preço em Custos para incluí-las.`}
+        Os preços de hoje (incluindo os que você digitou em Preços dos modelos, abaixo) são aplicados a respostas antigas. Não é uma fatura: confira no painel de cada provedor.
+        {total.unpriced > 0 && ` “Parcial”: ${total.unpriced} respostas são de modelos sem preço conhecido. Informe o preço em Preços dos modelos, abaixo, para incluí-las.`}
       </p>
     </div>
   )

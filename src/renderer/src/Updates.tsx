@@ -25,7 +25,8 @@ const PROMISES = [
   { icon: Hourglass, title: 'Espera os agentes', text: 'A instalação é recusada enquanto alguma conversa estiver trabalhando.' }
 ]
 
-export function Updates({ compact = false }: { compact?: boolean }) {
+/** `compact`: the banner in the sidebar, only when there is something to do. `embedded`: a section of Ajustes → Geral. */
+export function Updates({ compact = false, embedded = false }: { compact?: boolean; embedded?: boolean }) {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -52,8 +53,8 @@ export function Updates({ compact = false }: { compact?: boolean }) {
 
   return (
     <section className="update-settings" aria-label="Atualizações">
-      <h2>Atualizações</h2>
-      <p className="lede">O Claudio procura versões novas ao abrir e a cada seis horas, direto nas versões publicadas no GitHub.</p>
+      {embedded ? <h3>Atualizações</h3> : <h2>Atualizações</h2>}
+      <p className={embedded ? 'hint' : 'lede'}>O Claudio procura versões novas ao abrir e a cada seis horas, direto nas versões publicadas no GitHub.</p>
       {status ? <UpdateCard status={status} run={run} /> : !error && <div className="update-card loading" aria-hidden />}
       {error && <p className="update-alert" role="alert">{error}</p>}
       <ul className="update-promises">
