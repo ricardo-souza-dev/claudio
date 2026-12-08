@@ -1,6 +1,7 @@
 import { AlertTriangle, Check, ChevronRight, FileText, Loader2, RotateCcw, Shuffle } from 'lucide-react'
 import { memo, useCallback, useEffect,useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
+  ASK_TOOL,
   PLAN_TOOL,
   sameModel,
   type ApprovalDecision,
@@ -10,6 +11,7 @@ import {
   type ModelInfo,
   type ModelRef,
   type Part,
+  type Question,
   type QuestionAnswer,
   type QuestionRequest,
   type Thread,
@@ -147,41 +149,127 @@ function QuestionCard({ threadId, request }: { threadId: string; request: Questi
     setChosen((all) => all.map((labels, i) => (i !== index ? labels : multiple ? (labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label]) : [label])))
   }
   return (
-    <div className="approval question-card" role="group" aria-label="Perguntas do modelo">
+    <div className="question-card" role="group" aria-label="Perguntas do modelo">
       {request.questions.map((question, index) => (
         <div key={index} className="question">
-          <div className="approval-title">{question.question}</div>
-          <div className="approval-actions">
-            {question.options.map((option) => (
-              <button
-                key={option.label}
-                className={`button${chosen[index].includes(option.label) ? ' primary' : ''}`}
-                aria-pressed={instant ? undefined : chosen[index].includes(option.label)}
-                title={option.description}
-                onClick={() => pick(index, option.label, question.multiple === true)}
-              >
-                {option.label}
-              </button>
-            ))}
+          <div className="question-title">
+            {request.questions.length > 1 && <span className="question-step">{index + 1} de {request.questions.length}</span>}
+            {question.question}
+          </div>
+          {question.multiple && <div className="question-hint">Escolha uma ou mais</div>}
+          <div className="question-options">
+            {question.options.map((option, optionIndex) => {
+              const selected = chosen[index].includes(option.label)
+              return (
+                <button
+                  key={option.label}
+                  className={`question-option${selected ? ' selected' : ''}`}
+                  aria-label={option.label}
+                  aria-description={option.description}
+                  aria-pressed={instant ? undefined : selected}
+                  onClick={() => pick(index, option.label, question.multiple === true)}
+                >
+                  <span className={`question-marker${question.multiple ? ' square' : ''}`} aria-hidden>
+                    {selected ? <Check size={12} strokeWidth={2.5} /> : question.multiple ? null : optionIndex + 1}
+                  </span>
+                  <span className="question-text">
+                    <span className="question-label">{option.label}</span>
+                    {option.description && <span className="question-description">{option.description}</span>}
+                  </span>
+                </button>
+              )
+            })}
           </div>
           <input
-            className="panel-input"
+            className="panel-input question-own"
             aria-label={`Outra resposta: ${question.question}`}
-            placeholder="Outra resposta"
+            placeholder="Ou escreva sua resposta…"
             value={own[index]}
             onChange={(event) => setOwn((all) => all.map((text, i) => (i === index ? event.target.value : text)))}
             onKeyDown={(event) => event.key === 'Enter' && complete && send(answers())}
           />
         </div>
       ))}
-      <div className="approval-actions">
-        <button className="button primary" disabled={!complete} onClick={() => send(answers())}>
-          Responder
-        </button>
+      <div className="question-actions">
         <button className="button quiet" onClick={() => send(null)}>
           Pular
         </button>
+        {(!instant || own[0].trim()) && (
+          <button className="button primary" disabled={!complete} onClick={() => send(answers())}>
+            Responder
+          </button>
+        )}
       </div>
+    </div>
+  )
+}
+
+const SKIPPED_PREFIX = 'O usuário pulou'
+const OWN_WORDS = 'nas palavras do usuário: '
+
+/** Reads back the answers from the text describeAnswers wrote, one per question. */
+function answerTexts(questions: Question[], content: string): string[] {
+  const marker = '\nResposta: '
+  let cursor = 0
+  return questions.map((question, index) => {
+    const start = content.indexOf(`${question.question}${marker}`, cursor)
+    if (start < 0) return ''
+    const from = start + question.question.length + marker.length
+    const next = questions[index + 1]
+    const found = next ? content.indexOf(`\n\n${next.question}${marker}`, from) : -1
+    const end = found < 0 ? content.length : found
+    cursor = end
+    return content.slice(from, end).trim()
+  })
+}
+
+function AnswerText({ text }: { text: string }) {
+  if (!text || text === 'sem resposta') return <span className="question-answer none">Sem resposta</span>
+  const at = text.indexOf(OWN_WORDS)
+  const picked = at < 0 ? text : text.slice(0, at).replace(/;\s*$/, '')
+  const own = at < 0 ? '' : text.slice(at + OWN_WORDS.length)
+  return (
+    <span className="question-answer">
+      {picked}
+      {picked && own && ' · '}
+      {own && <q>{own}</q>}
+    </span>
+  )
+}
+
+function isQuestionList(input: unknown): input is { questions: Question[] } {
+  const questions = (input as { questions?: unknown } | null)?.questions
+  return Array.isArray(questions) && questions.every((q) => typeof q?.question === 'string' && Array.isArray(q?.options))
+}
+
+/** The model's questions in the transcript: the card while it waits, then what was answered. */
+function QuestionBlock({ call, result, request, threadId, running }: { call: ToolCallPart; result: ToolResultPart | undefined; request: QuestionRequest | undefined; threadId: string; running: boolean }) {
+  if (request) return <QuestionCard threadId={threadId} request={request} />
+  const { questions } = call.input as { questions: Question[] }
+  const skipped = result && !result.isError && result.content.startsWith(SKIPPED_PREFIX)
+  const answered = result && !result.isError && !skipped
+  const texts = answered ? answerTexts(questions, result.content) : []
+  const note = !result
+    ? running ? 'Preparando as perguntas…' : 'Não respondidas: a execução parou antes.'
+    : result.isError
+      ? result.content
+      : skipped
+        ? 'Você pulou estas perguntas.'
+        : ''
+  return (
+    <div className={`question-summary${answered ? '' : ' muted'}`} role="group" aria-label="Perguntas respondidas">
+      {questions.map((question, index) => (
+        <div key={index} className="question-summary-row">
+          <span className="question-summary-question">{question.question}</span>
+          {answered && (
+            <span className="question-summary-answer">
+              <Check size={13} aria-hidden />
+              <AnswerText text={texts[index]} />
+            </span>
+          )}
+        </div>
+      ))}
+      {note && <div className="question-summary-note">{note}</div>}
     </div>
   )
 }
@@ -299,7 +387,19 @@ function assistantParts(props: AssistantProps): ReactNode[] {
     calls = []
   }
   props.message.parts.forEach((part, index) => {
-    if (part.type === 'tool_call') {
+    if (part.type === 'tool_call' && part.name === ASK_TOOL && isQuestionList(part.input)) {
+      flush()
+      nodes.push(
+        <QuestionBlock
+          key={`ask-${index}`}
+          call={part}
+          result={props.results.get(part.id)}
+          request={props.questions.find((entry) => entry.callId === part.id)}
+          threadId={props.threadId}
+          running={props.running}
+        />
+      )
+    } else if (part.type === 'tool_call') {
       if (part.name !== PLAN_TOOL) {
         if (!calls.length) start = index
         calls.push(part)
