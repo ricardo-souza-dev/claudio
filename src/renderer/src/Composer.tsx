@@ -10,6 +10,8 @@ export interface ComposerHandle {
   focus(): void
   /** What is being written, for estimates about the next message. */
   draft(): { text: string; hasImages: boolean }
+  /** Adds text after what is already written, without sending: the person reviews it first. */
+  prefill(text: string): void
 }
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -68,7 +70,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     ref,
     () => ({
       focus: () => area.current?.focus(),
-      draft: () => ({ text, hasImages: pending.some((file) => file.mediaType.startsWith('image/')) })
+      draft: () => ({ text, hasImages: pending.some((file) => file.mediaType.startsWith('image/')) }),
+      prefill: (added) => {
+        setText((current) => (current.trim() ? `${current.trimEnd()}\n\n${added}` : added))
+        area.current?.focus()
+      }
     }),
     [text, pending]
   )

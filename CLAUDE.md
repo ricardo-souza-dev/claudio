@@ -218,5 +218,6 @@ Em ordem de prioridade:
 
 ## Decisões em aberto
 
+- **Protótipos de tela:** o foco está definido: prototipar telas do sistema de cada projeto (site, aplicativo, painel administrativo), com o design system a serviço disso. A proposta está em `docs/adr-0004-prototipos-de-tela.md`. Espera o item 1 de "O que falta" e ainda não tem lugar na ordem de prioridades.
 - **Licença:** o repositório é público e não tem licença, então ninguém pode usar o código legalmente. Precisa ser escolhida antes de divulgar.
 - **Nome:** "Claudio" é muito parecido com "Claude", marca da Anthropic, e o produto é neutro entre fornecedores. Vale consultar um especialista em marcas antes de divulgar. O `README.md` já diz que o projeto é independente.

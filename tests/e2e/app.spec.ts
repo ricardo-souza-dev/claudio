@@ -1403,6 +1403,99 @@ test('a project with several repositories: each one with its own branch and comm
   await app.close()
 })
 
+test('sync with local changes: a warning before Git refuses, set aside and put back, a choice on conflict', async () => {
+  await seedProviders()
+  const inRepo = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  const seed = async (folder: string, branch: string): Promise<void> => {
+    await mkdir(folder, { recursive: true })
+    inRepo(folder, 'init', '-q', '-b', branch)
+    inRepo(folder, 'config', 'user.name', 'Teste')
+    inRepo(folder, 'config', 'user.email', 'teste@example.com')
+    inRepo(folder, 'config', 'commit.gpgsign', 'false')
+    await writeFile(path.join(folder, 'lista.txt'), 'a\nb\nc\nd\ne\n')
+    inRepo(folder, 'add', '.')
+    inRepo(folder, 'commit', '-q', '-m', `Início de ${branch}`)
+  }
+  await rm(path.join(workspace, '.git'), { recursive: true, force: true })
+  const web = path.join(workspace, 'web')
+  await seed(path.join(workspace, 'api'), 'principal-api')
+  await seed(web, 'principal-web')
+  const webRemote = await mkdtemp(path.join(tmpdir(), 'uni-e2e-remoto-web-'))
+  execFileSync('git', ['init', '-q', '--bare', webRemote])
+  inRepo(web, 'remote', 'add', 'origin', webRemote)
+  inRepo(web, 'push', '-q', '-u', 'origin', 'principal-web')
+  // Someone else pushes a change to the very line being changed here.
+  const colleague = await mkdtemp(path.join(tmpdir(), 'uni-e2e-colega-'))
+  execFileSync('git', ['clone', '-q', '-b', 'principal-web', webRemote, colleague], { stdio: 'ignore' })
+  inRepo(colleague, 'config', 'user.name', 'Colega')
+  inRepo(colleague, 'config', 'user.email', 'colega@example.com')
+  inRepo(colleague, 'config', 'commit.gpgsign', 'false')
+  await writeFile(path.join(colleague, 'lista.txt'), 'a\nb\nc\nd\ne do colega\n')
+  inRepo(colleague, 'commit', '-q', '-am', 'Do colega')
+  inRepo(colleague, 'push', '-q')
+  await writeFile(path.join(web, 'lista.txt'), 'a\nb\nc\nd\ne minha\n')
+
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  const panel = page.getByRole('complementary', { name: /^Projeto/ })
+  const webBlock = panel.getByRole('region', { name: 'Repositório web' })
+  await expect(webBlock.locator('.repo-head .panel-count')).toHaveText('1')
+
+  // The sync fetches, sees the change in the way and stops, before Git refuses it.
+  const syncWeb = webBlock.getByRole('button', { name: /^Sincronizar com origin\/principal-web/ })
+  await syncWeb.click()
+  const notice = webBlock.getByRole('region', { name: 'O commit novo muda 1 arquivo seu' })
+  await expect(notice).toBeVisible()
+  await expect(syncWeb).toHaveAccessibleName('Sincronizar com origin/principal-web: o commit novo muda 1 arquivo seu')
+  await expect(notice.locator('.git-file', { hasText: 'lista.txt' })).toBeVisible()
+  await expect(webBlock.getByRole('alert')).toHaveCount(0)
+  expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Início de principal-web')
+  await shot(page, '35-sincronizar-com-alteracoes')
+
+  // Closed, it is one line under the repository.
+  await notice.getByRole('button', { name: 'Fechar aviso' }).click()
+  await expect(webBlock.locator('.sync-notice-line')).toContainText('O commit novo muda 1 arquivo seu')
+  await webBlock.locator('.sync-notice-line').click()
+
+  // Set aside, brought and put back: the same line changed on both sides, so it asks.
+  await notice.getByRole('button', { name: 'Guardar, trazer e reaplicar' }).click()
+  const conflict = webBlock.getByRole('region', { name: 'Conflito ao reaplicar suas alterações' })
+  await expect(conflict).toBeVisible()
+  await expect(webBlock.locator('.repo-tag')).toHaveText('1 conflito')
+  await expect(conflict.getByRole('button', { name: 'Concluir' })).toBeDisabled()
+  expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Do colega')
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(conflict).toBeVisible()
+    expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await shot(page, `36-conflito-ao-reaplicar-${colorScheme}`)
+  }
+
+  // The agent can be asked, in words the person reads before sending.
+  await conflict.getByRole('button', { name: 'Resolver com o agente' }).click()
+  const box = page.getByLabel('Mensagem', { exact: true })
+  await expect(box).toHaveValue(/^Resolva o conflito de Git em `web\/lista\.txt`\./)
+  await expect(box).toBeFocused()
+  await box.fill('')
+
+  // Or a side is picked right here, and finishing puts the change back as it was: unstaged.
+  await conflict.getByRole('button', { name: 'Ficar com a sua versão de lista.txt' }).click()
+  const back = webBlock.getByRole('region', { name: 'Suas alterações voltaram' })
+  await expect(back).toBeVisible()
+  await back.getByRole('button', { name: 'Concluir' }).click()
+  await expect(back).toHaveCount(0)
+  await expect(webBlock.locator('.repo-tag')).toHaveCount(0)
+  expect((await readFile(path.join(web, 'lista.txt'), 'utf8')).replaceAll('\r\n', '\n')).toBe('a\nb\nc\nd\ne minha\n')
+  expect(inRepo(web, 'stash', 'list')).toBe('')
+  expect(inRepo(web, 'status', '--porcelain')).toBe('M lista.txt')
+  await expect(webBlock.locator('.repo-head .panel-count')).toHaveText('1')
+
+  expect(problems).toEqual([])
+  await app.close()
+  await rm(colleague, { recursive: true, force: true }).catch(() => undefined)
+  await rm(webRemote, { recursive: true, force: true }).catch(() => undefined)
+})
+
 test('a project without Git works normally, and can start using it', async () => {
   await seedProviders()
   const plain = await mkdtemp(path.join(tmpdir(), 'uni-e2e-sem-git-'))

@@ -614,7 +614,9 @@ export function App() {
         onRunScript={async (path) => {
         const session = await api.terminal.create(thread.id, path)
         if (activeThreadId.current === session.threadId) setTerminalOpen(true)
-      }} onClose={() => setPanelOpen(false)} />}
+      }}
+        onAskAgent={(text) => composer.current?.prefill(text)}
+        onClose={() => setPanelOpen(false)} />}
 
       <TerminalPanel threadId={thread.id} open={showTerminals} projectOpen={showPanel} onToggleProject={() => setPanelOpen(!showPanel)} onClose={() => setTerminalOpen(false)} />
 

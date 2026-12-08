@@ -1,5 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { readableOutput, toolActivity } from '../src/renderer/src/format'
+import { describeGitProblem, readableOutput, toolActivity } from '../src/renderer/src/format'
+
+describe('git problems in the panel', () => {
+  it('leads with a sentence and keeps what Git said for the details', () => {
+    // The refusal from the panel's screenshot, as `git pull --ff-only` prints it.
+    const refusal = [
+      'error: Your local changes to the following files would be overwritten by merge:',
+      '\tdocs/NEXT_STEPS.md',
+      'Please commit your changes or stash them before you merge.',
+      'Aborting'
+    ].join('\n')
+    expect(describeGitProblem(refusal)).toEqual({ lead: 'Os commits que chegam mudam arquivos que você alterou.', detail: refusal })
+    expect(describeGitProblem('error: Your local changes to the following files would be overwritten by checkout:\n\ta.txt').lead).toBe('A troca de branch sobrescreveria arquivos que você alterou.')
+    expect(describeGitProblem("fatal: could not read Username for 'https://github.com': terminal prompts disabled").lead).toContain('credenciais')
+    expect(describeGitProblem("fatal: unable to access 'https://x/': Could not resolve host: x").lead).toContain('Não foi possível falar com o remoto')
+    expect(describeGitProblem(' ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs').lead).toContain('Sincronize antes de enviar')
+    expect(describeGitProblem('fatal: algo que o app não conhece')).toEqual({ lead: 'O Git recusou a operação.', detail: 'fatal: algo que o app não conhece' })
+  })
+
+  it("keeps the app's own messages whole, with Git's output after a blank line as the details", () => {
+    expect(describeGitProblem('Nome de branch inválido: a b')).toEqual({ lead: 'Nome de branch inválido: a b', detail: null })
+    expect(describeGitProblem('Os commits não vieram. Suas alterações continuam como estavam.\n\nfatal: unable to write')).toEqual({
+      lead: 'Os commits não vieram. Suas alterações continuam como estavam.',
+      detail: 'fatal: unable to write'
+    })
+  })
+})
 
 describe('live command output', () => {
   it('drops colour codes and keeps only the last state of a line redrawn with a carriage return', () => {

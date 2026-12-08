@@ -368,11 +368,36 @@ button:disabled {
 .panel-input::placeholder {
   color: var(--ink-3);
 }
+/* A sentence, with Git's own output folded under it: a long error no longer fills the panel. */
 .panel-problem {
-  max-height: 140px;
-  overflow-y: auto;
   font-size: 12.5px;
+}
+.panel-problem p {
+  margin: 0;
   white-space: pre-wrap;
+}
+.panel-problem details {
+  margin-top: 4px;
+}
+.panel-problem summary {
+  width: fit-content;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.panel-problem summary:hover {
+  color: var(--ink-2);
+}
+.panel-problem pre {
+  max-height: 160px;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  font: 400 11px/1.5 var(--mono);
+  white-space: pre-wrap;
+  color: var(--ink-2);
 }
 .no-git {
   margin-bottom: 12px;
@@ -539,6 +564,166 @@ button:disabled {
 }
 .repo-body {
   padding: 2px 0 12px 8px;
+}
+/* Commits to bring that touch local changes: the button says so before the click. */
+.sync-button.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.sync-button.warn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  color: var(--warn);
+}
+.repo-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--danger-soft);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--danger);
+}
+/* Closed, the warning is one quiet line under the repository; open, a card with what to do. */
+.sync-notice-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--warn);
+}
+.sync-notice-line:hover {
+  background: var(--warn-soft);
+}
+.sync-notice-line > svg {
+  flex: none;
+}
+.sync-notice-line > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.sync-notice-more {
+  flex: none;
+  color: var(--thread);
+}
+.sync-card {
+  margin: 2px 0 8px;
+  padding: 8px 10px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
+}
+.sync-card.conflict {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+.sync-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.sync-card-title > svg {
+  flex: none;
+  color: var(--warn);
+}
+.sync-card.conflict .sync-card-title > svg {
+  color: var(--danger);
+}
+.sync-card-title strong {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.sync-card-title .icon-button {
+  padding: 3px;
+}
+.sync-card-text,
+.sync-card-help {
+  margin: 4px 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.sync-card-help {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.sync-card .git-files {
+  margin: 6px 0;
+}
+.sync-card-tag {
+  flex: none;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.sync-choices {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}
+.sync-choices .chip {
+  font-family: var(--sans);
+}
+.sync-choices .chip:disabled {
+  opacity: 0.55;
+}
+.sync-card-ready {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.sync-card-ready > svg {
+  color: var(--ok);
+}
+.sync-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sync-card-actions .button {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.sync-cancel {
+  margin-top: 8px;
+  text-align: left;
+}
+.sync-cancel.confirming {
+  font-weight: 500;
+  color: var(--danger);
+}
+.sync-cancel:disabled {
+  opacity: 0.55;
+  text-decoration: none;
+}
+.sync-kept {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 4px 4px 4px 8px;
+  border-radius: 5px;
+  background: var(--bg-hover);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.sync-kept > span {
+  flex: 1;
+  min-width: 0;
+}
+.sync-kept .icon-button {
+  padding: 3px;
 }
 
 .git-workspace {

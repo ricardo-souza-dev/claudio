@@ -666,21 +666,27 @@ function GitTab({
   status,
   commitModel,
   withSync,
+  agentRunning,
   onStatus,
   onActionStart,
-  onView
+  onView,
+  onAskAgent
 }: {
   threadId: string
   repo: string
   status: GitStatus
   commitModel: CommitModel | null
+  /** Alone in the project: this tab has the sync controls, since there is no block header. */
   withSync: boolean
+  agentRunning: boolean
   onStatus(status: GitStatus): void
   onActionStart(): void
   onView(viewing: Viewing): void
+  onAskAgent?(text: string): void
 }) {
-  const [busy, setBusy] = useState<string | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
+  const [busy, setBusy] = useState<GitAction['type'] | null>(null)
+  const [problem, setProblem] = useStatusProblem(status)
+  const [noticeOpen, setNoticeOpen] = useNoticeOpen(status)
   const [message, setMessage] = useState('')
   const [newBranch, setNewBranch] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
@@ -699,21 +705,31 @@ function GitTab({
   }
 
   const act = useCallback(
-    async (action: GitAction, onDone?: () => void) => {
+    async (action: GitAction, onDone?: () => void): Promise<GitStatus | null> => {
       onActionStart()
       setBusy(action.type)
       setProblem(null)
       try {
-        onStatus(await api.project.act(threadId, repo, action))
+        const next = await api.project.act(threadId, repo, action)
+        onStatus(next)
         onDone?.()
+        return next
       } catch (error) {
-        setProblem(remoteErrorMessage(error))
+        // A fetch or a pull may have changed things before failing: the error goes with what is there now.
+        const after = await api.project.git(threadId, repo).catch(() => null)
+        if (after) onStatus(after)
+        setProblem(remoteErrorMessage(error), after)
+        return null
       } finally {
         setBusy(null)
       }
     },
-    [threadId, repo, onStatus, onActionStart]
+    [threadId, repo, onStatus, onActionStart, setProblem]
   )
+  const sync = async (): Promise<void> => {
+    if (status.overlap?.length) setNoticeOpen(true)
+    else if ((await act({ type: 'sync' }))?.overlap?.length) setNoticeOpen(true)
+  }
 
   const staged = status.files.filter((file) => !file.untracked && !file.conflicted && file.index !== '.')
   const changed = status.files.filter((file) => file.untracked || file.conflicted || file.worktree !== '.')
@@ -750,7 +766,7 @@ function GitTab({
           )}
         </select>
         {status.hasRemote && !status.upstream && <span className="git-local">Só local</span>}
-        {withSync && canSync(status) && <SyncButton status={status} busy={busy === 'sync'} disabled={busy !== null} onSync={() => void act({ type: 'sync' })} />}
+        {withSync && canSync(status) && !status.reapply && <SyncButton status={status} busy={busy === 'sync' || busy === 'stash-and-sync'} disabled={busy !== null} onSync={() => void sync()} />}
         <GitMenu status={status} busy={busy !== null} onAct={(action) => void act(action)} onNewBranch={() => setNewBranch('')} />
       </div>
       {newBranch !== null && (
@@ -772,11 +788,20 @@ function GitTab({
         />
       )}
 
-      {busy && <p className="panel-empty">{busy === 'sync' ? 'Sincronizando…' : `Executando ${busy}…`}</p>}
-      {problem && (
-        <p className="result failed panel-problem" role="alert">
-          {problem}
-        </p>
+      {busy && <p className="panel-empty">{BUSY_LABELS[busy] ?? `Executando ${busy}…`}</p>}
+      {problem && <ProblemNote message={problem} />}
+      {withSync && (
+        <SyncArea
+          status={status}
+          repo={repo}
+          busy={busy !== null}
+          locked={agentRunning}
+          open={noticeOpen}
+          onOpenChange={setNoticeOpen}
+          onRun={(action) => act(action)}
+          onView={onView}
+          onAskAgent={onAskAgent}
+        />
       )}
 
       <div className="commit-form">
@@ -1129,10 +1154,12 @@ function RepoBlock({
   refreshKey,
   status,
   commitModel,
+  agentRunning,
   hidden = false,
   jump,
   onStatus,
-  onView
+  onView,
+  onAskAgent
 }: {
   threadId: string
   repo: RepoRef
@@ -1140,12 +1167,14 @@ function RepoBlock({
   refreshKey: number
   status: GitStatus | undefined
   commitModel: CommitModel | null
+  agentRunning: boolean
   /** Folded into "sem alterações": still mounted, so its status keeps loading. */
   hidden?: boolean
   /** The latest request to open a block, from a submodule's row elsewhere. */
   jump: { path: string; at: number } | null
   onStatus(path: string, status: GitStatus): void
   onView(viewing: Viewing): void
+  onAskAgent?(text: string): void
 }) {
   const [open, setOpen] = useState(repo.kind === 'root')
   const section = useRef<HTMLElement>(null)
@@ -1172,7 +1201,8 @@ function RepoBlock({
     return invalidate
   }, [refreshKey, loadStatus, invalidate])
 
-  const expanded = alone || open
+  // A conflict waiting on the person keeps polling too: they may be fixing it in their editor.
+  const expanded = alone || open || status?.reapply !== undefined
   useEffect(() => {
     if (!expanded) return
     const timer = setInterval(() => {
@@ -1181,23 +1211,35 @@ function RepoBlock({
     return () => clearInterval(timer)
   }, [expanded, loadStatus])
 
-  // Syncing works from the header too, with the repository closed.
-  const [syncing, setSyncing] = useState(false)
-  const [syncProblem, setSyncProblem] = useState<string | null>(null)
-  const sync = async (): Promise<void> => {
+  // Syncing works from the header too, with the repository closed, and so does what follows from it.
+  const [pending, setPending] = useState<GitAction['type'] | null>(null)
+  const [problem, setProblem] = useStatusProblem(status)
+  const [noticeOpen, setNoticeOpen] = useNoticeOpen(status)
+  const run = async (action: GitAction): Promise<GitStatus | null> => {
     invalidate()
-    setSyncing(true)
-    setSyncProblem(null)
+    setPending(action.type)
+    setProblem(null)
     try {
-      report(await api.project.act(threadId, repo.path, { type: 'sync' }))
+      const next = await api.project.act(threadId, repo.path, action)
+      report(next)
+      return next
     } catch (error) {
-      setSyncProblem(remoteErrorMessage(error))
+      const after = await api.project.git(threadId, repo.path).catch(() => null)
+      if (after) report(after)
+      setProblem(remoteErrorMessage(error), after)
+      return null
     } finally {
-      setSyncing(false)
+      setPending(null)
     }
   }
+  const sync = async (): Promise<void> => {
+    if (status?.overlap?.length) setNoticeOpen(true)
+    else if ((await run({ type: 'sync' }))?.overlap?.length) setNoticeOpen(true)
+  }
 
-  const body = status ? <GitTab threadId={threadId} repo={repo.path} status={status} commitModel={commitModel} withSync={alone} onStatus={report} onActionStart={invalidate} onView={onView} /> : null
+  const body = status ? (
+    <GitTab threadId={threadId} repo={repo.path} status={status} commitModel={commitModel} withSync={alone} agentRunning={agentRunning} onStatus={report} onActionStart={invalidate} onView={onView} onAskAgent={onAskAgent} />
+  ) : null
   if (alone) return body
 
   const changes = status?.files.length ?? 0
@@ -1217,12 +1259,25 @@ function RepoBlock({
           )}
           {branch && <span className="repo-branch">{branch}</span>}
         </button>
-        {status && canSync(status) && <SyncButton status={status} busy={syncing} onSync={() => void sync()} />}
+        {status?.reapply
+          ? status.reapply.conflicted.length > 0 && (
+              <span className="repo-tag">{status.reapply.conflicted.length === 1 ? '1 conflito' : `${status.reapply.conflicted.length} conflitos`}</span>
+            )
+          : status && canSync(status) && <SyncButton status={status} busy={pending !== null} onSync={() => void sync()} />}
       </div>
-      {syncProblem && (
-        <p className="result failed panel-problem" role="alert">
-          {syncProblem}
-        </p>
+      {problem && <ProblemNote message={problem} />}
+      {status && (
+        <SyncArea
+          status={status}
+          repo={repo.path}
+          busy={pending !== null}
+          locked={agentRunning}
+          open={noticeOpen}
+          onOpenChange={setNoticeOpen}
+          onRun={run}
+          onView={onView}
+          onAskAgent={onAskAgent}
+        />
       )}
       {open && <div className="repo-body">{body}</div>}
     </section>
@@ -1278,7 +1333,7 @@ function CheckSettings({ threadId, check, onCheck, onClose }: { threadId: string
   )
 }
 
-export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void> }) {
+export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript, onAskAgent }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void>; /** Leaves a message in the box for the person to send. */ onAskAgent?(text: string): void }) {
   const [checkOpen, setCheckOpen] = useState(false)
   const [found, setFound] = useState<ProjectRepos | null>(null)
   const [statuses, setStatuses] = useState<Record<string, GitStatus>>({})
@@ -1419,11 +1474,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
             </button>
           </div>
         )}
-        {problem && (
-          <p className="result failed panel-problem" role="alert">
-            {problem}
-          </p>
-        )}
+        {problem && <ProblemNote message={problem} />}
         {activeTab === 'git' && repos.length >= FILTER_FROM && (
           <label className="repo-filter">
           <Search size={13} aria-hidden />
@@ -1447,7 +1498,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           <RepoJumpContext.Provider value={jumpTo}>
             {ordered.flatMap((repo) => {
               const block = (
-                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} hidden={hiddenRepo(repo)} jump={jump} onStatus={reportStatus} onView={setViewing} />
+                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} agentRunning={running} hidden={hiddenRepo(repo)} jump={jump} onStatus={reportStatus} onView={setViewing} onAskAgent={onAskAgent} />
               )
               if (repo !== firstClean) return [block]
               return [
