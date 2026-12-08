@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -83,7 +83,8 @@ describe('prototype files', () => {
     await writeFile(path.join(folder, 'tela de login.html'), '<p>ok</p>')
     await writeFile(path.join(folder, '.env'), 'KEY=1')
     await writeFile(path.join(workspace, 'segredo.html'), '<p>fora</p>')
-    expect(await resolvePreviewRequest(folder, '/tela%20de%20login.html')).toBe(path.join(folder, 'tela de login.html'))
+    // The answer is the real path: a temp folder can be a short 8.3 name (RUNNER~1) on Windows.
+    expect(await resolvePreviewRequest(folder, '/tela%20de%20login.html')).toBe(await realpath(path.join(folder, 'tela de login.html')))
     expect(await resolvePreviewRequest(folder, '/.env')).toBeNull()
     expect(await resolvePreviewRequest(folder, '/../segredo.html')).toBeNull()
     expect(await resolvePreviewRequest(folder, '/%2e%2e/segredo.html')).toBeNull()
