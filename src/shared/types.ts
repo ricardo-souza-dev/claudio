@@ -487,6 +487,8 @@ export interface Preferences {
   theme: 'system' | 'light' | 'dark'
   memory: string
   lastModel: ModelRef | null
+  /** The conversation on screen, so the app reopens on it after closing or restarting. */
+  lastThreadId?: string
   permissionMode: PermissionMode
   effort: Effort | null
   /** Let Claudio choose the model for each message. */

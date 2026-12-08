@@ -302,6 +302,26 @@ describe('remoto', () => {
     }
   })
 
+  it('reports both sides when a branch diverged', async () => {
+    await addRemote()
+    await service.act({ type: 'push' })
+    const colleague = await mkdtemp(path.join(tmpdir(), 'uni-git-colega-'))
+    try {
+      execFileSync('git', ['clone', '-q', '-b', 'principal', remoteRoot!, colleague], { stdio: 'ignore' })
+      for (const subject of ['Um do colega', 'Dois do colega']) {
+        await writeFile(path.join(colleague, `${subject}.txt`), subject)
+        execFileSync('git', ['-C', colleague, 'add', '.'], { stdio: 'ignore' })
+        execFileSync('git', ['-C', colleague, '-c', 'user.name=Colega', '-c', 'user.email=colega@example.com', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', subject], { stdio: 'ignore' })
+      }
+      execFileSync('git', ['-C', colleague, 'push', '-q'], { stdio: 'ignore' })
+      await writeFile(path.join(root, 'README.md'), 'daqui\n')
+      git('commit', '-q', '-am', 'Daqui')
+      await expect(service.act({ type: 'sync' })).rejects.toThrow('há 2 commits novos no remoto e 1 commit aqui')
+    } finally {
+      await rm(colleague, { recursive: true, force: true }).catch(() => undefined)
+    }
+  })
+
   it('never forces a push over remote history', async () => {
     await addRemote()
     await service.act({ type: 'push' })
@@ -317,6 +337,180 @@ describe('remoto', () => {
 
     await expect(service.act({ type: 'push' })).rejects.toThrow()
     expect(execFileSync('git', ['-C', remoteRoot!, 'log', '-1', '--format=%s', 'principal'], { encoding: 'utf8' }).trim()).toBe('Remoto')
+  })
+})
+
+describe('sincronizar com alterações locais', () => {
+  let colleague: string
+  const inColleague = (...args: string[]) => execFileSync('git', ['-C', colleague, ...args], { stdio: 'ignore' })
+  const read = async (name: string) => (await readFile(path.join(root, name), 'utf8')).replaceAll('\r\n', '\n')
+  const write = (name: string, content: string) => writeFile(path.join(root, name), content)
+  const stashes = () => git('stash', 'list', '--format=%gs').split('\n').filter(Boolean)
+  const colleaguePushes = async (files: Record<string, string>): Promise<void> => {
+    for (const [name, content] of Object.entries(files)) await writeFile(path.join(colleague, name), content)
+    inColleague('add', '.')
+    inColleague('commit', '-q', '-m', 'Do colega')
+    inColleague('push', '-q')
+  }
+
+  beforeEach(async () => {
+    await commitBase()
+    await write('lista.txt', 'a\nb\nc\nd\ne\n')
+    await write('outro.txt', 'outro\n')
+    git('add', '.')
+    git('commit', '-q', '-m', 'Base')
+    await addRemote()
+    await service.act({ type: 'push' })
+    colleague = await mkdtemp(path.join(tmpdir(), 'uni-git-colega-'))
+    execFileSync('git', ['clone', '-q', '-b', 'principal', remoteRoot!, colleague], { stdio: 'ignore' })
+    inColleague('config', 'user.name', 'Colega')
+    inColleague('config', 'user.email', 'colega@example.com')
+    inColleague('config', 'commit.gpgsign', 'false')
+  })
+  afterEach(async () => {
+    await rm(colleague, { recursive: true, force: true }).catch(() => undefined)
+  })
+
+  /** The case in the panel's screenshot: changed files and new ones that the remote also brings. */
+  async function changesInTheWay(): Promise<void> {
+    await colleaguePushes({ 'lista.txt': 'a do colega\nb\nc\nd\ne\n', 'novo.txt': 'do colega\n', 'igual.txt': 'igual\n' })
+    await write('lista.txt', 'a\nb\nc\nd\ne minha\n')
+    await write('outro.txt', 'outro meu\n')
+    await write('novo.txt', 'meu\n')
+    await write('igual.txt', 'igual\n')
+  }
+
+  it('says which local changes are in the way, and the one-click sync leaves them alone', async () => {
+    await changesInTheWay()
+    const head = git('rev-parse', 'HEAD')
+    await service.act({ type: 'sync' })
+
+    const status = await service.status()
+    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(status.behind).toBe(1)
+    expect([...status.overlap!].sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: 'igual.txt', untracked: true, same: true },
+      { path: 'lista.txt' },
+      { path: 'novo.txt', untracked: true }
+    ])
+    expect(await read('lista.txt')).toBe('a\nb\nc\nd\ne minha\n')
+    expect(await read('novo.txt')).toBe('meu\n')
+    expect(stashes()).toEqual([])
+  })
+
+  it('still brings commits in one click when local changes are elsewhere', async () => {
+    await colleaguePushes({ 'novo.txt': 'do colega\n' })
+    await write('outro.txt', 'outro meu\n')
+    await service.act({ type: 'sync' })
+    const status = await service.status()
+    expect(status.commits[0].subject).toBe('Do colega')
+    expect(status.overlap).toBeUndefined()
+    expect(await read('outro.txt')).toBe('outro meu\n')
+  })
+
+  it('keeps, brings and puts back, setting a different new file aside only when asked', async () => {
+    await changesInTheWay()
+    const head = git('rev-parse', 'HEAD')
+    await expect(service.act({ type: 'stash-and-sync', replace: [] })).rejects.toThrow('novo.txt')
+    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(stashes()).toEqual([])
+    expect(await read('novo.txt')).toBe('meu\n')
+
+    await service.act({ type: 'stash-and-sync', replace: ['novo.txt'] })
+    const status = await service.status()
+    expect(status.commits[0].subject).toBe('Do colega')
+    expect(status).toMatchObject({ behind: 0, ahead: 0 })
+    expect(status.overlap).toBeUndefined()
+    expect(status.reapply).toBeUndefined()
+    // Both edits to lista.txt survive, and the change elsewhere never moved.
+    expect(await read('lista.txt')).toBe('a do colega\nb\nc\nd\ne minha\n')
+    expect(await read('outro.txt')).toBe('outro meu\n')
+    expect(await read('novo.txt')).toBe('do colega\n')
+    expect(await read('igual.txt')).toBe('igual\n')
+    expect(status.files.map(({ path: where, index, worktree }) => [where, index, worktree])).toEqual([
+      ['lista.txt', '.', 'M'],
+      ['outro.txt', '.', 'M']
+    ])
+    // The person's own novo.txt stays in the stash, under a name that says where it came from.
+    const kept = stashes()
+    expect(kept).toHaveLength(1)
+    expect(kept[0]).toContain('arquivos novos seus que também chegam de origin/principal')
+    expect(git('show', 'stash@{0}^3:novo.txt')).toBe('meu')
+  })
+
+  it('waits for a choice when putting changes back conflicts, and refuses to finish with markers left', async () => {
+    await colleaguePushes({ 'lista.txt': 'a\nb\nc\nd\ne do colega\n' })
+    await write('lista.txt', 'a\nb\nc\nd\ne minha\n')
+    await service.act({ type: 'stash-and-sync', replace: [] })
+
+    let status = await service.status()
+    expect(status.commits[0].subject).toBe('Do colega')
+    expect(status.reapply).toEqual({ upstream: 'origin/principal', conflicted: ['lista.txt'], unresolved: ['lista.txt'], ready: [] })
+    expect(await read('lista.txt')).toContain('<<<<<<< Updated upstream')
+    await expect(service.act({ type: 'finish-reapply' })).rejects.toThrow('marcadores de conflito em lista.txt')
+    await expect(service.act({ type: 'take', path: 'outro.txt', side: 'mine' })).rejects.toThrow('não está em conflito')
+
+    await service.act({ type: 'take', path: 'lista.txt', side: 'mine' })
+    status = await service.status()
+    expect(status.reapply).toMatchObject({ conflicted: [], unresolved: [], ready: ['lista.txt'] })
+    expect(await read('lista.txt')).toBe('a\nb\nc\nd\ne minha\n')
+
+    await service.act({ type: 'finish-reapply' })
+    status = await service.status()
+    expect(status.reapply).toBeUndefined()
+    expect(stashes()).toEqual([])
+    expect(status.files).toEqual([{ path: 'lista.txt', index: '.', worktree: 'M' }])
+    await expect(service.act({ type: 'finish-reapply' })).rejects.toThrow('Não há alterações sendo reaplicadas')
+  })
+
+  it('settles a conflict with the remote version or with an edit by hand', async () => {
+    await colleaguePushes({ 'lista.txt': 'a\nb\nc\nd\ne do colega\n', 'outro.txt': 'outro do colega\n' })
+    await write('lista.txt', 'a\nb\nc\nd\ne minha\n')
+    await write('outro.txt', 'outro meu\n')
+    await service.act({ type: 'stash-and-sync', replace: [] })
+    expect((await service.status()).reapply?.unresolved).toEqual(['lista.txt', 'outro.txt'])
+
+    await service.act({ type: 'take', path: 'lista.txt', side: 'remote' })
+    await write('outro.txt', 'outro dos dois\n')
+    expect((await service.status()).reapply).toMatchObject({ conflicted: ['outro.txt'], unresolved: [] })
+
+    await service.act({ type: 'finish-reapply' })
+    const status = await service.status()
+    expect(await read('lista.txt')).toBe('a\nb\nc\nd\ne do colega\n')
+    expect(await read('outro.txt')).toBe('outro dos dois\n')
+    expect(status.files).toEqual([{ path: 'outro.txt', index: '.', worktree: 'M' }])
+    expect(stashes()).toEqual([])
+  })
+
+  it('cancels back to how everything was before the click', async () => {
+    await colleaguePushes({ 'lista.txt': 'a\nb\nc\nd\ne do colega\n', 'igual.txt': 'igual\n', 'README.md': 'um do colega\n' })
+    await write('lista.txt', 'a\nb\nc\nd\ne minha\n')
+    await write('outro.txt', 'outro meu\n')
+    await write('igual.txt', 'igual\n')
+    await write('solto.txt', 'solto\n')
+    const head = git('rev-parse', 'HEAD')
+    await service.act({ type: 'stash-and-sync', replace: [] })
+    expect((await service.status()).reapply?.conflicted).toEqual(['lista.txt'])
+
+    // Going back would lose an edit to a file the commits brought: it refuses instead.
+    await write('README.md', 'editado depois\n')
+    await expect(service.act({ type: 'cancel-reapply' })).rejects.toThrow('README.md mudou depois da sincronização')
+    git('checkout', '--', 'README.md')
+
+    // An edit to the conflicted file is part of the attempt, and goes with it.
+    await write('lista.txt', 'pela metade\n')
+    await service.act({ type: 'cancel-reapply' })
+    const status = await service.status()
+    expect(git('rev-parse', 'HEAD')).toBe(head)
+    expect(status.behind).toBe(1)
+    expect(status.reapply).toBeUndefined()
+    expect(stashes()).toEqual([])
+    expect(await read('lista.txt')).toBe('a\nb\nc\nd\ne minha\n')
+    expect(await read('outro.txt')).toBe('outro meu\n')
+    expect(await read('igual.txt')).toBe('igual\n')
+    expect(await read('solto.txt')).toBe('solto\n')
+    expect(await read('README.md')).toBe('um\n')
+    expect(status.files.map((file) => file.path).sort()).toEqual(['igual.txt', 'lista.txt', 'outro.txt', 'solto.txt'])
   })
 })
 

@@ -25,6 +25,8 @@ const LIGHT = { background: '#f7f7f7', symbols: '#1a1a1a' }
 const TITLE_BAR_HEIGHT = 40
 /** A full typecheck or test run of a large project can take minutes. */
 const PROJECT_CHECK_TIMEOUT_MS = 5 * 60_000
+/** Panel actions that set local changes aside or put them back. */
+const SETS_ASIDE = new Set<GitAction['type'] | undefined>(['stash-and-sync', 'take', 'finish-reapply', 'cancel-reapply'])
 const ICON = join(__dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
 
 const vault: Vault = {
@@ -349,6 +351,10 @@ async function start(): Promise<void> {
   handle('project.repos', async (threadId: string) => discoverRepositories(await workspaceOf(threadId)))
   handle('project.git', async (threadId: string, repo: string) => (await gitFor(threadId, repo)).status())
   handle('project.act', async (threadId: string, repo: string, action: GitAction) => {
+    // These move many files at once: an agent editing them at the same time would lose work.
+    if (SETS_ASIDE.has(action?.type) && runner.isRunning(threadId)) {
+      throw new Error('Espere o agente terminar, ou interrompa a execução, antes de guardar ou reaplicar alterações.')
+    }
     const git = await gitFor(threadId, repo)
     await git.act(action)
     return git.status()

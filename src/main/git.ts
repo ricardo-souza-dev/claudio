@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { open, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
-import type { GitAction, GitBranch, GitCommit, GitFile, GitStatus, PrListing, ProjectFile, ProjectRepos, PullRequest, RepoRef } from '../shared/types'
+import type { GitAction, GitBranch, GitCommit, GitFile, GitOverlap, GitReapply, GitStatus, PrListing, ProjectFile, ProjectRepos, PullRequest, RepoRef } from '../shared/types'
 import { isSensitivePath, resolveInside, SKIPPED_DIRS, walk } from './tools/builtin'
 
 export interface ChangesForMessage {
@@ -27,6 +27,43 @@ const MAX_DIFF_CHARS = 200_000
 const MAX_READ_BYTES = 300_000
 const RECENT_COMMITS = 15
 const MAX_BUFFER = 32 * 1024 * 1024
+const PATHS_PER_CALL = 200
+/** Windows refuses command lines past 32 767 characters. */
+const MAX_PATH_ARGS_CHARS = 24_000
+const MAX_MARKER_BYTES = 5 * 1024 * 1024
+const CONFLICT_MARKER = /^(?:<{7}|>{7})(?: |\r?$)/m
+/**
+ * Ends the message of each stash "Guardar, trazer e reaplicar" makes: what it holds, the commit it
+ * brought in and from where. The panel finds its way back to an unfinished sync from this alone.
+ */
+const SYNC_TAG = /\[claudio-sync (changes|files) ([0-9a-f]{40,64}) (\S+)\]$/
+
+interface SyncTag {
+  kind: 'changes' | 'files'
+  target: string
+  upstream: string
+}
+
+function syncTag(subject: string): SyncTag | null {
+  const match = SYNC_TAG.exec(subject.trim())
+  return match ? { kind: match[1] as SyncTag['kind'], target: match[2], upstream: match[3] } : null
+}
+
+/** A path exactly as written: `[id]` in a route folder is a name, not a pattern. */
+const literal = (file: string): string => `:(literal)${file}`
+const splitNul = (text: string): string[] => text.split('\0').filter(Boolean)
+const commitCount = (count: number): string => (count === 1 ? '1 commit' : `${count} commits`)
+
+/** A few names for a message, and how many more. */
+function fileNames(paths: string[]): string {
+  const shown = paths.slice(0, 3).join(', ')
+  return paths.length > 3 ? `${shown} e mais ${paths.length - 3}` : shown
+}
+
+function divergedError(upstream: string, ahead: number, behind: number): Error {
+  const incoming = behind === 1 ? '1 commit novo' : `${behind} commits novos`
+  return new Error(`Esta branch e ${upstream} divergiram: há ${incoming} no remoto e ${commitCount(ahead)} aqui. Escolha entre merge e rebase no terminal e sincronize de novo.`)
+}
 
 interface RunOptions {
   timeout?: number
@@ -177,26 +214,177 @@ export class GitService {
     if (!(await this.isRepo())) {
       return { isRepo: false, branch: null, upstream: null, ahead: 0, behind: 0, hasRemote: false, files: [], branches: [], commits: [] }
     }
-    const [statusOutput, branches, commits, remote] = await Promise.all([
+    const [statusOutput, refs, commits, remote] = await Promise.all([
       this.porcelain(['--untracked-files=all']),
-      this.branches(),
+      this.refs(),
       this.commits(),
       this.remoteName()
     ])
-    return { isRepo: true, ...parseStatus(statusOutput), hasRemote: remote !== null, branches, commits }
+    const parsed = parseStatus(statusOutput)
+    const status: GitStatus = { isRepo: true, ...parsed, hasRemote: remote !== null, branches: refs.branches, commits }
+    // Both are extras: if reading them fails, the panel works as it did without them.
+    const blocked = parsed.upstream !== null && parsed.behind > 0 && parsed.ahead === 0 && parsed.files.length > 0
+    const [overlap, reapply] = await Promise.all([
+      blocked ? this.overlap(parsed.files).catch(() => []) : [],
+      refs.stash ? this.reapplyState(parsed.files, refs.stash).catch(() => null) : null
+    ])
+    if (overlap.length > 0) status.overlap = overlap
+    if (reapply) status.reapply = reapply
+    return status
   }
 
-  private async branches(): Promise<GitBranch[]> {
-    const output = await this.git(['for-each-ref', '--format=%(refname)%00%(refname:short)%00%(HEAD)', 'refs/heads', 'refs/remotes']).catch(() => '')
+  /** Branches, and the newest stash with its message, which says whether a sync waits on a choice. */
+  private async refs(): Promise<{ branches: GitBranch[]; stash: { oid: string; subject: string } | null }> {
+    const plain = '%(refname)%00%(refname:short)%00%(HEAD)'
+    const output = await this.git(['for-each-ref', `--format=${plain}%00%(if:equals=refs/stash)%(refname)%(then)%(objectname) %(subject)%(end)`, 'refs/heads', 'refs/remotes', 'refs/stash'])
+      // Conditions in the format arrived in Git 2.13: an older Git still lists the branches.
+      .catch(() => this.git(['for-each-ref', `--format=${plain}`, 'refs/heads', 'refs/remotes']))
+      .catch(() => '')
     const all: GitBranch[] = []
+    let stash: { oid: string; subject: string } | null = null
     for (const line of output.split('\n')) {
-      const [ref, name, head] = line.split('\0')
-      if (!ref || ref.endsWith('/HEAD')) continue
+      const [ref, name, head, top = ''] = line.split('\0')
+      if (!ref) continue
+      if (ref === 'refs/stash') {
+        const space = top.indexOf(' ')
+        if (space > 0) stash = { oid: top.slice(0, space), subject: top.slice(space + 1) }
+        continue
+      }
+      if (ref.endsWith('/HEAD')) continue
       all.push({ name, current: head === '*', remote: ref.startsWith('refs/remotes/') })
     }
     // A remote branch that already exists locally would only be noise in the list.
     const local = new Set(all.filter((branch) => !branch.remote).map((branch) => branch.name))
-    return all.filter((branch) => !branch.remote || !local.has(branch.name.split('/').slice(1).join('/')))
+    return { branches: all.filter((branch) => !branch.remote || !local.has(branch.name.split('/').slice(1).join('/'))), stash }
+  }
+
+  private async branches(): Promise<GitBranch[]> {
+    return (await this.refs()).branches
+  }
+
+  /**
+   * Local changes that the commits to bring also touch, which a fast-forward refuses: changed
+   * files, and new ones with the name of a file that comes in. A rename counts on both sides.
+   */
+  private async overlap(files: GitFile[], target = '@{u}'): Promise<GitOverlap[]> {
+    const incoming = new Set(splitNul(await this.git(['diff', '--name-only', '--no-renames', '-z', 'HEAD', target])))
+    const found: GitOverlap[] = files
+      .filter((file) => incoming.has(file.path) || (file.renamedFrom !== undefined && incoming.has(file.renamedFrom)))
+      .map((file) => ({ path: file.path, ...(file.untracked ? { untracked: true } : {}), ...(file.submodule ? { submodule: true } : {}) }))
+    const untracked = found.filter((entry) => entry.untracked)
+    for (let start = 0; start < untracked.length; start += PATHS_PER_CALL) {
+      const chunk = untracked.slice(start, start + PATHS_PER_CALL)
+      // Hashed as Git would store them, so line endings converted on checkout still compare equal.
+      const [mine, theirs] = await Promise.all([
+        this.git(['hash-object', '--', ...chunk.map((entry) => entry.path)]),
+        this.git(['rev-parse', ...chunk.map((entry) => `${target}:${entry.path}`)])
+      ]).catch(() => ['', ''])
+      const mineIds = mine.split('\n').map((line) => line.trim())
+      const theirIds = theirs.split('\n').map((line) => line.trim())
+      chunk.forEach((entry, index) => {
+        if (mineIds[index] && mineIds[index] === theirIds[index]) entry.same = true
+      })
+    }
+    return found
+  }
+
+  /** What "Guardar, trazer e reaplicar" left behind when a conflict stopped it, read from Git alone. */
+  private async reapplyState(files: GitFile[], top: { oid: string; subject: string }): Promise<GitReapply | null> {
+    const tag = syncTag(top.subject)
+    if (tag?.kind !== 'changes') return null
+    const [head, busy, stashed] = await Promise.all([this.git(['rev-parse', 'HEAD']), this.operationInProgress(), this.stashPaths(top.oid)])
+    // Once the person moves on (a commit, a merge of their own), the stash is just a stash.
+    if (head.trim() !== tag.target || busy) return null
+    const conflicted = files.filter((file) => file.conflicted).map((file) => file.path)
+    const unresolved: string[] = []
+    for (const file of conflicted) if (await this.hasMarkers(file)) unresolved.push(file)
+    return { upstream: tag.upstream, conflicted, unresolved, ready: stashed.filter((file) => !conflicted.includes(file)) }
+  }
+
+  /** The same, for an action about to change it: the newest stash has to be the sync's. */
+  private async reapplyNow(): Promise<{ state: GitReapply; oid: string; tag: SyncTag }> {
+    const [statusOutput, refs] = await Promise.all([this.porcelain(['--untracked-files=all']), this.refs()])
+    const tag = refs.stash ? syncTag(refs.stash.subject) : null
+    const state = refs.stash && tag ? await this.reapplyState(parseStatus(statusOutput).files, refs.stash) : null
+    if (!state || !refs.stash || !tag) throw new Error('Não há alterações sendo reaplicadas neste repositório.')
+    return { state, oid: refs.stash.oid, tag }
+  }
+
+  /** A merge, rebase, cherry-pick or revert that Git is in the middle of. */
+  private async operationInProgress(): Promise<boolean> {
+    const names = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']
+    const output = await this.git(['rev-parse', ...names.flatMap((name) => ['--git-path', name])])
+    const places = output.split('\n').map((line) => line.trim()).filter(Boolean)
+    const found = await Promise.all(places.map((place) => stat(path.resolve(this.root, place)).then(() => true, () => false)))
+    return found.includes(true)
+  }
+
+  private async hasMarkers(file: string): Promise<boolean> {
+    const absolute = await resolveInside(this.root, file).catch(() => null)
+    const handle = absolute ? await open(absolute, 'r').catch(() => null) : null
+    if (!handle) return false
+    try {
+      const size = Math.min((await handle.stat()).size, MAX_MARKER_BYTES)
+      const buffer = Buffer.alloc(size)
+      const { bytesRead } = await handle.read(buffer, 0, size, 0)
+      return CONFLICT_MARKER.test(buffer.subarray(0, bytesRead).toString('utf8'))
+    } finally {
+      await handle.close()
+    }
+  }
+
+  /** The tracked files a stash holds: what its commit changed from the one it was made on. */
+  private async stashPaths(oid: string): Promise<string[]> {
+    return splitNul(await this.git(['diff', '--name-only', '--no-renames', '-z', `${oid}^1`, oid]))
+  }
+
+  private async stashTop(): Promise<string | null> {
+    return this.git(['rev-parse', '-q', '--verify', 'refs/stash']).then((output) => output.trim() || null, () => null)
+  }
+
+  /** `stash@{n}`, which is how stash commands name an entry. */
+  private async stashRef(oid: string): Promise<string | null> {
+    const list = (await this.git(['stash', 'list', '--format=%H']).catch(() => '')).split('\n').map((line) => line.trim())
+    const index = list.indexOf(oid)
+    return index < 0 ? null : `stash@{${index}}`
+  }
+
+  /** The stash of one kind that a sync to `target` made, wherever it is in the list now. */
+  private async syncStash(kind: SyncTag['kind'], target: string): Promise<string | null> {
+    for (const line of (await this.git(['stash', 'list', '--format=%H%x00%gs']).catch(() => '')).split('\n')) {
+      const [oid, subject = ''] = line.split('\0')
+      const tag = syncTag(subject)
+      if (tag?.kind === kind && tag.target === target) return oid.trim()
+    }
+    return null
+  }
+
+  /** Stashes exactly these paths and returns the new stash commit. */
+  private async stashPush(message: string, paths: string[], untracked: boolean): Promise<string> {
+    const specs = paths.map(literal)
+    if (specs.reduce((sum, spec) => sum + spec.length + 1, 0) > MAX_PATH_ARGS_CHARS) {
+      throw new Error('São arquivos demais para guardar de uma vez. Sincronize pelo terminal.')
+    }
+    const before = await this.stashTop()
+    await this.git(['stash', 'push', '-q', ...(untracked ? ['--include-untracked'] : []), '-m', message, '--', ...specs])
+    const after = await this.stashTop()
+    if (!after || after === before) throw new Error('O Git não guardou as alterações.')
+    return after
+  }
+
+  private async popStash(oid: string): Promise<void> {
+    const ref = await this.stashRef(oid)
+    if (!ref) throw new Error('A cópia guardada não está mais no stash.')
+    await this.git(['stash', 'pop', '-q', ref])
+  }
+
+  /** Drops a stash of new files when each one matches the file that came in: nothing is lost. */
+  private async dropIfSame(oid: string, target: string): Promise<void> {
+    const paths = splitNul(await this.git(['ls-tree', '-r', '--name-only', '-z', `${oid}^3`]).catch(() => ''))
+    if (paths.length === 0) return
+    const same = await this.git(['diff', '--quiet', `${oid}^3`, target, '--', ...paths.map(literal)]).then(() => true, () => false)
+    const ref = same ? await this.stashRef(oid) : null
+    if (ref) await this.git(['stash', 'drop', '-q', ref])
   }
 
   private async commits(): Promise<GitCommit[]> {
@@ -299,13 +487,28 @@ export class GitService {
       case 'sync':
         await this.sync()
         return
+      case 'stash-and-sync':
+        if (!Array.isArray(action.replace) || action.replace.some((file) => typeof file !== 'string')) throw new Error('Pedido inválido.')
+        await this.stashAndSync(action.replace)
+        return
+      case 'take':
+        if (typeof action.path !== 'string' || (action.side !== 'mine' && action.side !== 'remote')) throw new Error('Pedido inválido.')
+        await this.take(action.path, action.side)
+        return
+      case 'finish-reapply':
+        await this.finishReapply()
+        return
+      case 'cancel-reapply':
+        await this.cancelReapply()
+        return
     }
   }
 
   /**
    * One click to be even with the remote: fetch, bring new commits by fast-forward, then send
    * local ones. When both sides have new commits it stops and says so, because choosing between
-   * merge and rebase belongs to the person.
+   * merge and rebase belongs to the person. It also stops, quietly, when local changes are in
+   * the way: the status then lists them, and the panel offers to set them aside.
    */
   private async sync(): Promise<void> {
     if (!parseStatus(await this.porcelain()).upstream) {
@@ -313,13 +516,152 @@ export class GitService {
       return
     }
     await this.git(['fetch', '--prune'], { timeout: NETWORK_TIMEOUT_MS })
-    const { upstream, ahead, behind } = parseStatus(await this.porcelain())
-    const commits = (count: number): string => (count === 1 ? '1 commit' : `${count} commits`)
-    if (ahead > 0 && behind > 0) {
-      throw new Error(`Esta branch e ${upstream} divergiram: há ${commits(behind)} novo no remoto e ${commits(ahead)} aqui. Escolha entre merge e rebase no terminal e sincronize de novo.`)
-    }
+    const { upstream, ahead, behind, files } = parseStatus(await this.porcelain(['--untracked-files=all']))
+    if (ahead > 0 && behind > 0) throw divergedError(upstream ?? 'o remoto', ahead, behind)
+    if (behind > 0 && files.length > 0 && (await this.overlap(files).catch(() => [])).length > 0) return
     if (behind > 0) await this.git(['pull', '--ff-only'], { timeout: NETWORK_TIMEOUT_MS })
     if (ahead > 0) await this.git(['push'], { timeout: NETWORK_TIMEOUT_MS })
+  }
+
+  /**
+   * "Guardar, trazer e reaplicar". Only what the incoming commits touch is set aside, so other
+   * changes never move, and the merge is still a fast-forward, to the very commit that was checked.
+   * New files go to a stash of their own: when one differs from the file that comes in, that stash
+   * is the person's copy and stays. A conflict while putting changes back stops here, with the
+   * stash kept: `status().reapply` picks it up.
+   */
+  private async stashAndSync(replace: string[]): Promise<void> {
+    if (!parseStatus(await this.porcelain()).upstream) throw new Error('Esta branch não acompanha uma branch remota.')
+    await this.git(['fetch', '--prune'], { timeout: NETWORK_TIMEOUT_MS })
+    const { upstream, ahead, behind, files } = parseStatus(await this.porcelain(['--untracked-files=all']))
+    if (!upstream) throw new Error('Esta branch não acompanha uma branch remota.')
+    if (ahead > 0 && behind > 0) throw divergedError(upstream, ahead, behind)
+    if (behind === 0) {
+      if (ahead > 0) await this.git(['push'], { timeout: NETWORK_TIMEOUT_MS })
+      return
+    }
+    if (files.some((file) => file.conflicted)) throw new Error('Há arquivos em conflito nesta pasta. Resolva-os antes de sincronizar.')
+    const [base, target] = (await this.git(['rev-parse', 'HEAD', '@{u}'])).split('\n').map((line) => line.trim())
+    const overlap = await this.overlap(files, target)
+    const submodule = overlap.find((entry) => entry.submodule)
+    if (submodule) throw new Error(`O submódulo ${submodule.path} mudou aqui e nos commits que chegam. Atualize-o pelo terminal.`)
+    const chosen = new Set(replace)
+    const unchosen = overlap.filter((entry) => entry.untracked && !entry.same && !chosen.has(entry.path)).map((entry) => entry.path)
+    if (unchosen.length > 0) {
+      throw new Error(`Os commits que chegam também criam ${fileNames(unchosen)}, com conteúdo diferente do que está aqui. Confira e tente de novo.`)
+    }
+
+    const tag = (kind: SyncTag['kind']): string => `[claudio-sync ${kind} ${target} ${upstream}]`
+    const newFiles = overlap.filter((entry) => entry.untracked).map((entry) => entry.path)
+    const changed = overlap
+      .filter((entry) => !entry.untracked)
+      .flatMap((entry) => {
+        const renamedFrom = files.find((file) => file.path === entry.path)?.renamedFrom
+        return renamedFrom ? [entry.path, renamedFrom] : [entry.path]
+      })
+    const saved: { changes?: string; files?: string } = {}
+    try {
+      if (newFiles.length > 0) saved.files = await this.stashPush(`Claudio: arquivos novos seus que também chegam de ${upstream} ${tag('files')}`, newFiles, true)
+      if (changed.length > 0) saved.changes = await this.stashPush(`Claudio: alterações guardadas para trazer ${upstream} ${tag('changes')}`, changed, false)
+      await this.git(['merge', '--ff-only', '-q', target], { timeout: NETWORK_TIMEOUT_MS })
+    } catch (error) {
+      const head = (await this.git(['rev-parse', 'HEAD']).catch(() => '')).trim()
+      if (head === base) {
+        // Nothing came in, so everything goes back where it was.
+        const stuck = await this.restoreSaved(saved)
+        const where = stuck.length === 0 ? 'Suas alterações continuam como estavam.' : `Parte das suas alterações ficou guardada no stash (${stuck.join(', ')}).`
+        throw new Error(`Os commits não vieram. ${where}\n\n${(error as Error).message}`)
+      }
+      if (head !== target) throw new Error(`O HEAD mudou durante a sincronização. Suas alterações estão guardadas no stash.\n\n${(error as Error).message}`)
+      // The fast-forward went through even though Git complained: carry on putting things back.
+    }
+    if (saved.changes) {
+      const ref = await this.stashRef(saved.changes)
+      try {
+        if (!ref) throw new Error('A cópia guardada não está mais no stash.')
+        await this.git(['stash', 'pop', '-q', ref])
+      } catch (error) {
+        if ((await this.unmerged()).length > 0) return
+        throw new Error(`Os commits chegaram, mas suas alterações não voltaram sozinhas. Elas continuam guardadas no stash${ref ? ` (${ref})` : ''}.\n\n${(error as Error).message}`)
+      }
+    }
+    if (saved.files) await this.dropIfSame(saved.files, target)
+  }
+
+  /** Puts stashes made a moment ago back, newest first. Returns those that didn't come back. */
+  private async restoreSaved(saved: { changes?: string; files?: string }): Promise<string[]> {
+    const stuck: string[] = []
+    for (const oid of [saved.changes, saved.files]) {
+      if (!oid) continue
+      await this.popStash(oid).catch(() => stuck.push(oid.slice(0, 7)))
+    }
+    return stuck
+  }
+
+  private async unmerged(): Promise<string[]> {
+    return splitNul(await this.git(['diff', '--name-only', '--diff-filter=U', '-z']).catch(() => ''))
+  }
+
+  /** Keeps one side of a conflict. The file ends up as a plain change, unstaged, like before the sync. */
+  private async take(file: string, side: 'mine' | 'remote'): Promise<void> {
+    const { state } = await this.reapplyNow()
+    if (!state.conflicted.includes(file)) throw new Error(`${file} não está em conflito.`)
+    const absolute = await resolveInside(this.root, file)
+    const stages = new Set(splitNul(await this.git(['ls-files', '-u', '-z', '--', literal(file)])).map((entry) => entry.split('\t')[0].split(' ')[2]))
+    // Putting a stash back, Git's "ours" is what came in and "theirs" is the person's version.
+    const stage = side === 'mine' ? '3' : '2'
+    if (stages.has(stage)) await this.git(['checkout', side === 'mine' ? '--theirs' : '--ours', '--', literal(file)])
+    else await rm(absolute, { force: true }) // That side deleted the file.
+    await this.git(['reset', '-q', '--', literal(file)])
+  }
+
+  /** Conflicts settled: the changes stay in the files, unstaged, and the stash goes. */
+  private async finishReapply(): Promise<void> {
+    const { state, oid, tag } = await this.reapplyNow()
+    if (state.unresolved.length > 0) {
+      throw new Error(`Ainda há marcadores de conflito em ${fileNames(state.unresolved)}. Escolha uma versão ou edite o arquivo antes de concluir.`)
+    }
+    const paths = [...new Set([...state.ready, ...state.conflicted])]
+    if (paths.length > 0) await this.git(['reset', '-q', '--', ...paths.map(literal)])
+    const ref = await this.stashRef(oid)
+    if (ref) await this.git(['stash', 'drop', '-q', ref])
+    const files = await this.syncStash('files', tag.target)
+    if (files) await this.dropIfSame(files, tag.target)
+  }
+
+  /**
+   * Back to the moment before the click: the previous commit, the person's changes and their new
+   * files. Edits made since to the files being reapplied go; anything else stops it.
+   */
+  private async cancelReapply(): Promise<void> {
+    const { state, oid, tag } = await this.reapplyNow()
+    const base = (await this.git(['rev-parse', `${oid}^1`])).trim()
+    const touched = [...new Set([...state.ready, ...state.conflicted])]
+    const [incoming, deleted] = await Promise.all([
+      this.git(['diff', '--name-only', '--no-renames', '-z', base, 'HEAD']).then((output) => new Set(splitNul(output))),
+      this.git(['diff', '--name-only', '--no-renames', '-z', '--diff-filter=D', base, 'HEAD']).then((output) => new Set(splitNul(output)))
+    ])
+    const edited = parseStatus(await this.porcelain(['--untracked-files=all']))
+      .files.map((file) => file.path)
+      .filter((file) => incoming.has(file) && !touched.includes(file))
+    if (edited.length > 0) throw new Error(`${fileNames(edited)} mudou depois da sincronização. Desfaça essa alteração ou conclua em vez de cancelar.`)
+
+    const present = touched.filter((file) => !deleted.has(file))
+    if (present.length > 0) await this.git(['restore', '--source=HEAD', '--staged', '--worktree', '--', ...present.map(literal)])
+    for (const file of touched.filter((file) => deleted.has(file))) {
+      await this.git(['rm', '-q', '--cached', '--ignore-unmatch', '--', literal(file)])
+      await rm(await resolveInside(this.root, file), { force: true })
+    }
+    try {
+      await this.git(['reset', '-q', '--keep', base])
+    } catch (error) {
+      // The person's version goes back into the files, so nothing is lost while they decide.
+      await this.git(['stash', 'apply', '-q', oid]).catch(() => undefined)
+      throw new Error(`Não foi possível voltar ao commit anterior. Suas alterações continuam guardadas no stash.\n\n${(error as Error).message}`)
+    }
+    await this.popStash(oid)
+    const files = await this.syncStash('files', tag.target)
+    if (files) await this.popStash(files)
   }
 
   private async validateBranchName(name: string): Promise<void> {

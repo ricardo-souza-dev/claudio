@@ -1819,6 +1819,43 @@ test('a conversation from before projects were required stays readable but canno
   await app.close()
 })
 
+test('the app reopens on the conversation that was on screen', async () => {
+  await seedProviders()
+  await mkdir(path.join(dataDir, 'threads'), { recursive: true })
+  const seed = (id: string, title: string, at: number) =>
+    writeFile(
+      path.join(dataDir, 'threads', `${id}.json`),
+      JSON.stringify({
+        id, title, createdAt: at, updatedAt: at, workspace: null, model: null, system: null, contextFiles: [], allowedTools: [],
+        messages: [{ id: `m-${id}`, role: 'user', parts: [{ type: 'text', text: `Texto de ${title}` }], createdAt: at }]
+      })
+    )
+  const older = '22222222-2222-4222-8222-222222222222'
+  await seed(older, 'Conversa mais antiga', 1)
+  await seed('33333333-3333-4333-8333-333333333333', 'Conversa mais recente', 2)
+
+  // Without a remembered conversation, the latest one opens.
+  const first = await launch()
+  await expect(first.page.locator('.user-text')).toHaveText('Texto de Conversa mais recente')
+  await first.page.locator('.thread-open', { hasText: 'Conversa mais antiga' }).click()
+  await expect(first.page.locator('.user-text')).toHaveText('Texto de Conversa mais antiga')
+  await expect.poll(async () => (await first.page.evaluate(() => window.uni.prefs.get())).lastThreadId).toBe(older)
+  expect(first.problems).toEqual([])
+  await first.app.close()
+
+  const again = await launch()
+  await expect(again.page.locator('.user-text')).toHaveText('Texto de Conversa mais antiga')
+  await expect(again.page.locator('.thread-item.active')).toContainText('Conversa mais antiga')
+  await again.app.close()
+
+  // A conversation removed while closed falls back to the latest.
+  await rm(path.join(dataDir, 'threads', `${older}.json`))
+  const last = await launch()
+  await expect(last.page.locator('.user-text')).toHaveText('Texto de Conversa mais recente')
+  expect([...again.problems, ...last.problems]).toEqual([])
+  await last.app.close()
+})
+
 test('appearance: sidebar theme controls apply immediately and survive a restart', async () => {
   const { app, page, problems } = await launch()
   const themes = page.getByRole('group', { name: 'Tema da aparência' })

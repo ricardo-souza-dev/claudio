@@ -266,7 +266,9 @@ export function useAppStore() {
       let list = summaries
       let thread: Thread | null = null
       if (list[0]) {
-        thread = await api.threads.get(list[0].id)
+        // Back to the conversation that was on screen; a removed or unreadable one falls back to the latest.
+        const last = list.some((entry) => entry.id === prefs.lastThreadId) ? await api.threads.get(prefs.lastThreadId!).catch(() => null) : null
+        thread = last ?? (await api.threads.get(list[0].id))
       } else {
         thread = await api.threads.create(null, prefs.lastModel)
         list = [{ id: thread.id, title: thread.title, updatedAt: thread.updatedAt, workspace: null }]
@@ -290,6 +292,12 @@ export function useAppStore() {
     prefsQueue.current = next
     return next
   }, [])
+
+  // Remembers the conversation on screen, however it was opened, for the next start.
+  const lastThreadId = state.prefs.lastThreadId
+  useEffect(() => {
+    if (state.ready && state.activeId && state.activeId !== lastThreadId) void setPrefs({ lastThreadId: state.activeId })
+  }, [state.ready, state.activeId, lastThreadId, setPrefs])
 
   const setProviders = useCallback((providers: ProviderView[]) => {
     dispatch({ type: 'patch', patch: { providers } })
