@@ -913,20 +913,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   return (
     <aside className="project-panel" aria-label={`Projeto ${folderName(workspace)}`}>
       <header className="panel-head">
-        <div className="panel-tabs" role="tablist">
-          {hasGit && (
-            <button role="tab" aria-selected={activeTab === 'git'} className={activeTab === 'git' ? 'on' : ''} onClick={() => setTab('git')}>
-              Git
-              {changes > 0 && <span className="panel-count">{changes}</span>}
-            </button>
-          )}
-          <button role="tab" aria-selected={activeTab === 'files'} className={activeTab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
-            Arquivos
-          </button>
-          <button role="tab" aria-selected={activeTab === 'activity'} className={activeTab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>
-            Atividade
-          </button>
-        </div>
+        <strong className="panel-title">Projeto</strong>
         <button className="icon-button" aria-label="Atualizar painel" title="Atualizar" onClick={() => void refresh()}>
           <RefreshCw size={13} />
         </button>
@@ -934,6 +921,21 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           <X size={13} />
         </button>
       </header>
+      {/* Own row: beside the window controls the header has no room for the tabs. */}
+      <div className="panel-tabs" role="tablist">
+        {hasGit && (
+          <button role="tab" aria-selected={activeTab === 'git'} className={activeTab === 'git' ? 'on' : ''} onClick={() => setTab('git')}>
+            Git
+            {changes > 0 && <span className="panel-count">{changes}</span>}
+          </button>
+        )}
+        <button role="tab" aria-selected={activeTab === 'files'} className={activeTab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
+          Arquivos
+        </button>
+        <button role="tab" aria-selected={activeTab === 'activity'} className={activeTab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>
+          Atividade
+        </button>
+      </div>
       <div className="panel-body">
         {found && !hasGit && (
           <div className="no-git">

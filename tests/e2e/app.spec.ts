@@ -1045,6 +1045,12 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await panel.getByRole('button', { name: 'Atualizar painel' }).click()
   await expect(panel.locator('.git-file')).toHaveCount(2)
   await expect(panel.getByRole('tab', { name: /Git/ })).toContainText('2')
+  // The tabs fit in their row, clear of the header and its window controls.
+  const headBounds = (await panel.locator('.panel-head').boundingBox())!
+  const listBounds = (await panel.getByRole('tablist').boundingBox())!
+  const lastTab = (await panel.getByRole('tab', { name: 'Atividade' }).boundingBox())!
+  expect(lastTab.y).toBeGreaterThanOrEqual(headBounds.y + headBounds.height)
+  expect(lastTab.x + lastTab.width).toBeLessThanOrEqual(listBounds.x + listBounds.width)
   await shot(page, '24-painel-git')
   await panel.locator('.git-file-open', { hasText: 'README.md' }).click()
   await expect(page.locator('.viewer-line.add')).toHaveText('+dois')

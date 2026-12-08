@@ -157,7 +157,6 @@ button:disabled {
   height: 100%;
 }
 
-/* Wide enough for three tabs beside the window controls. */
 .app.with-panel {
   grid-template-columns: 280px minmax(0, 1fr) 360px;
 }
@@ -194,11 +193,18 @@ button:disabled {
 .panel-head .panel-close {
   display: none;
 }
-.panel-tabs {
+.panel-title {
   flex: 1;
   min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+.panel-tabs {
+  flex: none;
   display: flex;
   gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule);
 }
 .panel-tabs button {
   display: inline-flex;
