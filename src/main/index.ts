@@ -17,6 +17,7 @@ import { McpManager, parseMcpJson } from './tools/mcp'
 import electronUpdater from 'electron-updater'
 import { UpdateService } from './updates'
 import { TerminalService } from './terminals'
+import { loadWindowState, trackWindowState } from './window-state'
 
 const DARK = { background: '#1e1e1e', symbols: '#ececec' }
 const LIGHT = { background: '#f7f7f7', symbols: '#1a1a1a' }
@@ -41,9 +42,14 @@ function palette() {
 
 function createWindow(): void {
   const colors = palette()
+  const dataDir = app.getPath('userData')
+  // Opens as it was left. The first time it fills the screen, except in an isolated data
+  // folder (the end-to-end tests), where a fixed size keeps layouts and screenshots stable.
+  const state = loadWindowState(dataDir, { maximized: !process.env.CLAUDIO_DATA_DIR })
   window = new BrowserWindow({
-    width: 1240,
-    height: 820,
+    width: state.bounds?.width ?? 1240,
+    height: state.bounds?.height ?? 820,
+    ...(state.bounds ? { x: state.bounds.x, y: state.bounds.y } : {}),
     minWidth: 760,
     minHeight: 520,
     show: false,
@@ -61,7 +67,13 @@ function createWindow(): void {
     }
   })
 
-  window.once('ready-to-show', () => window?.show())
+  trackWindowState(window, dataDir)
+  window.once('ready-to-show', () => {
+    if (!window) return
+    if (state.fullScreen) window.setFullScreen(true)
+    else if (state.maximized) window.maximize()
+    window.show()
+  })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.on('closed', () => {
