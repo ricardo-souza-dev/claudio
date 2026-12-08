@@ -547,9 +547,12 @@ function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantPr
   const liveOutput = executing && active ? props.toolOutput?.[active.id] : undefined
   // Approval controls can never be hidden. Manual expansion survives completion.
   const open = waiting || (expanded ?? failed)
-  const count = `${calls.length} ${calls.length === 1 ? 'chamada de ferramenta' : 'chamadas de ferramenta'}`
+  // A lone call needs no count; the summary already names it.
+  const count = calls.length > 1 ? `${calls.length} chamadas` : ''
   // While waiting, the card below and the status above the message box already say so.
   const status = waiting ? '' : executing ? 'Executando' : failed ? 'Com falha ou recusa' : stopped ? 'Não concluído' : 'Concluído'
+  // The check mark already says "done" on screen; the word stays for screen readers.
+  const quietStatus = status === 'Concluído'
   const activities = [...new Set(calls.map((call) => toolActivity(call.name, call.input)))]
   const summary = executing && active ? toolActivity(active.name, active.input) : activities.slice(0, 2).join(' · ') + (activities.length > 2 ? ` · +${activities.length - 2}` : '')
   return (
@@ -558,8 +561,8 @@ function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantPr
         <ChevronRight size={13} className={`chevron${open ? ' rotated' : ''}`} aria-hidden />
         {executing ? <Loader2 size={13} className="spin" aria-hidden /> : failed ? <AlertTriangle size={13} aria-hidden /> : stopped ? <CircleSlash size={13} aria-hidden /> : !waiting ? <Check size={13} aria-hidden /> : null}
         <span className="tool-group-summary" title={summary}>{summary}</span>
-        <span className="tool-group-count">{count}</span>
-        {status && <span className="tool-group-status">{status}</span>}
+        {count && <span className="tool-group-count">{count}</span>}
+        {status && <span className={quietStatus ? 'visually-hidden' : 'tool-group-status'}>{status}</span>}
       </button>
       {liveOutput && <LiveOutput text={liveOutput} />}
       <div id={id} className="tool-group-body" hidden={!open}>

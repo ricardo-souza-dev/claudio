@@ -33,5 +33,8 @@ describe('compact tool activities', () => {
     expect(toolActivity('run_command', { command: 'echo ' + 'x'.repeat(200) })).toHaveLength(99)
     expect(toolActivity('run_command', { command: 'echo first\nsecond' })).not.toContain('\n')
     expect(toolActivity('ask_user', {})).toBe('Perguntas para você')
+    // A script argument is left for the details, not the one-line label.
+    expect(toolActivity('mcp__chrome-logado__browser_evaluate', { function: "async () => { const ids=['a803']; return ids }" })).toBe('chrome-logado · browser_evaluate')
+    expect(toolActivity('mcp__chrome-logado__browser_tabs', { action: 'select' })).toBe('chrome-logado · browser_tabs · select')
   })
 })

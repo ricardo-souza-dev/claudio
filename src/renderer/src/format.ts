@@ -103,10 +103,20 @@ export function toolActivity(name: string, input: unknown): string {
       return `Comando${command ? `: ${brief(command)}` : ''}`
     }
     default: {
-      const detail = toolSummary(input).replace(/\s+/g, ' ').trim()
+      const raw = toolSummary(input)
+      // A script as the first argument (browser_evaluate, for one) is noise in a one-line label: it stays in the details.
+      const detail = looksLikeCode(raw) ? '' : raw.replace(/\s+/g, ' ').trim()
       return brief(`${shortToolName(name)}${detail ? ` · ${detail}` : ''}`)
     }
   }
+}
+
+const MAX_LABEL_DETAIL = 80
+
+/** Code, or anything too long to read at a glance. URLs, selectors and short values pass. */
+export function looksLikeCode(text: string): boolean {
+  if (text.length > MAX_LABEL_DETAIL || /\n/.test(text)) return true
+  return /=>|\bfunction\b|[{};]|\bawait\b|\breturn\b/.test(text)
 }
 
 export function shortToolName(name: string): string {
