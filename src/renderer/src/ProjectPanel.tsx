@@ -1,9 +1,9 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
 import { FileIcon, FolderIcon } from './FileIcon'
-import { folderName, remoteErrorMessage, timeAgo } from './format'
+import { describeGitProblem, folderName, remoteErrorMessage, timeAgo } from './format'
 import { api } from './store'
 
 const POLL_MS = 5000
@@ -158,8 +158,10 @@ function ChangeRow({ file, staged, onOpen, onAct }: { file: GitFile; staged: boo
         )}
       </button>
       <span className="git-file-actions">
+        {/* In a conflict, "discard" would silently pick a side, or delete a file both sides created. */}
         {!staged &&
           !file.submodule &&
+          !file.conflicted &&
           (confirming ? (
             <button className="git-confirm" aria-label={`Confirmar: descartar alterações em ${file.path}`} onBlur={() => setConfirming(false)} onClick={() => onAct({ type: 'discard', paths: [file.path] })}>
               Descartar?
@@ -307,14 +309,27 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
 
 const commitCount = (count: number): string => (count === 1 ? '1 commit' : `${count} commits`)
 
+/** "Os 9 commits novos mudam 2 arquivos seus": why a fast-forward would stop, in one line. */
+function overlapSummary(status: GitStatus): string {
+  const files = status.overlap?.length ?? 0
+  const commits = status.behind === 1 ? 'O commit novo muda' : `Os ${status.behind} commits novos mudam`
+  return `${commits} ${files === 1 ? '1 arquivo seu' : `${files} arquivos seus`}`
+}
+
 /** Fetch, bring and send commits in one click. The counts are from the last status read. */
 function SyncButton({ status, busy, disabled = false, onSync }: { status: GitStatus; busy: boolean; disabled?: boolean; onSync(): void }) {
   const { upstream, ahead, behind } = status
+  const blocked = (status.overlap?.length ?? 0) > 0
   const moves = [behind > 0 ? `traz ${commitCount(behind)}` : '', ahead > 0 ? `envia ${commitCount(ahead)}` : ''].filter(Boolean)
-  const label = upstream ? `Sincronizar com ${upstream}${moves.length > 0 ? `: ${moves.join(' e ')}` : ''}` : `Publicar ${status.branch} no remoto`
+  const summary = overlapSummary(status)
+  const label = !upstream
+    ? `Publicar ${status.branch} no remoto`
+    : blocked
+      ? `Sincronizar com ${upstream}: ${summary.charAt(0).toLowerCase()}${summary.slice(1)}`
+      : `Sincronizar com ${upstream}${moves.length > 0 ? `: ${moves.join(' e ')}` : ''}`
   return (
-    <button className={`sync-button${upstream && ahead === 0 && behind === 0 && !busy ? ' idle' : ''}`} aria-label={label} title={label} disabled={busy || disabled} onClick={onSync}>
-      {busy ? <Loader2 size={12} className="spin" aria-hidden /> : upstream ? <ArrowDownUp size={12} aria-hidden /> : <CloudUpload size={12} aria-hidden />}
+    <button className={`sync-button${blocked ? ' warn' : ''}${upstream && ahead === 0 && behind === 0 && !busy ? ' idle' : ''}`} aria-label={label} title={label} disabled={busy || disabled} onClick={onSync}>
+      {busy ? <Loader2 size={12} className="spin" aria-hidden /> : blocked ? <TriangleAlert size={12} aria-hidden /> : upstream ? <ArrowDownUp size={12} aria-hidden /> : <CloudUpload size={12} aria-hidden />}
       {upstream && behind > 0 && (
         <span className="sync-count">
           <ArrowDown size={10} aria-hidden />
@@ -332,6 +347,247 @@ function SyncButton({ status, busy, disabled = false, onSync }: { status: GitSta
 }
 
 const canSync = (status: GitStatus): boolean => status.hasRemote && status.branch !== null
+
+/** A failed action: a sentence first, and Git's own output only when asked for. */
+function ProblemNote({ message }: { message: string }) {
+  const { lead, detail } = describeGitProblem(message)
+  return (
+    <div className="result failed panel-problem" role="alert">
+      <p>{lead}</p>
+      {detail && (
+        <details>
+          <summary>Detalhes do Git</summary>
+          <pre>{detail}</pre>
+        </details>
+      )}
+    </div>
+  )
+}
+
+/** What the panel shows of a repository, to tell when an error no longer describes it. */
+function statusPrint(status: GitStatus | null | undefined): string {
+  if (!status) return ''
+  const files = status.files.map((file) => `${file.index}${file.worktree}${file.path}`).join('\0')
+  return [status.branch, status.upstream, status.ahead, status.behind, status.commits[0]?.hash ?? '', files].join('|')
+}
+
+/**
+ * An error that belongs to the state it happened in: once the repository changes (a commit or a
+ * stash in the terminal, say), it no longer applies and goes away. `after` is the status read
+ * right after the failure, when the action may have changed something before failing.
+ */
+function useStatusProblem(status: GitStatus | undefined): [string | null, (message: string | null, after?: GitStatus | null) => void] {
+  const print = useMemo(() => statusPrint(status), [status])
+  const current = useRef(print)
+  current.current = print
+  const [problem, setProblem] = useState<{ message: string; print: string } | null>(null)
+  const set = useCallback((message: string | null, after?: GitStatus | null) => {
+    setProblem(message === null ? null : { message, print: after ? statusPrint(after) : current.current })
+  }, [])
+  return [problem && problem.print === print ? problem.message : null, set]
+}
+
+/** Whether the warning about local changes is open. It closes when there is nothing left to warn about. */
+function useNoticeOpen(status: GitStatus | undefined): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(false)
+  const blocked = (status?.overlap?.length ?? 0) > 0
+  useEffect(() => {
+    if (!blocked) setOpen(false)
+  }, [blocked])
+  return [open, setOpen]
+}
+
+const BUSY_LABELS: Partial<Record<GitAction['type'], string>> = {
+  sync: 'Sincronizando…',
+  'stash-and-sync': 'Guardando, trazendo e reaplicando…',
+  take: 'Escolhendo a versão…',
+  'finish-reapply': 'Concluindo…',
+  'cancel-reapply': 'Voltando ao estado anterior…'
+}
+
+/** The message "Resolver com o agente" leaves in the box. The person reads it, and sends it or not. */
+function conflictRequest(files: string[]): string {
+  const which = files.length === 1 ? `o conflito de Git em \`${files[0]}\`.` : `os conflitos de Git nestes arquivos:\n${files.map((file) => `- \`${file}\``).join('\n')}`
+  return [
+    `Resolva ${which}`,
+    'Em cada bloco, o trecho entre `<<<<<<< Updated upstream` e `=======` é a versão que veio do remoto, e o trecho entre `=======` e `>>>>>>> Stashed changes` é a minha. Junte as duas mudanças quando fizer sentido, remova todos os marcadores e não rode comandos do Git: eu concluo pelo painel.'
+  ].join('\n\n')
+}
+
+interface SyncProps {
+  status: GitStatus
+  /** The repository's path in the project, empty for its root. */
+  repo: string
+  busy: boolean
+  /** The agent is working in this conversation: nothing moves files under it. */
+  locked: boolean
+  onRun(action: GitAction): Promise<GitStatus | null>
+  onView(viewing: Viewing): void
+  onAskAgent?(text: string): void
+}
+
+/** The incoming commits touch local changes: one quiet line, and what to do when it opens. */
+function SyncNotice({ status, repo, busy, locked, open, onOpenChange, onKeep, onView }: Omit<SyncProps, 'onRun' | 'onAskAgent'> & { open: boolean; onOpenChange(open: boolean): void; onKeep(replace: string[]): void }) {
+  const overlap = status.overlap ?? []
+  const summary = overlapSummary(status)
+  if (!open) {
+    return (
+      <button className="sync-notice-line" aria-expanded={false} onClick={() => onOpenChange(true)}>
+        <TriangleAlert size={13} aria-hidden />
+        <span>{summary}</span>
+        <span className="sync-notice-more">Ver</span>
+      </button>
+    )
+  }
+  const different = overlap.filter((entry) => entry.untracked && !entry.same)
+  const submodule = overlap.find((entry) => entry.submodule)
+  const name = (file: string): string => file.slice(file.lastIndexOf('/') + 1)
+  return (
+    <section className="sync-card" aria-label={summary}>
+      <header className="sync-card-title">
+        <TriangleAlert size={13} aria-hidden />
+        <strong>{summary}</strong>
+        <button className="icon-button" aria-label="Fechar aviso" onClick={() => onOpenChange(false)}>
+          <X size={12} />
+        </button>
+      </header>
+      <ul className="git-files">
+        {overlap.map((entry) => {
+          const file = status.files.find((candidate) => candidate.path === entry.path)
+          return (
+            <li key={entry.path} className="git-file">
+              <button className="git-file-open" onClick={() => onView({ kind: 'diff', repo, path: entry.path, staged: false })}>
+                <FileIcon path={entry.path} />
+                <FileLabel path={entry.path} />
+              </button>
+              {entry.untracked && <span className="sync-card-tag">{entry.same ? 'igual ao do remoto' : 'diferente do remoto'}</span>}
+              <StatusBadge code={file ? fileCode(file, false) : 'M'} />
+            </li>
+          )
+        })}
+      </ul>
+      {different.length > 0 && (
+        <p className="sync-card-text">
+          {different.length === 1
+            ? `Seu ${name(different[0].path)} é diferente do que chega: ao continuar, ele fica guardado no stash e o do remoto entra no lugar. Para manter o seu, renomeie ou mova o arquivo antes.`
+            : `${different.length} arquivos novos seus são diferentes dos que chegam: ao continuar, eles ficam guardados no stash e os do remoto entram no lugar. Para manter os seus, renomeie ou mova os arquivos antes.`}
+        </p>
+      )}
+      {submodule && <p className="sync-card-text">O submódulo {submodule.path} também muda nos commits novos. Atualize-o pelo terminal antes.</p>}
+      <div className="sync-card-actions">
+        <button className="button primary" disabled={busy || locked || submodule !== undefined} onClick={() => onKeep(different.map((entry) => entry.path))}>
+          {busy && <Loader2 size={12} className="spin" aria-hidden />}
+          Guardar, trazer e reaplicar
+        </button>
+      </div>
+      <p className="sync-card-help">
+        {locked ? 'Espere o agente terminar para continuar.' : 'Suas alterações voltam por cima dos commits novos. Se alguma conflitar, você escolhe aqui qual versão fica.'}
+      </p>
+    </section>
+  )
+}
+
+/** "Guardar, trazer e reaplicar" stopped on a conflict: a choice per file, then finish or go back. */
+function ReapplyCard({ status, repo, busy, locked, onRun, onView, onAskAgent }: SyncProps) {
+  const state = status.reapply!
+  const [confirming, setConfirming] = useState(false)
+  const conflicted = state.conflicted.length > 0
+  const title = conflicted ? 'Conflito ao reaplicar suas alterações' : 'Suas alterações voltaram'
+  const disabled = busy || locked
+  return (
+    <section className={`sync-card${conflicted ? ' conflict' : ''}`} aria-label={title}>
+      <header className="sync-card-title">
+        {conflicted ? <TriangleAlert size={13} aria-hidden /> : <CheckCircle2 size={13} aria-hidden />}
+        <strong>{title}</strong>
+      </header>
+      <p className="sync-card-text">Os commits de {state.upstream} chegaram. Sua versão continua guardada no stash até você concluir ou cancelar.</p>
+      {conflicted && (
+        <ul className="git-files">
+          {state.conflicted.map((file) => {
+            const marked = state.unresolved.includes(file)
+            return (
+              <li key={file} className="git-file">
+                <button className="git-file-open" title={marked ? 'Ainda com marcadores de conflito' : 'Sem marcadores: pronto para concluir'} onClick={() => onView({ kind: 'diff', repo, path: file, staged: false })}>
+                  <FileIcon path={file} />
+                  <FileLabel path={file} />
+                </button>
+                <span className="sync-choices">
+                  <button className="chip" disabled={disabled} aria-label={`Ficar com a sua versão de ${file}`} title="Ficar com a sua versão" onClick={() => void onRun({ type: 'take', path: file, side: 'mine' })}>
+                    Minha
+                  </button>
+                  <button className="chip" disabled={disabled} aria-label={`Ficar com a versão do remoto de ${file}`} title="Ficar com a versão que chegou" onClick={() => void onRun({ type: 'take', path: file, side: 'remote' })}>
+                    Do remoto
+                  </button>
+                </span>
+                {marked ? <StatusBadge code="!" /> : <span className="git-code code-A" title="Sem marcadores">✓</span>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {state.ready.length > 0 && (
+        <p className="sync-card-ready">
+          <Check size={12} aria-hidden />
+          {state.ready.length === 1 ? '1 arquivo sem conflito' : `${state.ready.length} arquivos sem conflito`}
+        </p>
+      )}
+      <div className="sync-card-actions">
+        {state.unresolved.length > 0 && onAskAgent && (
+          <button className="button primary" onClick={() => onAskAgent(conflictRequest(state.unresolved.map((file) => (repo ? `${repo}/${file}` : file))))}>
+            <Sparkles size={12} aria-hidden />
+            Resolver com o agente
+          </button>
+        )}
+        <button
+          className={`button${state.unresolved.length === 0 ? ' primary' : ''}`}
+          disabled={disabled || state.unresolved.length > 0}
+          title={state.unresolved.length > 0 ? 'Escolha uma versão ou tire os marcadores de cada arquivo' : undefined}
+          onClick={() => void onRun({ type: 'finish-reapply' })}
+        >
+          Concluir
+        </button>
+      </div>
+      {confirming ? (
+        <button className="panel-link sync-cancel confirming" disabled={disabled} onBlur={() => setConfirming(false)} onClick={() => {
+          setConfirming(false)
+          void onRun({ type: 'cancel-reapply' })
+        }}>
+          Confirmar: voltar como estava antes do clique
+        </button>
+      ) : (
+        <button className="panel-link sync-cancel" disabled={disabled} onClick={() => setConfirming(true)}>
+          Cancelar: volta como estava antes do clique
+        </button>
+      )}
+      {locked && <p className="sync-card-help">Espere o agente terminar para continuar.</p>}
+    </section>
+  )
+}
+
+/** Between a repository's sync button and its files: the warning, a reapply in progress, and what was kept. */
+function SyncArea(props: SyncProps & { open: boolean; onOpenChange(open: boolean): void }) {
+  const { status, onRun } = props
+  const [kept, setKept] = useState<string[]>([])
+  const keep = async (replace: string[]): Promise<void> => {
+    setKept([])
+    if ((await onRun({ type: 'stash-and-sync', replace })) && replace.length > 0) setKept(replace)
+  }
+  return (
+    <>
+      {kept.length > 0 && (
+        <p className="sync-kept" role="status">
+          <span>
+            {kept.length === 1 ? `Sua versão de ${kept[0]}` : `Sua versão de ${kept.length} arquivos novos`} ficou guardada no stash, em “Claudio: arquivos novos seus…”.
+          </span>
+          <button className="icon-button" aria-label="Dispensar" onClick={() => setKept([])}>
+            <X size={12} />
+          </button>
+        </p>
+      )}
+      {status.reapply ? <ReapplyCard {...props} /> : (status.overlap?.length ?? 0) > 0 ? <SyncNotice {...props} onKeep={(replace) => void keep(replace)} /> : null}
+    </>
+  )
+}
 
 function GitMenu({ status, busy, onAct, onNewBranch }: { status: GitStatus; busy: boolean; onAct(action: GitAction): void; onNewBranch(): void }) {
   const [open, setOpen] = useState(false)

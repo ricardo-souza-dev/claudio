@@ -69,6 +69,34 @@ export function remoteErrorMessage(error: unknown): string {
   return ((error as Error).message ?? String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
+const GIT_OUTPUT = /^(?:error|fatal|hint|warning): |^ ?! \[/m
+
+/** What Git said, in a sentence of the interface's language. Git's own words go in `detail`. */
+function gitLead(output: string): string {
+  if (/would be overwritten by checkout/.test(output)) return 'A troca de branch sobrescreveria arquivos que você alterou.'
+  if (/would be overwritten by merge/.test(output)) return 'Os commits que chegam mudam arquivos que você alterou.'
+  if (/Authentication failed|could not read Username|terminal prompts disabled|Permission denied \(publickey\)/i.test(output)) {
+    return 'O remoto pediu credenciais que o Git não tem. Entre pelo terminal ou pelo gerenciador de credenciais e tente de novo.'
+  }
+  if (/Could not resolve host|Failed to connect|Connection (?:timed out|refused)|Could not read from remote repository/i.test(output)) {
+    return 'Não foi possível falar com o remoto. Confira a conexão e o endereço.'
+  }
+  if (/\[rejected\]|non-fast-forward|fetch first/.test(output)) return 'O remoto tem commits que esta branch ainda não tem. Sincronize antes de enviar.'
+  return 'O Git recusou a operação.'
+}
+
+/**
+ * Splits a panel error into a short lead and the text from Git, shown only on request. The app's
+ * own messages already lead; when they carry Git's output, it comes after a blank line.
+ */
+export function describeGitProblem(message: string): { lead: string; detail: string | null } {
+  const text = message.trim()
+  const split = text.indexOf('\n\n')
+  if (split > 0 && !GIT_OUTPUT.test(text.slice(0, split))) return { lead: text.slice(0, split), detail: text.slice(split + 2).trim() || null }
+  if (!GIT_OUTPUT.test(text)) return { lead: text, detail: null }
+  return { lead: gitLead(text), detail: text }
+}
+
 /** The most telling argument of a tool call, for its one-line summary. */
 export function toolSummary(input: unknown): string {
   if (!input || typeof input !== 'object') return ''
