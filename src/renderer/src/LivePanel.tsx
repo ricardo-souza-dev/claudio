@@ -1,6 +1,6 @@
 import { Check, CornerDownLeft, Loader2, Pause, Play, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { ApprovalRequest, OutgoingAttachment, Part, PlanItem, Thread } from '../../shared/types'
+import { useEffect, useRef, useState } from 'react'
+import type { ApprovalRequest, OutgoingAttachment, Part, PlanItem, QuestionRequest, Thread } from '../../shared/types'
 import { PLAN_TOOL } from '../../shared/types'
 import { outputSinceLastUser } from '../../shared/usage'
 import { formatElapsed, formatTokens, shortToolName } from './format'
@@ -24,8 +24,8 @@ function Plan({ items, running }: { items: PlanItem[]; running: boolean }) {
 }
 
 /** What the run is doing right now, in a few words. */
-function activityOf(thread: Thread, live: LiveTurn | undefined, approvals: ApprovalRequest[]): string {
-  if (approvals.length > 0) return 'Aguardando você'
+function activityOf(thread: Thread, live: LiveTurn | undefined, waiting: boolean): string {
+  if (waiting) return 'Aguardando você'
   if (live?.text) return 'Escrevendo'
   if (live?.reasoning) return 'Raciocinando'
 
@@ -37,23 +37,34 @@ function activityOf(thread: Thread, live: LiveTurn | undefined, approvals: Appro
   return 'Pensando'
 }
 
-function RunStatus({ thread, live, approvals }: { thread: Thread; live: LiveTurn | undefined; approvals: ApprovalRequest[] }) {
+function RunStatus({ thread, live, waiting }: { thread: Thread; live: LiveTurn | undefined; waiting: boolean }) {
   const [now, setNow] = useState(Date.now())
+  // Time spent waiting for the person is theirs, not the model's: the clock stops meanwhile.
+  const paused = useRef({ total: 0, since: null as number | null, run: live?.startedAt })
+
+  if (paused.current.run !== live?.startedAt) paused.current = { total: 0, since: null, run: live?.startedAt }
+  if (waiting && paused.current.since === null) paused.current.since = Date.now()
+  if (!waiting && paused.current.since !== null) {
+    paused.current.total += Date.now() - paused.current.since
+    paused.current.since = null
+  }
 
   useEffect(() => {
+    if (waiting) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [])
+  }, [waiting])
 
   // Exact counts only arrive when each step ends, so the step in progress is estimated.
   const streamed = (live?.text.length ?? 0) + (live?.reasoning.length ?? 0)
   const tokens = outputSinceLastUser(thread.messages) + Math.ceil(streamed / CHARS_PER_TOKEN)
-  const elapsed = live?.startedAt ? formatElapsed(now - live.startedAt) : null
+  const until = paused.current.since ?? Math.max(now, Date.now() - 999)
+  const elapsed = live?.startedAt ? formatElapsed(Math.max(0, until - live.startedAt - paused.current.total)) : null
 
   return (
     <div className="run-status" role="status">
-      <span className="node pulse small" aria-hidden />
-      <span className="run-activity">{activityOf(thread, live, approvals)}</span>
+      <span className={`node small${waiting ? '' : ' pulse'}`} aria-hidden />
+      <span className="run-activity">{activityOf(thread, live, waiting)}</span>
       {elapsed && <span className="run-figure">{elapsed}</span>}
       {tokens > 0 && <span className="run-figure">{formatTokens(tokens)} tokens</span>}
     </div>
@@ -75,6 +86,7 @@ interface LivePanelProps {
   live: LiveTurn | undefined
   running: boolean
   approvals: ApprovalRequest[]
+  questions: QuestionRequest[]
   queue: QueuedMessage[]
   onContinue?: () => void
   onSendNow(index: number): void
@@ -82,7 +94,7 @@ interface LivePanelProps {
 }
 
 /** What is happening now, pinned above the message box: the task list, the status and the queue. */
-export function LivePanel({ thread, live, running, approvals, queue, onContinue, onSendNow, onRemove }: LivePanelProps) {
+export function LivePanel({ thread, live, running, approvals, questions, queue, onContinue, onSendNow, onRemove }: LivePanelProps) {
   const plan = thread.plan ?? []
   const showPlan = plan.length > 0 && (running || plan.some((item) => item.status !== 'completed'))
   const interrupted = !running && thread.lastRun === 'aborted'
@@ -102,7 +114,7 @@ export function LivePanel({ thread, live, running, approvals, queue, onContinue,
         </div>
       )}
       {showPlan && <Plan items={plan} running={running} />}
-      {running && <RunStatus thread={thread} live={live} approvals={approvals} />}
+      {running && <RunStatus thread={thread} live={live} waiting={approvals.length > 0 || questions.length > 0} />}
       {queue.length > 0 && (
         <ul className="queue" aria-label="Mensagens na fila">
           {queue.map((message, index) => (

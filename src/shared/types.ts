@@ -559,6 +559,8 @@ export interface UniApi {
   }
   system: {
     pickFolder(): Promise<string | null>
+    /** Asks where to put it, clones, and returns the new folder (null if the person cancelled). */
+    cloneRepository(url: string): Promise<string | null>
     openExternal(url: string): Promise<void>
     copyText(text: string): Promise<void>
     toolCount(workspace: string | null): Promise<number>

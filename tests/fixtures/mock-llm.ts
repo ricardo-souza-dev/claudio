@@ -64,6 +64,10 @@ function plan(lastUserText: string, hasToolResult: boolean, label: string, conte
   if (lastUserText.includes('Changes to describe')) {
     return { kind: 'text', text: 'feat(painel): adiciona a segunda linha\n\nMostra o que mudou no README.' }
   }
+  if (lastUserText.includes('bloco-comando')) {
+    const line = (file: string) => `node -e "require('fs').writeFileSync('${file}','ok')"`
+    return { kind: 'text', text: `Rode:\n\n\`\`\`powershell\n${line('rodou-1.txt')}\n${line('rodou-2.txt')}\n\`\`\`` }
+  }
   if (lastUserText.includes('markdown')) {
     return {
       kind: 'text',

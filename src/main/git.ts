@@ -450,3 +450,31 @@ export class GitService {
     return { text: buffer.subarray(0, MAX_READ_BYTES).toString('utf8'), truncated, binary: false }
   }
 }
+
+const CLONE_TIMEOUT_MS = 10 * 60_000
+// HTTPS, SSH (both spellings) and local file URLs. Anything else, like git's ext:: transport, is refused.
+const CLONE_URL = /^(https:\/\/[^\s/]+\/\S+|ssh:\/\/[^\s/]+\/\S+|[\w.-]+@[\w.-]+:[^\s/]\S*|file:\/\/\/?\S+)$/i
+
+/** The folder name git would pick for a repository address, or null when the address isn't accepted. */
+export function cloneFolderName(url: string): string | null {
+  if (typeof url !== 'string' || url.length > 2000 || /[\x00-\x1f\x7f]/.test(url) || !CLONE_URL.test(url)) return null
+  const name = url.replace(/[?#].*$/, '').replace(/[/\\]+$/, '').split(/[/\\:]/).pop()!.replace(/\.git$/i, '')
+  return /^[\w.-]+$/.test(name) && !/^\.+$/.test(name) ? name : null
+}
+
+/** Clones into a new folder inside `parent`. Credentials in the address never reach the error message. */
+export async function cloneRepository(url: string, parent: string): Promise<string> {
+  const trimmed = url.trim()
+  const name = cloneFolderName(trimmed)
+  if (!name) throw new Error('Use um endereço HTTPS ou SSH de repositório, como https://github.com/dono/projeto.git.')
+  if (!(await stat(parent).catch(() => null))?.isDirectory()) throw new Error('A pasta escolhida não existe.')
+  const target = path.join(parent, name)
+  if (await stat(target).catch(() => null)) throw new Error(`Já existe uma pasta “${name}” em ${parent}. Escolha outro lugar.`)
+  try {
+    await run('git', ['clone', '--', trimmed, target], parent, { timeout: CLONE_TIMEOUT_MS })
+  } catch (error) {
+    const message = (error as Error).message.replace(/\/\/[^/@\s]+@/g, '//')
+    throw new Error(`Não foi possível clonar: ${message}`)
+  }
+  return target
+}

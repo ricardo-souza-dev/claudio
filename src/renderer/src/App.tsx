@@ -1,4 +1,4 @@
-import { ChevronRight, Folder, FolderOpen, Monitor, Moon, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, Moon, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
 import { modelKey, NEW_THREAD_TITLE, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
@@ -58,14 +58,56 @@ function groupByProject(summaries: ThreadSummary[]): ProjectGroup[] {
 }
 
 function ProjectChooser({ recent, error, onChoose }: { recent: string[]; error: string | null; onChoose(folder?: string): void }) {
+  const [cloning, setCloning] = useState<'closed' | 'open' | 'busy'>('closed')
+  const [address, setAddress] = useState('')
+  const [cloneError, setCloneError] = useState<string | null>(null)
+  const clone = async (): Promise<void> => {
+    if (!address.trim() || cloning === 'busy') return
+    setCloneError(null)
+    setCloning('busy')
+    try {
+      const folder = await api.system.cloneRepository(address.trim())
+      setCloning('open')
+      if (folder) onChoose(folder)
+    } catch (cause) {
+      setCloneError(remoteErrorMessage(cause))
+      setCloning('open')
+    }
+  }
   return (
     <div className="welcome chooser">
       <ClaudioIllustration />
       <h1>Em qual projeto vamos trabalhar?</h1>
       <p>Toda conversa parte de uma pasta no seu computador. Assim, qualquer modelo trabalha com o contexto geral do projeto.</p>
-      <button className="button primary" onClick={() => onChoose()}>
-        <FolderOpen size={14} aria-hidden /> Escolher a pasta do projeto
-      </button>
+      <div className="chooser-actions">
+        <button className="button primary" onClick={() => onChoose()}>
+          <FolderOpen size={14} aria-hidden /> Escolher a pasta do projeto
+        </button>
+        {cloning === 'closed' && (
+          <button className="button" onClick={() => setCloning('open')}>
+            <GitBranch size={14} aria-hidden /> Clonar um repositório
+          </button>
+        )}
+      </div>
+      {cloning !== 'closed' && (
+        <form className="clone-form" onSubmit={(event) => { event.preventDefault(); void clone() }}>
+          <input
+            className="panel-input"
+            aria-label="Endereço do repositório"
+            placeholder="https://github.com/dono/projeto.git"
+            value={address}
+            disabled={cloning === 'busy'}
+            autoFocus
+            spellCheck={false}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+          <button className="button primary" type="submit" disabled={!address.trim() || cloning === 'busy'}>
+            {cloning === 'busy' ? 'Clonando…' : 'Clonar'}
+          </button>
+          <span className="clone-hint">Depois você escolhe em qual pasta ele fica.</span>
+          {cloneError && <p className="result failed" role="alert">{cloneError}</p>}
+        </form>
+      )}
       {error && (
         <p className="result failed" role="alert">
           {error}
@@ -478,6 +520,11 @@ export function App() {
             error={state.errors[thread.id]}
             onRetry={() => send('')}
             onChangeModel={openPicker}
+            onRunCommand={async (command) => {
+              const session = await api.terminal.create(thread.id)
+              await api.terminal.write(session.id, `${command.replace(/\n/g, '\r')}\r`)
+              if (activeThreadId.current === session.threadId) setTerminalOpen(true)
+            }}
           />
         )}
 
@@ -507,6 +554,7 @@ export function App() {
               live={state.live[thread.id]}
               running={running}
               approvals={state.approvals[thread.id] ?? []}
+              questions={state.questions[thread.id] ?? []}
               queue={queue}
               onContinue={model ? () => send('Continue de onde parou.') : undefined}
               onSendNow={sendQueuedNow}

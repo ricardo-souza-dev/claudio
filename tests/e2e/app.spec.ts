@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { startMockLlm, type MockLlm } from '../fixtures/mock-llm'
 
@@ -420,10 +421,8 @@ test('one thread through four providers, with markdown rendered safely', async (
   await send(page, 'Primeira pergunta: como organizo este projeto?')
   await expect(page.getByText('[anthropic]')).toBeVisible({ timeout: 15_000 })
   await idle(page)
-  const footer = page.locator('.turn-note', { hasText: '10 entrada · 12 saída' }).first()
-  await expect(footer).toBeVisible()
-  await expect(footer).toContainText(/\ds · 10 entrada · 12 saída · /)
-  // Tokens appear once per answer: the header no longer repeats them.
+  // Answers carry no usage line: tokens and cost live in the context meter.
+  await expect(page.locator('.transcript').getByText('10 entrada', { exact: false })).toHaveCount(0)
   await expect(page.locator('.turn-header .usage')).toHaveCount(0)
   await expect(page.getByText('Estimativa desta mensagem:', { exact: false })).toHaveCount(0)
 
@@ -2253,6 +2252,71 @@ test('interactive terminals: sessions follow conversations and close when their 
   // Removing a conversation also terminates its shells.
   await page.evaluate((id) => window.uni.threads.remove(id), currentThread)
   await expect.poll(() => page.evaluate(async () => (await window.uni.terminal.list()).length)).toBe(1)
+  expect(problems).toEqual([])
+  await app.close()
+})
+
+test('a command block in an answer runs in a new terminal on click', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'chat-mock')
+  await send(page, 'bloco-comando')
+  await idle(page)
+  // Nothing runs until the person clicks.
+  const run = page.getByRole('button', { name: 'Executar no terminal', exact: true })
+  await expect(run).toHaveCount(1)
+  await expect(readFile(path.join(workspace, 'rodou-1.txt'), 'utf8')).rejects.toThrow()
+  await page.locator('.code-block').hover()
+  await run.click()
+  await expect(page.getByRole('complementary', { name: 'Terminais do projeto' })).toBeVisible()
+  // Every line of the block runs, in the project folder.
+  for (const file of ['rodou-1.txt', 'rodou-2.txt']) {
+    await expect.poll(() => readFile(path.join(workspace, file), 'utf8').catch(() => ''), { timeout: 20_000 }).toBe('ok')
+  }
+  expect(problems).toEqual([])
+  await app.close()
+})
+
+test('the run clock stops while a question waits for the person', async () => {
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'chat-mock')
+  await send(page, 'ferramenta: ask_user {"questions":[{"question":"Qual caminho?","options":[{"label":"A"},{"label":"B"}]}]}')
+  await expect(page.getByRole('group', { name: 'Perguntas do modelo' })).toBeVisible({ timeout: 15_000 })
+  const status = page.locator('.run-status')
+  await expect(status).toContainText('Aguardando você')
+  const before = await status.locator('.run-figure').first().textContent()
+  await page.waitForTimeout(2500)
+  await expect(status.locator('.run-figure').first()).toHaveText(before!)
+  await page.getByRole('button', { name: 'A', exact: true }).click()
+  await idle(page)
+  expect(problems).toEqual([])
+  await app.close()
+})
+
+test('a project can start from a cloned repository', async () => {
+  const source = path.join(workspace, '..', `origem-${Date.now()}`)
+  const parent = path.join(workspace, '..', `destino-${Date.now()}`)
+  await mkdir(source, { recursive: true })
+  await mkdir(parent, { recursive: true })
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Teste', '-c', 'user.email=t@t', ...args], { cwd: source })
+  git('init', '-q')
+  await writeFile(path.join(source, 'LEIAME.md'), 'clonado\n')
+  git('add', '.')
+  git('commit', '-qm', 'inicial')
+  const { app, page, problems } = await launch()
+  await page.getByRole('button', { name: 'Clonar um repositório' }).click()
+  const address = page.getByLabel('Endereço do repositório')
+  await address.fill('ext::sh -c touch x')
+  await answerFolderDialog(app, parent)
+  await page.getByRole('button', { name: 'Clonar', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('HTTPS ou SSH')
+  await address.fill(pathToFileURL(source).href)
+  await page.getByRole('button', { name: 'Clonar', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })).toBeVisible({ timeout: 30_000 })
+  expect(await readFile(path.join(parent, path.basename(source), 'LEIAME.md'), 'utf8')).toBe('clonado\n')
   expect(problems).toEqual([])
   await app.close()
 })

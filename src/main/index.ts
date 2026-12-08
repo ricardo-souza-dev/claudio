@@ -6,7 +6,7 @@ import { changesFrom, revertChanges, RestoreStore } from './restore'
 import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
-import { discoverRepositories, GitService } from './git'
+import { cloneRepository, discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
 import { Notifier, titleOf } from './notifications'
@@ -376,6 +376,13 @@ async function start(): Promise<void> {
     const options: Electron.OpenDialogOptions = { title: 'Escolha a pasta do projeto', properties: ['openDirectory'] }
     const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+  // The person picks where the new folder goes; the address is only ever an argv entry after `--`.
+  handle('system.cloneRepository', async (url: string) => {
+    const options: Electron.OpenDialogOptions = { title: 'Escolha onde criar a pasta do repositório', properties: ['openDirectory', 'createDirectory'] }
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    const parent = result.canceled ? null : result.filePaths[0]
+    return parent ? cloneRepository(String(url), parent) : null
   })
   handle('system.openExternal', async (url: string) => {
     if (/^https?:\/\//i.test(url)) await shell.openExternal(url)

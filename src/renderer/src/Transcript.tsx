@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, ChevronRight, FileText, Loader2, RotateCcw, Shuffle } from 'lucide-react'
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect,useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   PLAN_TOOL,
   sameModel,
@@ -16,9 +16,8 @@ import {
   type ToolCallPart,
   type ToolResultPart
 } from '../../shared/types'
-import { summarizeUsage } from '../../shared/usage'
-import { formatFileSize, formatElapsed, formatEstimatedUsd, formatTokens, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
-import { Markdown } from './Markdown'
+import { formatFileSize, modelLabel, providerLabel, shortToolName, toolActivity, toolSummary } from './format'
+import { Markdown, RunCommandContext } from './Markdown'
 import { api, type LiveTurn } from './store'
 
 interface TranscriptProps {
@@ -32,6 +31,7 @@ interface TranscriptProps {
   error: string | undefined
   onRetry(): void
   onChangeModel(): void
+  onRunCommand(command: string): Promise<void>
 }
 
 const RISK_TITLE: Record<ApprovalRequest['risk'], string> = {
@@ -375,7 +375,11 @@ function CompactionDivider({ summary }: { summary: string }) {
   )
 }
 
-export function Transcript({ thread, models, live, running, approvals, questions, notices, error, onRetry, onChangeModel }: TranscriptProps) {
+export function Transcript({ thread, models, live, running, approvals, questions, notices, error, onRetry, onChangeModel, onRunCommand }: TranscriptProps) {
+  // Stable identity, so finished messages don't re-render on every token.
+  const latestRun = useRef(onRunCommand)
+  latestRun.current = onRunCommand
+  const runCommand = useCallback((command: string) => latestRun.current(command), [])
   const scroller = useRef<HTMLDivElement>(null)
   const stuck = useRef(true)
   const results = useMemo(() => resultsByMessage(thread.messages), [thread.messages])
@@ -396,7 +400,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
   let previousRole: Message['role'] | null = null
   // The model whose name is showing for the current turn, so later steps can skip repeating it.
   let namedInTurn: ModelRef | null = null
-  const items = thread.messages.map((message, messageIndex) => {
+  const items = thread.messages.map((message) => {
     if (message.role === 'tool') {
       previousRole = 'tool'
       return null
@@ -428,18 +432,7 @@ export function Transcript({ thread, models, live, running, approvals, questions
     previousAuthor = message.model ?? previousAuthor
     previousRole = 'assistant'
     namedInTurn = message.model ?? namedInTurn
-    const nextUser = thread.messages.findIndex((entry, index) => index > messageIndex && entry.role === 'user')
-    const end = nextUser < 0 ? thread.messages.length : nextUser
-    const lastInTurn = !thread.messages.slice(messageIndex + 1, end).some((entry) => entry.role === 'assistant')
-    const turnStart = thread.messages.slice(0, messageIndex).findLastIndex((entry) => entry.role === 'user')
-    const turnMessages = thread.messages.slice(turnStart + 1, end)
-    const run = thread.runs?.find((entry) => entry.assistantIds.at(-1) === message.id)
-    const runMessages = run ? thread.messages.filter((entry) => run.assistantIds.includes(entry.id)) : turnMessages
-    const turnUsage = summarizeUsage(runMessages, models)
-    const hasUsage = runMessages.some((entry) => entry.role === 'assistant' && entry.usage)
-    const missingUsage = runMessages.some((entry) => entry.role === 'assistant' && !entry.usage)
     return (
-      <div key={message.id}>
       <AssistantMessage
         key={message.id}
         message={message}
@@ -452,14 +445,6 @@ export function Transcript({ thread, models, live, running, approvals, questions
         threadId={thread.id}
         running={running}
       />
-      {(run || (lastInTurn && (nextUser >= 0 || !running))) && (hasUsage || run) && (
-        <div className="turn-note" title="Tempo, tokens e custo estimado desta resposta. Calculado com os tokens informados pelo provedor e os preços disponíveis; pode diferir da cobrança.">
-          {run && <span>{formatElapsed(run.durationMs)} · </span>}
-          {hasUsage ? <span>{formatTokens(turnUsage.input)} entrada · {formatTokens(turnUsage.output)} saída{missingUsage ? ' (parcial)' : ''} · </span> : <span>tokens indisponíveis · </span>}
-          {!hasUsage || (!turnUsage.costComplete && turnUsage.cost === 0) ? 'preço indisponível' : `${formatEstimatedUsd(turnUsage.cost)}${turnUsage.costComplete ? '' : ' (parcial)'}`}
-        </div>
-      )}
-      </div>
     )
   })
 
@@ -484,7 +469,8 @@ export function Transcript({ thread, models, live, running, approvals, questions
       }}
     >
       <div className="transcript-inner">
-        {withDividers}
+        {/* Finished messages only: a command still being written must not be runnable. */}
+        <RunCommandContext.Provider value={runCommand}>{withDividers}</RunCommandContext.Provider>
 
         {liveTurn && (
           <article className={`turn assistant live${liveContinues ? ' continued' : ''}`}>

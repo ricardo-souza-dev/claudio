@@ -1631,6 +1631,9 @@ button:disabled {
 .code-copy:focus-visible {
   opacity: 1;
 }
+.code-run {
+  right: 34px;
+}
 
 .table-wrap {
   overflow-x: auto;
@@ -2516,6 +2519,29 @@ button.chip:hover {
 .chooser .result.failed {
   margin: 10px 0 0;
   max-width: 60ch;
+}
+.chooser-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.clone-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+  margin-top: 12px;
+}
+.clone-form .panel-input {
+  flex: 1;
+  min-width: 220px;
+}
+.clone-hint {
+  flex-basis: 100%;
+  color: var(--ink-3);
+  font-size: 12px;
 }
 .recent-projects {
   width: 100%;
