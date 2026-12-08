@@ -1438,13 +1438,8 @@ test('while working: context, tokens, strength of the model, task list and queue
   await openProject(app, page)
   await pickModel(page, 'Claude Simulado')
 
-  const profile = page.getByRole('button', { name: 'Perfil', exact: true })
-  await profile.click()
-  await page.getByRole('menuitemradio', { name: 'Desempenho', exact: true }).click()
-  await expect(profile).toContainText('Desempenho')
-  await profile.click()
-  await page.getByRole('menuitemradio', { name: 'Equilibrado', exact: true }).click()
-  await expect(profile).toContainText('Equilibrado')
+  // The profile only steers Automático, so a fixed model doesn't show it.
+  await expect(page.getByRole('button', { name: 'Perfil', exact: true })).toHaveCount(0)
 
   // The strength of the model reaches the provider.
   await page.getByRole('button', { name: 'Força do modelo' }).click()

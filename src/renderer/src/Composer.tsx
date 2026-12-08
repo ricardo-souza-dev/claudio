@@ -224,7 +224,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           <ChevronDown size={13} aria-hidden />
         </button>
 
-        <ProfilePicker value={props.profile} onChange={props.onProfileChange} />
+        {/* The profile only steers which model Automático picks; with a fixed model it does nothing. */}
+        {auto && <ProfilePicker value={props.profile} onChange={props.onProfileChange} />}
 
         {efforts.length > 0 && (
           <EffortPicker value={effort} levels={efforts} onChange={props.onEffortChange} />
