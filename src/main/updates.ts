@@ -24,7 +24,7 @@ export class UpdateService {
     engine.allowPrerelease = false
     engine.on('update-available', (info: { version: string }) => this.set({ state: 'available', version: info.version }))
     engine.on('update-not-available', () => this.set({ state: 'idle' }))
-    engine.on('download-progress', (progress: { percent: number }) => this.set({ state: 'downloading', percent: Math.max(0, Math.min(100, Math.round(progress.percent))) }))
+    engine.on('download-progress', (progress: { percent: number }) => this.set({ state: 'downloading', version: this.current.version, percent: Math.max(0, Math.min(100, Math.round(progress.percent))) }))
     engine.on('update-downloaded', (info: { version: string }) => this.set({ state: 'downloaded', version: info.version }))
     engine.on('error', () => this.fail())
   }

@@ -4830,7 +4830,230 @@ button.chip:hover {
 
 .update-banner { flex: none; padding: 8px 18px; border-bottom: 1px solid var(--rule); background: var(--bg-raised); color: var(--ink); font-size: 12px; }
 .update-banner .button { margin-left: 8px; }
-.update-settings p { max-width: 560px; line-height: 1.6; }
+/* Settings → Atualizações: one card for the version, the path to the next one and the actions. */
+.update-card {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 22px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg-raised) 92%, var(--thread)) 0%, var(--bg-raised) 120px);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 30px -18px rgba(0, 0, 0, 0.45);
+}
+.update-card.incoming {
+  border-color: color-mix(in srgb, var(--thread) 45%, var(--rule));
+}
+/* A soft glow in the corner when there is something new, the app's blue and nothing louder. */
+.update-card.incoming::before {
+  content: '';
+  position: absolute;
+  top: -80px;
+  right: -60px;
+  width: 240px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--thread-soft), transparent);
+  pointer-events: none;
+}
+.update-card.loading {
+  height: 150px;
+  background: var(--bg-raised);
+}
+.update-head {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.update-label {
+  display: block;
+  margin-bottom: 4px;
+  font: 400 11px var(--mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.update-version {
+  display: block;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.update-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 4px 9px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  font: 500 11.5px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  background: var(--bg);
+}
+.update-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.update-badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.update-badge.new { color: var(--thread); border-color: color-mix(in srgb, var(--thread) 45%, transparent); background: var(--thread-soft); }
+.update-badge.busy { color: var(--thread); }
+.update-badge.busy .update-badge-dot { animation: pulse 1.3s ease-in-out infinite; }
+.update-badge.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); background: var(--danger-soft); }
+.update-badge.muted { color: var(--ink-3); }
+
+/* The same thread and nodes as the conversation: from the installed version to the next. */
+.update-path {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  margin: 20px 0 4px;
+  padding: 0 0 0 22px;
+  list-style: none;
+}
+.update-path::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 9px;
+  bottom: 9px;
+  width: 1.5px;
+  background: linear-gradient(var(--rule-strong), var(--thread));
+}
+.update-path li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.update-node {
+  position: absolute;
+  left: -22px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid var(--rule-strong);
+  background: var(--bg-raised);
+}
+.update-path .to .update-node {
+  border-color: var(--thread);
+  background: var(--thread);
+  box-shadow: 0 0 0 4px var(--thread-soft);
+}
+.update-path .to.working .update-node {
+  animation: pulse 1.3s ease-in-out infinite;
+}
+.update-step {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font: 500 14px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.update-path .from .update-step { color: var(--ink-3); }
+.update-step small {
+  min-width: 68px;
+  font: 400 11px var(--mono);
+  color: var(--ink-3);
+}
+.update-notes {
+  margin-left: auto;
+  font-size: 12.5px;
+}
+
+.update-progress {
+  height: 4px;
+  margin: 16px 0 0;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  overflow: hidden;
+}
+.update-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--thread) 70%, transparent), var(--thread));
+  transition: width 0.3s ease;
+}
+
+.update-message {
+  position: relative;
+  max-width: 520px;
+  margin: 16px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.update-message.failed { color: var(--danger); }
+.update-message:empty { display: none; }
+.update-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.update-actions .button { gap: 7px; }
+.update-alert {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.update-promises {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.update-promises li {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--bg-sunken);
+}
+.update-promises li > span:last-child {
+  display: grid;
+  gap: 4px;
+}
+.update-promises strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.update-promises small {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.update-promise-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--thread);
+  background: var(--thread-soft);
+}
+@media (max-width: 760px) {
+  .update-promises { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-badge.busy .update-badge-dot,
+  .update-path .to.working .update-node { animation: none; }
+  .update-progress span { transition: none; }
+}
 
 /* Interactive terminals stay mounted while hidden so running shells and scrollback survive. */
 .app.with-terminal {
