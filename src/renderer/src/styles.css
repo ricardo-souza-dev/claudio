@@ -827,7 +827,8 @@ button:disabled {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
 }
-.commit.merge .commit-subject {
+.commit.merge .commit-subject,
+.commit-type {
   color: var(--ink-3);
 }
 .commit-list {

@@ -617,6 +617,19 @@ function mergeLabel(subject: string): string | null {
   return null
 }
 
+/** Conventional Commits: the type and scope ("feat(auth):") recede, so what changed leads. Same text, same spacing. */
+function CommitSubject({ subject }: { subject: string }) {
+  const match = /^([a-z]+(?:\([^)]*\))?!?:)(\s+)(\S[\s\S]*)$/i.exec(subject)
+  if (!match) return <>{subject}</>
+  return (
+    <>
+      <span className="commit-type">{match[1]}</span>
+      {match[2]}
+      {match[3]}
+    </>
+  )
+}
+
 /** The newest commits in view, the rest a scroll away. Subjects wrap, so the cut is measured. */
 function CommitList({ commits }: { commits: GitCommit[] }) {
   const box = useRef<HTMLDivElement>(null)
@@ -648,7 +661,7 @@ function CommitList({ commits }: { commits: GitCommit[] }) {
           const merge = mergeLabel(commit.subject)
           return (
           <li key={commit.hash} className={`commit${merge ? ' merge' : ''}`} title={`${commit.subject}\n${commit.hash} · ${commit.author}`}>
-            <span className="commit-subject">{merge ?? commit.subject}</span>
+            <span className="commit-subject">{merge ?? <CommitSubject subject={commit.subject} />}</span>
             <div className="commit-meta">
               <span className="commit-hash">{commit.hash.slice(0, 7)}</span>
               <span className="commit-author">{commit.author}</span>
