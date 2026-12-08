@@ -204,6 +204,8 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex: none;
+  white-space: nowrap;
   padding: 2px 7px;
   border-radius: 5px;
   font-size: 13px;
@@ -223,6 +225,11 @@ button:disabled {
   background: var(--rule-strong);
   font: 400 10.5px/1.5 var(--mono);
   color: var(--ink);
+}
+/* Sits in the body, not the header: the header only has ~200 px beside the window controls. */
+.panel-refresh {
+  display: flex;
+  margin: -6px 0 4px auto;
 }
 .panel-body {
   flex: 1;

@@ -927,14 +927,14 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
             Atividade
           </button>
         </div>
-        <button className="icon-button" aria-label="Atualizar painel" title="Atualizar" onClick={() => void refresh()}>
-          <RefreshCw size={13} />
-        </button>
         <button className="icon-button panel-close" aria-label="Fechar painel" title="Fechar painel" onClick={onClose}>
           <X size={13} />
         </button>
       </header>
       <div className="panel-body">
+        <button className="icon-button panel-refresh" aria-label="Atualizar painel" title="Atualizar" onClick={() => void refresh()}>
+          <RefreshCw size={13} />
+        </button>
         {found && !hasGit && (
           <div className="no-git">
             <p>Este projeto não usa Git.</p>
