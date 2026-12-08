@@ -1221,8 +1221,14 @@ button:disabled {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-sunken);
+  /* A faint light from the top, so the column has depth instead of a flat fill. */
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--thread) 5%, transparent) 0, transparent 180px),
+    var(--bg-sunken);
   border-right: 1px solid var(--rule);
+}
+.sidebar button {
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .brand {
@@ -1245,6 +1251,9 @@ button:disabled {
   color: var(--thread);
   flex: none;
 }
+.brand .mark {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--thread) 55%, transparent));
+}
 
 .sidebar-actions {
   flex: none;
@@ -1259,14 +1268,22 @@ button:disabled {
   min-height: 36px;
   padding: 7px 10px;
   border: 1px solid var(--rule-strong);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--bg-raised), var(--bg));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 6%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.12);
   text-align: left;
   font-size: 12.5px;
   font-weight: 500;
+  color: var(--ink);
 }
 .new-thread > svg {
   flex: none;
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--thread-soft);
   color: var(--thread);
 }
 .new-thread kbd {
@@ -1279,7 +1296,11 @@ button:disabled {
   color: var(--ink-3);
 }
 .new-thread:hover {
-  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--thread) 45%, var(--rule-strong));
+  background: linear-gradient(180deg, var(--bg-raised), var(--bg-hover));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 6%, transparent),
+    0 2px 10px color-mix(in srgb, var(--thread) 14%, transparent);
 }
 
 .thread-list {
@@ -1290,12 +1311,21 @@ button:disabled {
   scrollbar-gutter: stable;
 }
 .sidebar-section-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 0 10px 8px;
   font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ink-3);
+}
+.sidebar-section-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--rule), transparent);
 }
 .sidebar-project + .sidebar-project {
   margin-top: 10px;
@@ -1355,6 +1385,9 @@ button:disabled {
   flex: none;
   color: var(--ink-3);
 }
+.thread-group-toggle[aria-expanded='true'] > svg:not(.chevron) {
+  color: color-mix(in srgb, var(--thread) 75%, var(--ink-3));
+}
 .thread-group-name {
   flex: 1;
   min-width: 0;
@@ -1367,9 +1400,14 @@ button:disabled {
 }
 .thread-group-count {
   flex: none;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-hover);
   color: var(--ink-3);
-  font: 400 10px var(--mono);
+  font: 500 10px/16px var(--mono);
   font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 .thread-group-add {
   display: inline-flex;
@@ -1393,6 +1431,23 @@ button:disabled {
   pointer-events: auto;
 }
 
+/* Conversations hang from their project on a guide line, like a tree. */
+.sidebar-project > [id] {
+  position: relative;
+  margin-left: 11px;
+  padding-left: 6px;
+}
+.sidebar-project > [id]::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 1px;
+  background: var(--rule-strong);
+  opacity: 0.6;
+}
+
 .thread-item {
   position: relative;
   display: flex;
@@ -1400,6 +1455,7 @@ button:disabled {
   margin: 2px 0;
   border-radius: 7px;
   color: var(--ink-2);
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 .thread-item:hover,
 .thread-item:focus-within {
@@ -1407,18 +1463,21 @@ button:disabled {
   color: var(--ink);
 }
 .thread-item.active {
-  background: var(--thread-soft);
+  background: linear-gradient(90deg, var(--thread-soft), color-mix(in srgb, var(--thread) 4%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thread) 22%, transparent);
   color: var(--ink);
 }
+/* Sits on the guide line, marking where you are in the tree. */
 .thread-item.active::before {
   content: '';
   position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: 0;
-  width: 2px;
-  border-radius: 2px;
+  top: 8px;
+  bottom: 8px;
+  left: -7px;
+  width: 3px;
+  border-radius: 3px;
   background: var(--thread);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--thread) 70%, transparent);
 }
 
 .thread-open {
@@ -1428,7 +1487,7 @@ button:disabled {
   align-items: center;
   gap: 7px;
   min-height: 34px;
-  padding: 7px 6px 7px 14px;
+  padding: 7px 6px 7px 10px;
   text-align: left;
   font-size: 12.5px;
   line-height: 1.6;
@@ -1511,7 +1570,10 @@ button:disabled {
   color: var(--ink);
 }
 .theme-picker button[aria-pressed='true'] {
-  background: var(--thread-soft);
+  background: var(--bg-raised);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--thread) 35%, transparent),
+    0 1px 3px rgba(0, 0, 0, 0.18);
   color: var(--thread);
 }
 .sidebar-settings {
