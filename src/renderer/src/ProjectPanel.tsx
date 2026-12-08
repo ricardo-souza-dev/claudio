@@ -139,13 +139,18 @@ function ChangeRow({ file, staged, onOpen, onAct }: { file: GitFile; staged: boo
     <li className={`git-file${file.submodule ? ' submodule' : ''}`} onMouseLeave={() => setConfirming(false)}>
       <button className="git-file-open" onClick={onOpen}>
         {file.submodule ? (
+          <>
+          <FolderIcon name={file.path} open={false} repository />
           <span className="git-file-label" title={`Submódulo ${file.path}: aponta para outro commit`}>
-            <FolderGit2 size={12} className="git-file-icon" aria-hidden />
             <span className="git-file-name">{file.path.slice(file.path.lastIndexOf('/') + 1)}</span>
             <span className="git-file-dir">ponteiro alterado</span>
           </span>
+          </>
         ) : (
-          <FileLabel path={file.path} />
+          <>
+            <FileIcon path={file.path} />
+            <FileLabel path={file.path} />
+          </>
         )}
       </button>
       <span className="git-file-actions">
@@ -275,7 +280,7 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
       {!none && <ul className="pr-list">
         {listing?.prs.map((pr) => (
           <li key={pr.number} className={`pr${pr.branch === status.branch ? ' current' : ''}`}>
-            <button className="pr-open" title={`Abrir no navegador: ${pr.url}`} onClick={() => void api.system.openExternal(pr.url)}>
+            <button className="pr-open" title={`#${pr.number} ${pr.title}\nAbrir no navegador: ${pr.url}`} onClick={() => void api.system.openExternal(pr.url)}>
               <GitPullRequest size={12} aria-hidden />
               <span className="pr-number">#{pr.number}</span>
               <span className="pr-title">{pr.title}</span>

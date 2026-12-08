@@ -365,12 +365,7 @@ button:disabled {
 .repo-block.open > .repo-body {
   margin-left: 9px;
   padding-left: 11px;
-  border-left: 1px solid var(--rule);
-}
-.git-file-icon {
-  flex: none;
-  align-self: center;
-  color: var(--ink-3);
+  border-left: 1px solid color-mix(in srgb, var(--rule) 60%, transparent);
 }
 .repo-filter {
   margin-bottom: 8px;
@@ -536,15 +531,25 @@ button:disabled {
   flex: none;
   color: var(--thread);
 }
+/* Reads as the branch name, not a form field; the box shows on hover, like the model picker. */
 .git-branch select {
   flex: 1;
   min-width: 0;
   padding: 3px 2px;
   border: 0;
   border-radius: 4px;
-  background: var(--bg);
+  background: transparent;
   color: var(--ink);
   font: 500 12px var(--mono);
+  cursor: pointer;
+}
+.git-branch select:hover:not(:disabled),
+.git-branch select:focus-visible {
+  background: var(--bg-hover);
+}
+.git-branch select option,
+.git-branch select optgroup {
+  background: var(--bg-raised);
 }
 .git-branch + .panel-input {
   margin-top: 6px;
@@ -585,9 +590,16 @@ button:disabled {
 }
 .git-file-open {
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   padding: 2px 4px;
   text-align: left;
+}
+.git-file-open > .git-file-label {
+  flex: 1;
+  min-width: 0;
 }
 .git-file-label {
   display: flex;
@@ -766,6 +778,17 @@ button:disabled {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* The fade already says there is more: the bar itself only shows under the mouse. */
+.commit-scroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+.commit-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: var(--rule-strong);
+}
+.commit-scroll::-webkit-scrollbar-thumb:hover,
+.commit-scroll::-webkit-scrollbar-thumb:active {
+  background-color: var(--ink-3);
+}
 .commit-scroll.more {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
@@ -780,7 +803,7 @@ button:disabled {
 }
 .commit {
   position: relative;
-  padding: 0 0 15px 16px;
+  padding: 0 0 10px 16px;
   border-left: 1px solid var(--rule-strong);
   font-size: 12px;
 }
@@ -817,7 +840,7 @@ button:disabled {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: 10.5px;
   color: var(--ink-3);
 }
@@ -913,15 +936,23 @@ button:disabled {
 .pr-tag.warn {
   color: var(--warn);
 }
+/* Shown on hover or focus, like a file's actions: at rest the title gets the whole row. */
 .pr-external {
   flex: none;
+  display: none;
   color: var(--ink-3);
 }
 .pr-checkout {
   flex: none;
-  display: flex;
+  display: none;
   padding: 4px;
   color: var(--ink-2);
+}
+.pr:hover .pr-external,
+.pr:focus-within .pr-external,
+.pr:hover .pr-checkout,
+.pr:focus-within .pr-checkout {
+  display: flex;
 }
 .pr-checkout:hover {
   color: var(--ink);
