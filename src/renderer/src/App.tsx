@@ -1,9 +1,9 @@
 import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, Moon, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
-import { isAppMessage, modelKey, NEW_THREAD_TITLE, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
+import { isAppMessage, modelKey, NEW_THREAD_TITLE, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { chooseCut } from '../../shared/compaction'
-import { summarizeUsage } from '../../shared/usage'
+import { promptCacheOf, summarizeUsage } from '../../shared/usage'
 import { ChangesPanel } from './ChangesPanel'
 import { ClaudioIllustration } from './ClaudioIllustration'
 import { Composer, type ComposerHandle } from './Composer'
@@ -24,10 +24,11 @@ const PANEL_MIN_WIDTH = 1100
 const BASELINE_CONTEXT_TOKENS = 2000
 const RECENT_MESSAGES = 6
 
-/** What the conversation so far says about the next message. */
-function taskFrom(messages: Message[], models: ModelInfo[], text: string, hasImages: boolean): TaskInfo {
+/** What the conversation so far says about the next message. A compaction makes the context smaller. */
+function taskFrom(messages: Message[], models: ModelInfo[], text: string, hasImages: boolean, compactions: Compaction[] = []): TaskInfo {
   const recentToolCalls = messages.slice(-RECENT_MESSAGES).reduce((sum, message) => sum + message.parts.filter((part) => part.type === 'tool_call').length, 0)
-  return { text, hasImages, recentToolCalls, contextTokens: summarizeUsage(messages, models).context || BASELINE_CONTEXT_TOKENS }
+  const contextTokens = summarizeUsage(messages, models, compactions).context || BASELINE_CONTEXT_TOKENS
+  return { text, hasImages, recentToolCalls, contextTokens, cache: promptCacheOf(messages, compactions) }
 }
 
 function Mark() {
@@ -284,7 +285,7 @@ export function App() {
     let note: string | undefined
     if (prefs.autoModel && (text.trim() || attachments.length > 0)) {
       const hasImages = attachments.some((file) => file.mediaType.startsWith('image/'))
-      const choice = chooseAutoModel(listing.models, taskFrom(thread.messages, listing.models, text, hasImages), inConversation, { profile: prefs.performanceProfile ?? (prefs.economyMode ? 'economy' : 'balanced') })
+      const choice = chooseAutoModel(listing.models, taskFrom(thread.messages, listing.models, text, hasImages, thread.compactions), inConversation, { profile: prefs.performanceProfile ?? (prefs.economyMode ? 'economy' : 'balanced') })
       if (choice) {
         target = choice.model
         note = choice.note
@@ -294,7 +295,7 @@ export function App() {
     }
     if (!target) return
     const hasImages = attachments.some((file) => file.mediaType.startsWith('image/'))
-    const task = taskFrom(thread.messages, listing.models, text, hasImages)
+    const task = taskFrom(thread.messages, listing.models, text, hasImages, thread.compactions)
     const targetInfo = listing.models.find((entry) => modelKey(entry) === modelKey(target))
     const estimate = targetInfo ? estimateTurn(targetInfo, task).cost : null
     if (estimate !== null && prefs.warnCostUsd > 0 && estimate >= prefs.warnCostUsd) {
@@ -621,7 +622,7 @@ export function App() {
           title="Quem continua a conversa?"
           current={model}
           inConversation={inConversation}
-          task={taskFrom(thread.messages, listing.models, pickerDraft.text, pickerDraft.hasImages)}
+          task={taskFrom(thread.messages, listing.models, pickerDraft.text, pickerDraft.hasImages, thread.compactions)}
           auto={{ on: prefs.autoModel, profile: prefs.performanceProfile ?? (prefs.economyMode ? 'economy' : 'balanced'), onSelect: () => void store.setPrefs({ autoModel: true }) }}
           onSelect={chooseModel}
           onRefresh={() => void store.refreshModels(true)}

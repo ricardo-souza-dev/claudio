@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ModelInfo } from '../src/shared/types'
-import { buildSystemPrompt } from '../src/main/agent/context'
+import { buildSystemPrompt, MAX_INSTRUCTION_CHARS } from '../src/main/agent/context'
 import { describeProject, resolveProjectRoot, withoutCredentials } from '../src/main/project'
 import { buildAnthropicRequest } from '../src/main/providers/anthropic'
+import { buildResponsesRequest, usageOf } from '../src/main/providers/openai-responses'
 import { createAdapter } from '../src/main/providers/catalog'
 import { toGeminiSchema } from '../src/main/providers/gemini'
 import { contextOf, flattenHistory, safeToolId } from '../src/main/providers/history'
@@ -189,6 +190,30 @@ describe('projeto', () => {
     const { system } = await buildSystemPrompt(root, '')
     expect(system).toContain('Contexto geral do projeto.')
     expect(system).toContain(`<project name="${path.basename(root)}">`)
+    // Independent calls in one turn save a round trip each.
+    expect(system).toContain('make them together in one turn')
+  })
+
+  it('sends the same instructions once when two files hold them', async () => {
+    await writeFile(path.join(root, 'AGENTS.md'), 'Sempre escreva testes.\n')
+    await writeFile(path.join(root, 'CLAUDE.md'), 'Sempre escreva testes.')
+    const { system, files } = await buildSystemPrompt(root, '')
+    expect(files).toEqual(['AGENTS.md', 'CLAUDE.md'])
+    expect(system.match(/Sempre escreva testes\./g)).toHaveLength(1)
+    expect(system).toContain('<project_instructions file="AGENTS.md">')
+  })
+
+  it('says which instruction files were cut at the size limit', async () => {
+    await writeFile(path.join(root, 'AGENTS.md'), 'curto')
+    await writeFile(path.join(root, 'CLAUDE.md'), `${'a'.repeat(32_000)}FIM-QUE-NAO-CHEGA`)
+    const { system, clipped } = await buildSystemPrompt(root, '')
+    expect(clipped).toEqual(['CLAUDE.md'])
+    expect(system).not.toContain('FIM-QUE-NAO-CHEGA')
+  })
+
+  it('fits this repository’s own CLAUDE.md whole, so its last sections reach the models', async () => {
+    const own = await readFile(path.join(process.cwd(), 'CLAUDE.md'), 'utf8')
+    expect(own.length, 'CLAUDE.md passou de 32 mil caracteres: leve histórico para docs/estado-do-projeto.md').toBeLessThanOrEqual(MAX_INSTRUCTION_CHARS)
   })
 })
 
@@ -378,6 +403,37 @@ describe('recursos da Anthropic', () => {
     expect(plain.betas).toBeUndefined()
     expect(plain.max_tokens).toBe(8192)
     expect(buildAnthropicRequest(request({ id: 'x', maxOutput: 128000 }), true).max_tokens).toBe(64000)
+  })
+})
+
+describe('recursos da OpenAI', () => {
+  const request = {
+    model: { provider: 'openai', providerName: 'OpenAI', label: 'g', id: 'gpt-6.2-sol' },
+    system: 'instruções do sistema',
+    messages: [{ id: '1', role: 'user' as const, parts: [{ type: 'text' as const, text: 'oi' }], createdAt: 1 }],
+    tools: [],
+    replayRaw: true,
+    signal
+  }
+
+  it('sends the system prompt as the first developer message on OpenAI, where instructions would not be cached', () => {
+    const official = buildResponsesRequest(request, true) as any
+    expect(official.instructions).toBeUndefined()
+    expect(official.input[0]).toEqual({ role: 'developer', content: 'instruções do sistema' })
+    expect(official.input[1]).toMatchObject({ role: 'user', content: 'oi' })
+  })
+
+  it('keeps instructions on other servers that speak the protocol', () => {
+    const other = buildResponsesRequest(request, false) as any
+    expect(other.instructions).toBe('instruções do sistema')
+    expect(other.input).toEqual([{ role: 'user', content: 'oi' }])
+  })
+
+  it('counts tokens written to the cache apart, since they cost more than plain input', () => {
+    const usage = { input_tokens: 15_000, output_tokens: 50, total_tokens: 15_050, input_tokens_details: { cached_tokens: 12_000, cache_write_tokens: 3000 }, output_tokens_details: { reasoning_tokens: 0 } }
+    expect(usageOf(usage)).toEqual({ input: 15_000, output: 50, cached: 12_000, cacheWrite: 3000 })
+    // Older models and other servers leave the field out or at zero.
+    expect(usageOf({ ...usage, input_tokens_details: { cached_tokens: 0 } } as any).cacheWrite).toBeUndefined()
   })
 })
 

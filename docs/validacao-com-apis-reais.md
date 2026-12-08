@@ -65,6 +65,7 @@ Peça: `Carregue soma.js com node e me diga o resultado de soma(2, 3).`
   - Algo importante sumiu?
 - Faça mais uma pergunta que depende de um detalhe do começo da conversa. O modelo acerta?
 - Compare o contexto antes e depois. O custo da chamada do resumo aparece na conta?
+- Antes de compactar, abra a aba Atividade. Com várias respostas do mesmo modelo, "Lido do cache" deve passar de uns 80% na Anthropic e na OpenAI. Se aparecer "Cache perdido" por "outro motivo", **anote** o que aconteceu antes (um servidor MCP conectou, a força mudou).
 
 ### 7. Custo bate com a fatura
 Depois de tudo:
@@ -93,5 +94,6 @@ O relatório mostra números e nomes de ferramenta, **sem texto de conversa, con
 | `.env` aparece no registro ou em `restore/` | Bloqueio de segurança |
 | Resumo da compactação perde o essencial | Rever o pedido do resumo; manter compactação só manual |
 | Custo difere da fatura além de ~5% | Corrigir preço, faixa ou cache daquele modelo antes de confiar nos números de Gastos |
+| "Lido do cache" baixo sem trocar de modelo nem pausar | Achar o que muda no começo do pedido (ferramentas, força) antes de otimizar o resto |
 
-Quando os passos forem feitos, atualize a seção "O que foi verificado e o que não foi" do `CLAUDE.md` com data, versão, modelos e resultado.
+Quando os passos forem feitos, registre data, versão, modelos e resultado em "O que foi verificado", em `docs/estado-do-projeto.md`, e tire do `CLAUDE.md` ("O que não foi verificado") o que deixou de ser risco.

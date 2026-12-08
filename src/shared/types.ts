@@ -26,7 +26,7 @@ export interface ModelPricing {
   input: number
   output: number
   cacheRead?: number
-  /** Writing a prompt to the cache, where the provider charges for it (Anthropic does). */
+  /** Writing a prompt to the cache, where the provider charges for it (Anthropic and OpenAI from GPT-5.6 do). */
   cacheWrite?: number
   /** Dearer prices that apply once the prompt is larger than `above` tokens. Ascending. */
   tiers?: PriceTier[]
@@ -73,7 +73,7 @@ export interface Usage {
   input: number
   output: number
   cached?: number
-  /** Prompt tokens written to the cache. Counted inside `input`, and dearer than plain input on Anthropic. */
+  /** Prompt tokens written to the cache. Counted inside `input`, and dearer than plain input on Anthropic and on OpenAI from GPT-5.6. */
   cacheWrite?: number
 }
 

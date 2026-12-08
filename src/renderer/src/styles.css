@@ -1463,7 +1463,8 @@ button:disabled {
   color: var(--ink);
 }
 .thread-item.active {
-  background: linear-gradient(90deg, var(--thread-soft), color-mix(in srgb, var(--thread) 4%, transparent));
+  background-color: var(--thread-soft);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--thread) 8%, transparent), transparent 70%);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thread) 22%, transparent);
   color: var(--ink);
 }
@@ -1473,9 +1474,9 @@ button:disabled {
   position: absolute;
   top: 8px;
   bottom: 8px;
-  left: -7px;
-  width: 3px;
-  border-radius: 3px;
+  left: -6.5px;
+  width: 2px;
+  border-radius: 2px;
   background: var(--thread);
   box-shadow: 0 0 8px color-mix(in srgb, var(--thread) 70%, transparent);
 }
@@ -4449,6 +4450,9 @@ button.chip:hover {
   display: block;
   color: var(--warn);
   font-size: 11.5px;
+}
+.meter-tier-notice {
+  color: var(--warn);
 }
 
 /* Spending tab */

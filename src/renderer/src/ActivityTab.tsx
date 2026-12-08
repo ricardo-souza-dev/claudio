@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DECISION_LABELS, describeEntry, summarizeActivity, type ActivityEntry } from '../../shared/activity'
+import { CACHE_CAUSE_LABELS, DECISION_LABELS, describeEntry, summarizeActivity, type ActivityEntry, type CacheLossCause } from '../../shared/activity'
 import { modelKey, type ModelInfo } from '../../shared/types'
 import { formatEstimatedUsd, formatTokens, modelLabel, shortToolName } from './format'
 import { api } from './store'
@@ -7,6 +7,10 @@ import { api } from './store'
 const TIMELINE_LIMIT = 150
 
 const time = (at: number): string => new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const share = (part: number, whole: number): string => {
+  const fraction = whole > 0 ? part / whole : 0
+  return fraction > 0 && fraction < 0.01 ? '<1%' : `${Math.round(fraction * 100)}%`
+}
 
 interface Props {
   threadId: string
@@ -41,8 +45,12 @@ export function ActivityTab({ threadId, running, refreshKey, models }: Props) {
   }
 
   const shown = (onlyAttention ? timeline.filter((item) => item.attention) : timeline).slice(0, TIMELINE_LIMIT)
-  const { tools, files } = summary
+  const { tools, files, cache } = summary
   const refused = tools.byDecision.denied + tools.byDecision.blocked
+  const causes = (Object.entries(cache.byCause) as [CacheLossCause, number][])
+    .filter(([, count]) => count > 0)
+    .map(([cause, count]) => `${count} por ${CACHE_CAUSE_LABELS[cause]}`)
+    .join(' · ')
 
   return (
     <div className="activity" aria-label="Atividade da conversa">
@@ -57,7 +65,19 @@ export function ActivityTab({ threadId, running, refreshKey, models }: Props) {
           <dt>Arquivos alterados</dt><dd>{files.changed}{files.reverted > 0 ? ` (${files.reverted} desfeitas)` : ''}</dd>
           {summary.compactions > 0 && (<><dt>Compactações</dt><dd>{summary.compactions}</dd></>)}
           <dt>Custo estimado</dt><dd>{formatEstimatedUsd(summary.cost)}{summary.costComplete ? '' : ' (parcial)'}</dd>
+          {summary.cost > 0 && (<><dt title="Inclui o raciocínio do modelo">Custo da saída</dt><dd>{share(summary.outputCost, summary.cost)} do total</dd></>)}
+          {cache.read > 0 && (<><dt>Lido do cache</dt><dd>{share(cache.read, cache.input)} da entrada</dd></>)}
+          {cache.lost > 0 && (
+            <>
+              <dt>Cache perdido</dt>
+              <dd>
+                {cache.lost} {cache.lost === 1 ? 'resposta' : 'respostas'} · {formatTokens(cache.tokens)} tokens sem cache
+                {cache.extraCost !== null && cache.extraCost > 0 ? ` · ${formatEstimatedUsd(cache.extraCost)} a mais` : ''}
+              </dd>
+            </>
+          )}
         </dl>
+        {cache.lost > 0 && <p className="activity-note">{causes}.</p>}
       </section>
 
       {summary.models.length > 0 && (

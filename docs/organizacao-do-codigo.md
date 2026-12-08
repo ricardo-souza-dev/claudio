@@ -1,0 +1,55 @@
+# Organização do código
+
+Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para que ele caiba inteiro no prompt de sistema, porque o Claudio corta arquivos de instrução em 32 mil caracteres. As regras de que o código depende continuam no `CLAUDE.md`.
+
+| Caminho | O que tem |
+|---|---|
+| `src/shared/types.ts` | Formato canônico da conversa e contrato entre os processos (`UniApi`, `UniEvent`) |
+| `src/shared/spending.ts`, `src/renderer/src/SpendingTab.tsx` | Gastos por dia, semana, mês e projeto (Ajustes → Gastos) |
+| `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado (`effectivePrice` escolhe a faixa de preço pelo tamanho do prompt), o cache que a última resposta deixou (`promptCacheOf`) e o aviso de faixa de preço (`tierNotice`) |
+| `src/shared/auto-model.ts` | Escolha automática de modelo e estimativas de custo e tempo |
+| `src/main/index.ts` | Janela, segurança do Electron e canais IPC |
+| `src/main/store.ts` | Chaves criptografadas, preferências e conversas em JSON |
+| `src/main/models.ts` | Lista de modelos de todos os provedores conectados |
+| `src/main/model-facts.ts` | Limites, preços e capacidades vindos do models.dev |
+| `src/main/project.ts` | Raiz do projeto e contexto geral enviado aos modelos |
+| `src/main/git.ts` | Tudo que o painel faz com `git` e `gh`, inclusive achar submódulos e outros repositórios |
+| `src/main/commit-message.ts` | Mensagem de commit escrita por um modelo |
+| `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
+| `src/main/notifications.ts` | Notificações do sistema: quando avisar e o que dizer (`Notifier`) |
+| `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
+| `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
+| `src/main/agent/compaction.ts`, `src/shared/compaction.ts` | Compactação: onde cortar, o que o modelo recebe (`viewOf`) e o pedido do resumo |
+| `src/main/restore.ts` | Cópias do conteúdo anterior por hash e desfazer alterações do agente |
+| `src/main/activity.ts`, `src/shared/activity.ts` | Registro de atividade (um JSONL de acréscimo por conversa) e, em `shared`, os tipos, `summarizeActivity` e `describeEntry` |
+| `src/renderer/src/ActivityTab.tsx` | Aba Atividade do painel do projeto |
+| `src/main/providers/catalog.ts` | Provedores prontos e escolha do adaptador |
+| `src/main/providers/history.ts` | Regras de contexto: chamadas sem resposta, histórico em texto e ids |
+| `src/main/providers/anthropic.ts` | Protocolo Anthropic Messages |
+| `src/main/providers/openai-responses.ts` | Protocolo OpenAI Responses |
+| `src/main/providers/openai-chat.ts` | Servidores compatíveis com OpenAI |
+| `src/main/providers/gemini.ts` | Protocolo Google Gemini |
+| `src/main/agent/runner.ts` | Ciclo do agente e permissões em ação |
+| `src/main/agent/context.ts` | Prompt de sistema e arquivos de instrução do projeto |
+| `src/main/tools/builtin.ts` | Ferramentas de arquivo, busca, comando e lista de tarefas |
+| `src/main/tools/mcp.ts` | Cliente MCP |
+| `src/main/tools/types.ts` | Interface das ferramentas e regra de permissão |
+| `src/preload/index.ts` | Ponte estreita entre a interface e o processo principal |
+| `src/renderer/src/App.tsx` | Estrutura da tela, projetos, fila e modelo automático |
+| `src/renderer/src/Composer.tsx` | Caixa de mensagem, anexos, modelo, força e permissões |
+| `src/renderer/src/ModelPicker.tsx` | Seletor de modelos, com recomendação e estimativas |
+| `src/renderer/src/ChangesPanel.tsx` | Arquivos alterados pelo agente e botões de desfazer |
+| `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |
+| `src/renderer/src/ContextMeter.tsx` | Medidor de contexto, tokens e custo |
+| `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |
+| `src/renderer/src/ProfilePicker.tsx`, `EffortPicker.tsx` | Perfil (econômico, equilibrado, desempenho) e força do modelo |
+| `src/renderer/src/TerminalPanel.tsx` | Painel de terminais, ao lado do painel do projeto |
+| `src/renderer/src/Settings.tsx`, `Updates.tsx` | Ajustes, MCP e atualizações |
+| `resources/` | Ícones, gerados por `scripts/make-icons.mjs` |
+| `site/`, `scripts/build-site.mjs`, `vercel.json` | Site estático, com downloads lidos do GitHub Releases |
+| `.github/workflows/` | `release.yml` (instalador Windows por tag `v*`) e `site.yml` (Pages) |
+| `scripts/upload-release.ps1`, `build-project-win.ps1` | Rascunho único de release, com assets conferidos por tamanho e SHA-256 |
+| `docs/distribuicao.md` | Site, instaladores, atualizações e como publicar |
+| `tests/fixtures/mock-llm.ts` | Servidor local que simula os quatro protocolos e o catálogo de modelos |
+| `tests/fixtures/mcp-server.mjs` | Servidor MCP real usado nos testes |
+| `tests/fixtures/fake-gh.mjs` | Substituto do GitHub CLI usado nos testes |

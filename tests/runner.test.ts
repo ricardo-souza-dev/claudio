@@ -167,6 +167,18 @@ describe('uma conversa, vários modelos', () => {
     expect(llm.last('gemini')!.body.systemInstruction.parts[0].text).toBe(frozen)
   })
 
+  it('tells the person when an instruction file is too long to reach the models whole', async () => {
+    const h = harness()
+    const thread = newThread()
+    await writeFile(path.join(workspace, 'CLAUDE.md'), 'x'.repeat(40_000))
+
+    await h.runner.send(thread, agent(thread, 'um', CLAUDE))
+    await h.runner.send(thread, agent(thread, 'dois', CLAUDE))
+
+    // Once, when the prompt is written, not on every message.
+    expect(noticesOf(h).filter((text) => text.includes('CLAUDE.md'))).toEqual(['CLAUDE.md passa de 32 mil caracteres: o fim não vai para os modelos nesta conversa.'])
+  })
+
   it('adds compact-response context only to the current user turn', async () => {
     const h = harness()
     const thread = newThread()

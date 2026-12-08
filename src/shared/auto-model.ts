@@ -1,4 +1,4 @@
-import { effectivePrice } from './usage'
+import { effectivePrice, type EffectivePrice, type PromptCache } from './usage'
 import { modelKey, type ModelInfo, type ModelRef } from './types'
 
 export type TaskWeight = 'light' | 'normal' | 'heavy'
@@ -11,6 +11,8 @@ export interface TaskInfo {
   hasImages?: boolean
   /** Tool calls in the latest turns: a conversation doing real work isn't small talk. */
   recentToolCalls?: number
+  /** The prompt cache the last answer left, when its provider showed that it caches. */
+  cache?: PromptCache | null
 }
 
 const HEAVY_WORDS =
@@ -37,6 +39,8 @@ const CONTEXT_MARGIN = 0.8
 /** A typical answer for each kind of task, for estimates only. */
 const OUTPUT_GUESS: Record<TaskWeight, number> = { light: 300, normal: 1500, heavy: 5000 }
 const CHARS_PER_TOKEN = 4
+/** The shortest cache life among the providers (Anthropic's default): after it, assume the cache is gone. */
+const CACHE_WARM_MS = 5 * 60_000
 
 function weightOfText(text: string): TaskWeight {
   const trimmed = text.trim()
@@ -94,13 +98,31 @@ export interface TurnEstimate {
   seconds: number | null
 }
 
-/** Rough on purpose: the real answer's length isn't known until it is written. */
-export function estimateTurn(model: ModelInfo, task: TaskInfo): TurnEstimate {
+/** Prompt tokens the next request should read from this model's cache: none after a switch or a pause. */
+function cachedTokensFor(model: ModelInfo, task: TaskInfo, now: number): number {
+  const cache = task.cache
+  if (!cache || modelKey(cache.model) !== modelKey(model) || now - cache.at >= CACHE_WARM_MS) return 0
+  return Math.min(cache.tokens, inputTokensOf(task))
+}
+
+/**
+ * The prompt at cache prices: what the model has cached is read cheaply, and the rest is written to
+ * the cache, which costs at least plain input (more on Anthropic and on OpenAI from GPT-5.6).
+ */
+function promptCost(rate: EffectivePrice, input: number, cached: number): number {
+  return cached * (rate.cacheRead ?? rate.input) + (input - cached) * Math.max(rate.input, rate.cacheWrite ?? rate.input)
+}
+
+/**
+ * Rough on purpose: the real answer's length isn't known until it is written. Staying with the model
+ * that holds the conversation's cache costs far less than switching to one that must write it all.
+ */
+export function estimateTurn(model: ModelInfo, task: TaskInfo, now = Date.now()): TurnEstimate {
   const output = OUTPUT_GUESS[weighTask(task)]
   // A big prompt can fall in a dearer tier, which is exactly when the estimate matters most.
   const input = inputTokensOf(task)
   const rate = model.pricing ? effectivePrice(model.pricing, input) : null
-  const cost = rate ? (input * rate.input + output * rate.output) / 1_000_000 : null
+  const cost = rate ? (promptCost(rate, input, cachedTokensFor(model, task, now)) + output * rate.output) / 1_000_000 : null
   const seconds = model.speed ? model.speed.firstTokenMs / 1000 + output / model.speed.tokensPerSecond : null
   return { cost, seconds }
 }

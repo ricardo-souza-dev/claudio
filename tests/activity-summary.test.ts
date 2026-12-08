@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { describeEntry, inputDetail, summarizeActivity, type ActivityEntry } from '../src/shared/activity'
-import type { ModelInfo, ModelRef } from '../src/shared/types'
+import type { ModelInfo, ModelRef, Usage } from '../src/shared/types'
 
 const CLAUDE: ModelRef = { provider: 'anthropic', id: 'claude-x' }
 const OTHER: ModelRef = { provider: 'openai', id: 'sem-preco' }
@@ -59,6 +59,47 @@ describe('summarizeActivity', () => {
 
   it('is empty and complete for an empty log', () => {
     expect(summarizeActivity([], models)).toMatchObject({ runs: 0, turns: 0, cost: 0, costComplete: true, files: { changed: 0, reverted: 0 } })
+    expect(summarizeActivity([], models).cache).toMatchObject({ read: 0, input: 0, lost: 0, tokens: 0, extraCost: 0 })
+  })
+})
+
+describe('cache nas respostas', () => {
+  const SONNET: ModelRef = { provider: 'anthropic', id: 'sonnet-x' }
+  const cachePrice = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 }
+  const priced = [info(CLAUDE, cachePrice), info(SONNET, cachePrice), info(OTHER)]
+  const MIN = 60_000
+  const turn = (minute: number, model: ModelRef, usage: Usage): ActivityEntry => ({ v: 1, at: minute * MIN, type: 'turn', model, usage })
+  const entries: ActivityEntry[] = [
+    turn(0, CLAUDE, { input: 10_000, output: 100, cacheWrite: 10_000 }), // the first answer has nothing to read
+    turn(1, CLAUDE, { input: 12_000, output: 100, cached: 10_000, cacheWrite: 2000 }), // read what the first wrote
+    turn(9, CLAUDE, { input: 13_000, output: 100, cacheWrite: 13_000 }), // 8 minutes later: expired
+    turn(10, CLAUDE, { input: 14_000, output: 100, cached: 1000 }), // a minute later, and still lost
+    turn(11, SONNET, { input: 15_000, output: 100, cacheWrite: 15_000 }), // another model has no cache yet
+    { v: 1, at: 12 * MIN, type: 'compact', upTo: 2, summarized: 2, model: SONNET },
+    turn(13, SONNET, { input: 3000, output: 100, cacheWrite: 3000 }), // the summary changed the prefix
+    turn(14, OTHER, { input: 50_000, output: 10 }),
+    turn(15, OTHER, { input: 60_000, output: 10 }) // this model never showed it caches
+  ]
+  const { cache, outputCost } = summarizeActivity(entries, priced)
+
+  it('finds the answers that sent again, without the cache, what the previous one had cached, and why', () => {
+    expect(cache.lost).toBe(4)
+    expect(cache.byCause).toEqual({ pause: 1, other: 1, model: 1, compact: 1 })
+    // What each should have read: 12k, 13k minus the 1k read, 14k, and the 3k of the compacted prompt.
+    expect(cache.tokens).toBe(12_000 + 12_000 + 14_000 + 3000)
+    expect(cache.extraCost).toBeCloseTo((41_000 * (3.75 - 0.3)) / 1_000_000, 8)
+  })
+
+  it('reports how much of the prompts came from the cache, and the output share of the cost', () => {
+    expect(cache.read).toBe(11_000)
+    expect(cache.input).toBe(10_000 + 12_000 + 13_000 + 14_000 + 15_000 + 3000 + 50_000 + 60_000)
+    expect(outputCost).toBeCloseTo((600 * 15) / 1_000_000, 8)
+  })
+
+  it('leaves the extra cost unknown when a model without a price lost its cache', () => {
+    const unpriced = summarizeActivity(entries, [info(CLAUDE, cachePrice), info(OTHER)])
+    expect(unpriced.cache.lost).toBe(4)
+    expect(unpriced.cache.extraCost).toBeNull()
   })
 })
 

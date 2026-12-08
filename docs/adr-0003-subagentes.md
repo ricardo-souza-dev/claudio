@@ -40,6 +40,7 @@ Duas coisas tornam a ideia mais interessante no Claudio do que num agente de um 
 - Modelo automático: o perfil decide. Econômico e equilibrado usam o modelo mais barato com ferramentas que comporte o pedido (`chooseAutoModel` com trabalho leve). Desempenho usa o mesmo modelo da conversa.
 - Modelo manual: o mesmo da conversa. Escolher outro modelo para o subagente na tela fica para depois.
 - O filho roda com o protocolo do próprio modelo e nunca recebe `raw` do principal, então trocar de fornecedor entre os dois não invalida nada.
+- **Faixas de preço:** o Haiku 5.5 custa 5 vezes mais quando o prompt passa de 100 mil tokens. O limite de passos e de tamanho do filho precisa mantê-lo abaixo da faixa do modelo escolhido (`tierNotice` diz onde ela começa), ou a exploração barata deixa de ser barata.
 
 ### Custo visível
 

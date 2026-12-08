@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { estimateTurn } from '../src/shared/auto-model'
 import { trimCatalog } from '../src/main/model-facts'
-import type { ModelInfo, ModelPricing } from '../src/shared/types'
-import { effectivePrice, usageCost } from '../src/shared/usage'
+import type { Compaction, Message, ModelInfo, ModelPricing, Usage } from '../src/shared/types'
+import { effectivePrice, promptCacheOf, tierNotice, usageCost } from '../src/shared/usage'
 
 const tiered: ModelPricing = {
   input: 3,
@@ -63,6 +63,66 @@ describe('estimativa de turno', () => {
     const big = estimateTurn(model(tiered), { text: 'oi', contextTokens: 250_000 })
     expect(big.cost! / small.cost!).toBeGreaterThan(100)
     expect(big.cost!).toBeGreaterThan((250_000 * 6) / 1_000_000)
+  })
+})
+
+describe('estimativa com o cache da conversa', () => {
+  const opus: ModelInfo = { id: 'opus', provider: 'anthropic', label: 'Opus', providerName: 'Anthropic', pricing: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } }
+  const sonnet: ModelInfo = { id: 'sonnet', provider: 'anthropic', label: 'Sonnet', providerName: 'Anthropic', pricing: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 } }
+  const now = 1_000_000_000
+  // 150k of context makes it heavy work: 5000 tokens of answer. The last answer's prompt was 140k.
+  const task = (cacheAt: number) => ({ text: 'oi', contextTokens: 150_000, cache: { model: { provider: 'anthropic', id: 'opus' }, at: cacheAt, tokens: 140_000 } })
+
+  it('reads what the model holding the cache already has, and writes the rest', () => {
+    const warm = estimateTurn(opus, task(now - 60_000), now).cost!
+    expect(warm).toBeCloseTo((140_000 * 0.2 + 10_001 * 5 + 5000 * 20) / 1_000_000, 6)
+  })
+
+  it('writes the whole prompt after a pause, after a switch, or with nothing known about the cache', () => {
+    const cold = (150_001 * 5 + 5000 * 20) / 1_000_000
+    expect(estimateTurn(opus, task(now - 6 * 60_000), now).cost!).toBeCloseTo(cold, 6)
+    expect(estimateTurn(opus, { text: 'oi', contextTokens: 150_000 }, now).cost!).toBeCloseTo(cold, 6)
+    const switched = estimateTurn(sonnet, task(now - 60_000), now).cost!
+    expect(switched).toBeCloseTo((150_001 * 2.5 + 5000 * 10) / 1_000_000, 6)
+    // Staying with the dearer model that holds the cache costs less than switching to the cheaper one.
+    expect(estimateTurn(opus, task(now - 60_000), now).cost!).toBeLessThan(switched)
+  })
+})
+
+describe('cache da conversa', () => {
+  const ref = { provider: 'anthropic', id: 'opus' }
+  const answer = (createdAt: number, usage: Usage, extra: Partial<Message> = {}): Message => ({ id: `a${createdAt}`, role: 'assistant', parts: [], createdAt, model: ref, usage, ...extra })
+
+  it('is the last answer’s prompt, once the provider showed it caches', () => {
+    expect(promptCacheOf([answer(10, { input: 5000, output: 100, cacheWrite: 5000 })])).toEqual({ model: ref, at: 10, tokens: 5000 })
+    expect(promptCacheOf([answer(10, { input: 5000, output: 100 })])).toBeNull()
+    expect(promptCacheOf([])).toBeNull()
+  })
+
+  it('skips refused answers, and is gone after a compaction', () => {
+    const messages = [answer(10, { input: 5000, output: 100, cached: 4000 }), answer(20, { input: 6000, output: 10, cached: 5000 }, { excluded: true })]
+    expect(promptCacheOf(messages)?.at).toBe(10)
+    const compaction: Compaction = { upTo: 0, summary: 's', createdAt: 15, messageCount: 2, model: ref, contextAfter: 100 }
+    expect(promptCacheOf(messages, [compaction])).toBeNull()
+  })
+})
+
+describe('aviso de faixa de preço', () => {
+  const haiku: ModelPricing = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, tiers: [{ above: 100_000, input: 0.5, output: 2.5 }] }
+
+  it('warns from 80% of the way to a dearer tier, and after crossing it', () => {
+    expect(tierNotice(haiku, 79_999)).toBeNull()
+    expect(tierNotice(haiku, 80_000)).toMatchObject({ above: 100_000, input: 0.5, crossed: false })
+    expect(tierNotice(haiku, 80_000)!.factor).toBeCloseTo(5, 6)
+    expect(tierNotice(haiku, 100_000)).toMatchObject({ crossed: false })
+    expect(tierNotice(haiku, 100_001)).toMatchObject({ above: 100_000, crossed: true })
+    expect(tierNotice({ input: 1, output: 2 }, 500_000)).toBeNull()
+  })
+
+  it('points at the next tier when one is passed and another is near', () => {
+    const two: ModelPricing = { input: 1, output: 2, tiers: [{ above: 100_000, input: 2, output: 4 }, { above: 500_000, input: 3, output: 6 }] }
+    expect(tierNotice(two, 450_000)).toMatchObject({ above: 500_000, crossed: false, factor: 3 })
+    expect(tierNotice(two, 200_000)).toMatchObject({ above: 100_000, crossed: true, factor: 2 })
   })
 })
 

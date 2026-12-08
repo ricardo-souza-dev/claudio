@@ -1,5 +1,5 @@
 import { modelKey, type ModelInfo, type ModelRef, type PermissionMode, type StopReason, type Usage, type Risk } from './types'
-import { usageCost } from './usage'
+import { effectivePrice, usageCost } from './usage'
 
 export type ToolDecision = 'auto' | 'approved' | 'approved-always' | 'denied' | 'blocked' | 'invalid'
 
@@ -33,6 +33,22 @@ export interface ModelActivity {
   cost: number | null
 }
 
+/** Why an answer could not read the cache the previous one left. */
+export type CacheLossCause = 'model' | 'compact' | 'pause' | 'other'
+
+export interface CacheSummary {
+  /** Prompt tokens read from a cache, out of `input`, all prompt tokens of the answers. */
+  read: number
+  input: number
+  /** Answers that sent again, without the cache, a prompt the previous answer had cached. */
+  lost: number
+  byCause: Record<CacheLossCause, number>
+  /** The prompt tokens those answers sent without the cache. */
+  tokens: number
+  /** What those answers cost above reading from the cache. Null when a price is unknown. */
+  extraCost: number | null
+}
+
 export interface ActivitySummary {
   runs: number
   turns: number
@@ -43,9 +59,22 @@ export interface ActivitySummary {
   /** Sum of the known costs. */
   cost: number
   costComplete: boolean
+  /** The part of `cost` that paid for output, reasoning included. */
+  outputCost: number
+  cache: CacheSummary
 }
 
 const DECISIONS: ToolDecision[] = ['auto', 'approved', 'approved-always', 'denied', 'blocked', 'invalid']
+/** The prompt an answer was given, which the next answer repeats as its prefix. */
+interface SentPrompt {
+  model: ModelRef
+  at: number
+  input: number
+}
+/** Providers skip caching below about this many prompt tokens, so smaller prompts say nothing. */
+const MIN_CACHEABLE_TOKENS = 1024
+/** Anthropic's default cache life. A gap longer than this between answers explains a lost cache. */
+export const CACHE_PAUSE_MS = 5 * 60_000
 
 /** What the log says in numbers: runs, tool decisions, files touched, and tokens and cost by model. */
 export function summarizeActivity(entries: ActivityEntry[], models: ModelInfo[]): ActivitySummary {
@@ -55,8 +84,9 @@ export function summarizeActivity(entries: ActivityEntry[], models: ModelInfo[])
   const byModel = new Map<string, ModelActivity>()
   const changed = new Set<string>()
   const summary: ActivitySummary = {
-    runs: 0, turns: 0, compactions: 0, cost: 0, costComplete: true,
-    tools: { total: 0, errors: 0, byDecision, byTool: [] }, files: { changed: 0, reverted: 0 }, models: []
+    runs: 0, turns: 0, compactions: 0, cost: 0, costComplete: true, outputCost: 0,
+    tools: { total: 0, errors: 0, byDecision, byTool: [] }, files: { changed: 0, reverted: 0 }, models: [],
+    cache: { read: 0, input: 0, lost: 0, byCause: { model: 0, compact: 0, pause: 0, other: 0 }, tokens: 0, extraCost: 0 }
   }
 
   const count = (model: ModelRef, usage: Usage | undefined, isTurn: boolean): void => {
@@ -68,10 +98,44 @@ export function summarizeActivity(entries: ActivityEntry[], models: ModelInfo[])
       row.output += usage.output
       row.cached += usage.cached ?? 0
       const price = prices.get(key)
-      if (price && row.cost !== null) row.cost += usageCost(usage, price)
-      else row.cost = null
+      if (price && row.cost !== null) {
+        row.cost += usageCost(usage, price)
+        summary.outputCost += (usage.output * effectivePrice(price, usage.input).output) / 1_000_000
+      } else row.cost = null
     }
     byModel.set(key, row)
+  }
+
+  // Only a model that showed it caches (some answer read or wrote its cache) can lose a cache.
+  const caching = new Set(entries.flatMap((entry) => (entry.type === 'turn' && (entry.usage?.cached || entry.usage?.cacheWrite) ? [modelKey(entry.model)] : [])))
+  let previous: SentPrompt | null = null
+  let compactedSince = false
+
+  const checkCache = (model: ModelRef, at: number, usage: Usage): void => {
+    const { cache } = summary
+    const cached = usage.cached ?? 0
+    cache.input += usage.input
+    cache.read += cached
+    const key = modelKey(model)
+    if (!previous || !caching.has(key)) return
+    // The part of this prompt that the previous answer already sent: what a working cache holds.
+    const expected = Math.min(previous.input, usage.input)
+    if (expected < MIN_CACHEABLE_TOKENS || cached >= expected / 2) return
+    const cause: CacheLossCause =
+      modelKey(previous.model) !== key ? 'model' : compactedSince ? 'compact' : at - previous.at > CACHE_PAUSE_MS ? 'pause' : 'other'
+    const missed = expected - cached
+    cache.lost++
+    cache.byCause[cause]++
+    cache.tokens += missed
+    const price = prices.get(key)
+    if (!price || cache.extraCost === null) {
+      cache.extraCost = null
+      return
+    }
+    // Rebuilding writes the cache, which costs at least plain input, instead of reading it.
+    const rate = effectivePrice(price, usage.input)
+    const write = Math.max(rate.input, rate.cacheWrite ?? rate.input)
+    cache.extraCost += (missed * (write - (rate.cacheRead ?? rate.input))) / 1_000_000
   }
 
   for (const entry of entries) {
@@ -82,10 +146,16 @@ export function summarizeActivity(entries: ActivityEntry[], models: ModelInfo[])
       case 'turn':
         summary.turns++
         count(entry.model, entry.usage, true)
+        if (entry.usage) {
+          checkCache(entry.model, entry.at, entry.usage)
+          previous = { model: entry.model, at: entry.at, input: entry.usage.input }
+          compactedSince = false
+        }
         break
       case 'compact':
         summary.compactions++
         count(entry.model, entry.usage, false)
+        compactedSince = true
         break
       case 'tool':
         summary.tools.total++
@@ -132,6 +202,13 @@ export const DECISION_LABELS: Record<ToolDecision, string> = {
   denied: 'negado',
   blocked: 'bloqueado',
   invalid: 'argumentos inválidos'
+}
+
+export const CACHE_CAUSE_LABELS: Record<CacheLossCause, string> = {
+  model: 'troca de modelo',
+  compact: 'compactação',
+  pause: 'pausa de mais de 5 min',
+  other: 'outro motivo (ferramentas ou força mudaram, ou o provedor descartou o cache)'
 }
 
 const OUTCOME_LABELS = { completed: 'concluída', aborted: 'interrompida', error: 'com erro' } as const

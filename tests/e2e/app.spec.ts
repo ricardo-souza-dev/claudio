@@ -212,7 +212,8 @@ test('composer status controls share height and vertical alignment', async () =>
           })
           return { metrics, boxRight: box.right }
         })
-        expect(metrics.length).toBe(model === 'chat-mock' ? 4 : 5)
+        // A fixed model: no profile picker, which only steers Automático.
+        expect(metrics.length).toBe(model === 'chat-mock' ? 3 : 4)
         for (const metric of metrics) {
           expect(metric.height).toBe(28)
           // Controls may wrap on narrow windows, preserving the 28px row and 2px gap.

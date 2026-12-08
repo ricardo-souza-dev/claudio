@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Compaction, Effort, Message, ModelInfo } from '../../shared/types'
-import { summarizeUsage } from '../../shared/usage'
+import { summarizeUsage, tierNotice, type TierNotice } from '../../shared/usage'
 import { EFFORT_LABELS, formatTokens, formatUsd } from './format'
 
 const RADIUS = 6
@@ -23,6 +23,15 @@ function Ring({ fraction }: { fraction: number }) {
   )
 }
 
+/** Says where the dearer price starts and how much dearer it is, since compacting before it costs less. */
+function tierText(tier: TierNotice, context: number): string {
+  const factor = tier.factor !== null && tier.factor > 1 ? ` (${tier.factor.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}x)` : ''
+  const price = `${formatUsd(tier.input)} por milhão de tokens de entrada${factor}`
+  return tier.crossed
+    ? `A conversa passou de ${formatTokens(tier.above)} tokens, onde este modelo cobra ${price}. Compactar pode trazê-la de volta para o preço menor.`
+    : `Faltam ${formatTokens(tier.above - context)} tokens para a faixa mais cara deste modelo: acima de ${formatTokens(tier.above)}, ele cobra ${price}. Compactar antes mantém o preço menor.`
+}
+
 interface ContextMeterProps {
   messages: Message[]
   models: ModelInfo[]
@@ -42,6 +51,9 @@ export function ContextMeter({ messages, models, model, effort, compactions, com
   const limit = model?.contextWindow
   const fraction = limit ? Math.min(usage.context / limit, 1) : null
   const percent = fraction === null ? null : fraction > 0 && fraction < 0.01 ? '<1%' : `${Math.round(fraction * 100)}%`
+  const nearlyFull = fraction !== null && fraction >= WARNING_AT
+  const tier = model?.pricing && usage.context > 0 ? tierNotice(model.pricing, usage.context) : null
+  const attention = nearlyFull || tier !== null
 
   useEffect(() => {
     if (!open) return
@@ -62,10 +74,10 @@ export function ContextMeter({ messages, models, model, effort, compactions, com
   return (
     <div className="meter" ref={root}>
       <button
-        className={`meter-button${fraction !== null && fraction >= WARNING_AT ? ' warning' : ''}`}
+        className={`meter-button${attention ? ' warning' : ''}`}
         aria-expanded={open}
         aria-label={`Uso da conversa: contexto em ${percent ?? formatTokens(usage.context) + ' tokens'}`}
-        title="Uso da conversa"
+        title={tier ? `Uso da conversa · ${tier.crossed ? 'na' : 'perto da'} faixa de preço mais cara` : 'Uso da conversa'}
         onClick={() => setOpen(!open)}
       >
         <Ring fraction={fraction ?? 0} />
@@ -119,13 +131,14 @@ export function ContextMeter({ messages, models, model, effort, compactions, com
               </>
             )}
           </dl>
+          {tier && <p className="meter-note meter-tier-notice">{tierText(tier, usage.context)}</p>}
           {onCompact && (
             <div className="meter-compact">
-              <button className={`button${fraction !== null && fraction >= WARNING_AT ? ' primary' : ''}`} disabled={compactBlocked !== null} title={compactBlocked ?? undefined} onClick={() => { setOpen(false); onCompact() }}>
+              <button className={`button${attention ? ' primary' : ''}`} disabled={compactBlocked !== null} title={compactBlocked ?? undefined} onClick={() => { setOpen(false); onCompact() }}>
                 Compactar conversa
               </button>
               <span className="meter-note">
-                {compactBlocked ?? (fraction !== null && fraction >= WARNING_AT ? 'O contexto está quase cheio. Resumir o começo libera espaço e custa menos nos próximos turnos.' : 'Resume o começo da conversa. Nada é apagado da tela.')}
+                {compactBlocked ?? (nearlyFull ? 'O contexto está quase cheio. Resumir o começo libera espaço e custa menos nos próximos turnos.' : 'Resume o começo da conversa. Nada é apagado da tela.')}
               </span>
             </div>
           )}
