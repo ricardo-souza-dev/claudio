@@ -367,8 +367,42 @@ button:disabled {
   padding-left: 11px;
   border-left: 1px solid color-mix(in srgb, var(--rule) 60%, transparent);
 }
+/* Light at rest, like a row of the list; the border shows while typing. */
 .repo-filter {
-  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink-3);
+  cursor: text;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.repo-filter:hover {
+  background: var(--bg-hover);
+}
+.repo-filter:focus-within {
+  border-color: var(--thread);
+  background: var(--bg-raised);
+}
+.repo-filter > svg {
+  flex: none;
+}
+.repo-filter input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+}
+.repo-filter input::placeholder {
+  color: var(--ink-3);
 }
 .repo-fold {
   display: flex;

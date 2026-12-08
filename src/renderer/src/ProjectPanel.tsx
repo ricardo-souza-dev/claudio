@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FolderGit2, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Sparkles, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
@@ -935,7 +935,7 @@ function RepoBlock({
       <div className="repo-head">
         <button className="repo-toggle" aria-expanded={open} title={`${KIND_LABELS[repo.kind]}: ${repo.path || repo.name}`} onClick={() => setOpen(!open)}>
           <ChevronRight size={12} className={`chevron${open ? ' rotated' : ''}`} aria-hidden />
-          <FolderGit2 size={13} aria-hidden />
+          <FolderIcon name={repo.name} open={false} repository />
           <span className="repo-name">{repo.name}</span>
           {changes > 0 && (
             <span className="panel-count" title={changes === 1 ? '1 arquivo alterado sem commit' : `${changes} arquivos alterados sem commit`}>
@@ -1090,8 +1090,9 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           </p>
         )}
         {activeTab === 'git' && repos.length >= FILTER_FROM && (
+          <label className="repo-filter">
+          <Search size={13} aria-hidden />
           <input
-            className="panel-input repo-filter"
             type="search"
             aria-label="Filtrar repositórios"
             placeholder={`Filtrar ${repos.length} repositórios`}
@@ -1105,6 +1106,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
               }
             }}
           />
+          </label>
         )}
         {activeTab === 'git' && (
           <RepoJumpContext.Provider value={jumpTo}>
