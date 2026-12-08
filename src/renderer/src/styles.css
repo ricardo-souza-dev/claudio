@@ -358,7 +358,7 @@ button:disabled {
    line under the chevron marks what belongs to it. Nothing moves when it opens. */
 .repo-block.open > .repo-head {
   position: sticky;
-  top: -14px; /* .panel-body's top padding: pinned flush with the edge */
+  top: 0;
   z-index: 2;
   background: var(--bg-sunken);
 }
@@ -371,9 +371,6 @@ button:disabled {
   flex: none;
   align-self: center;
   color: var(--ink-3);
-}
-.repo-block.open .repo-toggle:hover {
-  background: transparent;
 }
 .repo-filter {
   margin-bottom: 8px;
