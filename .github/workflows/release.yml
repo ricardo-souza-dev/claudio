@@ -29,7 +29,10 @@ jobs:
           cache: npm
       - name: Conferir versão
         shell: pwsh
+        env:
+          PUBLICAR: ${{ inputs.publicar }}
         run: |
+          Write-Host "Evento: $env:GITHUB_EVENT_NAME. Publicar como: '$env:PUBLICAR' (vazio quando a tag foi enviada à mão)."
           $version = (Get-Content package.json | ConvertFrom-Json).version
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'A versão do package.json deve ser estável (x.y.z).' }
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
