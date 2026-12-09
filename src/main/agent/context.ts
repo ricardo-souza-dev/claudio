@@ -20,6 +20,12 @@ export function instructionText(raw: string): string {
 export const PROTOTYPE_GUIDE = `Screen prototypes: write one self-contained HTML file in \`prototypes/<name>.html\`, with inline CSS, JS and SVG and no network resources. Follow \`DESIGN.md\` when it exists; its tokens win over anything below. The default finish is premium, even if the user doesn't ask: one type family with a clear scale and tabular numbers; a 4 or 8 px spacing scale with generous whitespace; tinted neutrals, one action color, at most one accent, WCAG AA contrast; 1 px borders, soft layered shadows, consistent radii; realistic content in the user's language, never placeholder text; hover, visible focus, disabled, empty, loading and error states; one icon set; layouts that reorganize at 390, 768 and 1440 px; short state transitions that honor \`prefers-reduced-motion\`. Avoid generic AI styling: purple gradients, emoji as icons, nested cards, shadows on everything. Without \`DESIGN.md\`, end your reply listing the font, colors and radii you chose. Change existing prototypes with \`edit_file\` instead of rewriting them.`
 
 /**
+ * The app turns a Markdown link to a project file into something that opens it, and a link alone in
+ * its paragraph into a card (Markdown.tsx). Models don't know that unless told.
+ */
+export const FILE_LINK_GUIDE = `When you tell the user about a file they will want to open, such as a document, report or image you created, put a Markdown link to it on a line of its own, with the path relative to the project: [report.pdf](docs/report.pdf). The app shows it as a card that opens the file. Inside a sentence, link files the same way instead of writing their path as code.`
+
+/**
  * The same instructions reach every model, whichever tool they were written for.
  * Rendered once per thread: no model name or per-request state belongs here, so
  * the bytes stay stable across model switches and provider caches stay warm.
@@ -40,6 +46,7 @@ export async function buildSystemPrompt(
   if (workspace) {
     sections.push(
       `This conversation is about the project in the folder ${workspace}. Paths in tool calls are relative to it. Consider the project as a whole, and read what you need with your tools before answering about its code. When you need a decision or a preference from the user, ask with the ask_user tool, which shows options to click, rather than in the text of your reply.`,
+      FILE_LINK_GUIDE,
       `When several tool calls don't depend on each other, such as reading a few files or running independent searches, make them together in one turn rather than one per turn.`,
       PROTOTYPE_GUIDE,
       await describeProject(workspace)
