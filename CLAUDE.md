@@ -4,7 +4,7 @@ App desktop em Electron para desenvolvedores que reúne vários provedores de IA
 
 **Meta do produto:** ser a ferramenta preferida dos desenvolvedores. Na hora de priorizar, pese o que faz um dev confiar e adotar: instalação, poder desfazer, sessões longas e custo visível.
 
-**Situação em 2026-12-09:** versão publicada 1.2.2 (2026-12-08); a 1.3.0 está no `main`, esperando o workflow de release. Quase tudo foi testado só contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, modelos da OpenAI lendo o projeto e rodando comandos, e o Nemotron 3 Ultra (NVIDIA) editando um projeto mínimo, o primeiro modelo real a editar arquivos.
+**Situação em 2026-12-09:** versão publicada 1.3.0 (2026-12-09). Quase tudo foi testado só contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, modelos da OpenAI lendo o projeto e rodando comandos, e o Nemotron 3 Ultra (NVIDIA) editando um projeto mínimo, o primeiro modelo real a editar arquivos.
 
 ## Comandos
 
@@ -209,7 +209,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
 - **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (histórico e causas das falhas em `docs/estado-do-projeto.md`), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
-- **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. Só rodou em Linux; no Windows faltam a vista e o `powershell.exe` dos processos.
+- **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. No Windows, só os testes automáticos da CI de release rodaram, sem uso manual.
 - **Cache com APIs reais:** `cache_write_tokens` da OpenAI, o sistema como mensagem `developer` e as medições de cache da aba Atividade só rodaram contra o servidor simulado, que não informa cache.
 
 ## O que falta
