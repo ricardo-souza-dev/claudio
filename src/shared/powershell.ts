@@ -150,6 +150,20 @@ function parse(command: string): Parsed | null {
   return { lists, changed: changed || lists.some((entry) => entry.operators.length > 0), comments }
 }
 
+// Stream 2 (or all of them) sent somewhere: `2>$null`, `2>&1`, `*>`.
+const STDERR_REDIRECT = /(?:^|[\s(;|&])(?:2|\*)>/
+
+/**
+ * Reads how a command went into STATUS_VARIABLE, right after it. Windows PowerShell turns each line
+ * a program writes to a redirected stderr into an error and sets $? to false even when the program
+ * exits 0 (git and npm write progress and warnings there). With such a redirection, the exit code of
+ * the program decides, when one ran: the exit code is cleared to $null before the command for that.
+ */
+export function statusLines(command: string): string[] {
+  const read = `${STATUS_VARIABLE} = $?`
+  return STDERR_REDIRECT.test(command) ? [read, `if ($null -ne $LASTEXITCODE) { ${STATUS_VARIABLE} = $LASTEXITCODE -eq 0 }`] : [read]
+}
+
 /** bash's no-ops at the end of a chain, `|| true` above all. */
 function noOp(segment: string): boolean | undefined {
   const word = segment.trim()
@@ -171,8 +185,8 @@ export function translateForPowerShell(command: string): PowerShellTranslation {
     const lines: string[] = []
     list.segments.forEach((segment, index) => {
       const fixed = noOp(segment)
-      // The exit code is cleared first, so the one reported at the end is from the last command.
-      const body = fixed === undefined ? ['$global:LASTEXITCODE = 0', segment.trim(), `${STATUS_VARIABLE} = $?`] : [`${STATUS_VARIABLE} = $${fixed}`]
+      // The exit code is cleared first, so the one read and reported is from this command.
+      const body = fixed === undefined ? ['$global:LASTEXITCODE = $null', segment.trim(), ...statusLines(segment)] : [`${STATUS_VARIABLE} = $${fixed}`]
       if (index === 0) lines.push(...body)
       else lines.push(list.operators[index - 1] === '&&' ? `if (${STATUS_VARIABLE}) {` : `if (-not ${STATUS_VARIABLE}) {`, ...body, '}')
     })
@@ -185,14 +199,16 @@ export function translateForPowerShell(command: string): PowerShellTranslation {
 
 /**
  * For a person's interactive terminal, where every line shows: `a && b` becomes `a; if ($?) { b }`.
- * Chains that mix && with ||, or carry a comment that would swallow the rest of a line, fall back
- * to the script form, without the exit code bookkeeping.
+ * Chains that mix && with ||, carry a comment that would swallow the rest of a line, or redirect
+ * stderr where $? can't be trusted fall back to the script form.
  */
 export function translateForTerminal(command: string): string {
   const parsed = parse(command)
   if (!parsed?.changed) return command
-  const compact = !parsed.comments && parsed.lists.every((list) => new Set(list.operators).size <= 1)
-  if (!compact) return translateForPowerShell(command).script.split('\n').filter((line) => line !== '$global:LASTEXITCODE = 0').join('\n')
+  const compact =
+    !parsed.comments &&
+    parsed.lists.every((list) => new Set(list.operators).size <= 1 && list.segments.slice(0, -1).every((segment) => !STDERR_REDIRECT.test(segment)))
+  if (!compact) return translateForPowerShell(command).script
   return parsed.lists
     .map((list) => {
       if (!list.operators.length) return list.segments[0] + list.separator

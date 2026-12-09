@@ -258,6 +258,9 @@ describe('comandos', () => {
       { name: 'a backslash continues the line', command: `${say('um')} \\\n  && ${say('dois')}`, ok: true, has: ['um', 'dois'] },
       { name: 'a comment swallows the rest of the line', command: `${say('primeiro')} # depois && ${say('segundo')}`, ok: true, has: ['primeiro'], lacks: ['segundo'] },
       { name: 'writing to stderr is not a failure', command: node("console.error('aviso')"), ok: true, has: ['aviso'] },
+      // Windows PowerShell sets $? to false when a program writes to a redirected stderr, even on exit 0.
+      { name: 'writing to a redirected stderr is not a failure', command: `${node("console.error('aviso')")} 2>&1`, ok: true, has: ['aviso'] },
+      { name: 'a redirected stderr keeps the exit code', command: `${node("console.error('aviso'); process.exit(2)")} 2>&1`, ok: false, has: ['Código de saída: 2'] },
       { name: 'npm passes its status on', command: `npm --version && ${node("console.log('node ' + process.version)")}`, ok: true, has: ['node v'] },
       { name: 'npm stops a chain when it fails', command: `npm run inexistente --silent && ${say('pulado')}`, ok: false, lacks: ['pulado'] }
     ]

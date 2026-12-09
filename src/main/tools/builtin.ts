@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ApprovalPreview } from '../../shared/types'
-import { STATUS_VARIABLE, translateForPowerShell } from '../../shared/powershell'
+import { STATUS_VARIABLE, statusLines, translateForPowerShell } from '../../shared/powershell'
 import { createHash } from 'node:crypto'
 import { ASK_TOOL, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from './types'
 
@@ -119,7 +119,7 @@ export function powershellScript(line: string): string {
   return [
     '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
     script,
-    ...(setsStatus ? [] : [`${STATUS_VARIABLE} = $?`]),
+    ...(setsStatus ? [] : statusLines(script)),
     `if (-not ${STATUS_VARIABLE} -and $LASTEXITCODE) { exit $LASTEXITCODE }`,
     `if (-not ${STATUS_VARIABLE}) { exit 1 }`
   ].join('\n')

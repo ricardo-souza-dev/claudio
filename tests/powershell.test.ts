@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { translateForPowerShell, translateForTerminal } from '../src/shared/powershell'
+import { statusLines, translateForPowerShell, translateForTerminal } from '../src/shared/powershell'
 
 const script = (command: string) => translateForPowerShell(command).script
 
@@ -19,27 +19,41 @@ describe('bash escrito por modelos, traduzido para o Windows PowerShell 5.1', ()
 
   it('turns && and || into checks of the last status, as bash runs them', () => {
     expect(script('cd app && npm install')).toBe(
-      ['$global:LASTEXITCODE = 0', 'cd app', '$claudioOk = $?', 'if ($claudioOk) {', '$global:LASTEXITCODE = 0', 'npm install', '$claudioOk = $?', '}'].join('\n')
+      ['$global:LASTEXITCODE = $null', 'cd app', '$claudioOk = $?', 'if ($claudioOk) {', '$global:LASTEXITCODE = $null', 'npm install', '$claudioOk = $?', '}'].join('\n')
     )
     // (a && b) || c: c runs when either one failed.
     expect(script('npm test && echo ok || echo falhou')).toBe(
       [
-        '$global:LASTEXITCODE = 0', 'npm test', '$claudioOk = $?',
-        'if ($claudioOk) {', '$global:LASTEXITCODE = 0', 'echo ok', '$claudioOk = $?', '}',
-        'if (-not $claudioOk) {', '$global:LASTEXITCODE = 0', 'echo falhou', '$claudioOk = $?', '}'
+        '$global:LASTEXITCODE = $null', 'npm test', '$claudioOk = $?',
+        'if ($claudioOk) {', '$global:LASTEXITCODE = $null', 'echo ok', '$claudioOk = $?', '}',
+        'if (-not $claudioOk) {', '$global:LASTEXITCODE = $null', 'echo falhou', '$claudioOk = $?', '}'
       ].join('\n')
     )
     expect(translateForPowerShell('a && b').setsStatus).toBe(true)
   })
 
+  it('reads a program’s exit code, not $?, when its stderr is redirected', () => {
+    // Windows PowerShell sets $? to false when a program writes to a redirected stderr, even on exit 0.
+    expect(script('git fetch 2>/dev/null && git status')).toBe(
+      [
+        '$global:LASTEXITCODE = $null', 'git fetch 2>$null', '$claudioOk = $?', 'if ($null -ne $LASTEXITCODE) { $claudioOk = $LASTEXITCODE -eq 0 }',
+        'if ($claudioOk) {', '$global:LASTEXITCODE = $null', 'git status', '$claudioOk = $?', '}'
+      ].join('\n')
+    )
+    expect(statusLines('npm run build 2>&1')).toHaveLength(2)
+    expect(statusLines('npm run build *> build.log')).toHaveLength(2)
+    expect(statusLines('npm run build > build.log')).toEqual(['$claudioOk = $?'])
+    expect(translateForTerminal('git fetch 2>/dev/null && git status')).toContain('$LASTEXITCODE -eq 0')
+  })
+
   it('treats `|| true` as ignoring the failure', () => {
-    expect(script('rm -r dist || true')).toBe(['$global:LASTEXITCODE = 0', 'rm -r dist', '$claudioOk = $?', 'if (-not $claudioOk) {', '$claudioOk = $true', '}'].join('\n'))
+    expect(script('rm -r dist || true')).toBe(['$global:LASTEXITCODE = $null', 'rm -r dist', '$claudioOk = $?', 'if (-not $claudioOk) {', '$claudioOk = $true', '}'].join('\n'))
   })
 
   it('keeps ; and new lines as separate commands around a chain', () => {
     const translated = translateForPowerShell('cd app; npm ci && npm test; echo fim')
     expect(translated.script).toBe(
-      ['cd app;', '$global:LASTEXITCODE = 0', 'npm ci', '$claudioOk = $?', 'if ($claudioOk) {', '$global:LASTEXITCODE = 0', 'npm test', '$claudioOk = $?', '}', ' echo fim'].join('\n')
+      ['cd app;', '$global:LASTEXITCODE = $null', 'npm ci', '$claudioOk = $?', 'if ($claudioOk) {', '$global:LASTEXITCODE = $null', 'npm test', '$claudioOk = $?', '}', ' echo fim'].join('\n')
     )
     // The last command is plain, so its status is read after the script.
     expect(translated.setsStatus).toBe(false)
@@ -95,8 +109,7 @@ describe('bash escrito por modelos, traduzido para o Windows PowerShell 5.1', ()
     expect(translateForTerminal('npm test || echo falhou')).toBe('npm test; if (-not $?) { echo falhou }')
     expect(translateForTerminal('npm ci 2>/dev/null\nnpm test')).toBe('npm ci 2>$null\nnpm test')
     expect(translateForTerminal('npm test')).toBe('npm test')
-    // Mixed chains need the status kept between steps, but not the exit code bookkeeping.
-    expect(translateForTerminal('npm test && echo ok || echo falhou')).not.toContain('LASTEXITCODE')
+    // Mixed chains need the status kept between steps.
     expect(translateForTerminal('npm test && echo ok || echo falhou')).toContain('if (-not $claudioOk) {')
   })
 })
