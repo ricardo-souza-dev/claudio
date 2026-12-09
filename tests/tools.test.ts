@@ -525,7 +525,7 @@ describe('recursos da OpenAI', () => {
 
   it('counts tokens written to the cache apart, since they cost more than plain input', () => {
     const usage = { input_tokens: 15_000, output_tokens: 50, total_tokens: 15_050, input_tokens_details: { cached_tokens: 12_000, cache_write_tokens: 3000 }, output_tokens_details: { reasoning_tokens: 0 } }
-    expect(usageOf(usage)).toEqual({ input: 15_000, output: 50, cached: 12_000, cacheWrite: 3000 })
+    expect(usageOf(usage)).toEqual({ input: 15_000, output: 50, cached: 12_000, cacheWrite: 3000, reasoning: 0 })
     // Older models and other servers leave the field out or at zero.
     expect(usageOf({ ...usage, input_tokens_details: { cached_tokens: 0 } } as any).cacheWrite).toBeUndefined()
   })
