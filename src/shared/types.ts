@@ -556,6 +556,52 @@ export interface Preferences {
    * project folder exactly as the conversation stores it. Typed in by the person, so it runs without asking.
    */
   projectChecks?: Record<string, string>
+  /** Skills turned off in Ajustes, as `source:name` (lowercase name). */
+  disabledSkills?: string[]
+}
+
+/** Where a skill lives: installed in Claudio, the person's Claude Code skills (~/.claude/skills) or the project's (.claude/skills). */
+export type SkillSource = 'claudio' | 'claude-code' | 'project'
+
+/** A skill (a folder with a SKILL.md) as Ajustes shows it. */
+export interface SkillInfo {
+  name: string
+  description: string
+  source: SkillSource
+  /** Absolute path of its folder. */
+  dir: string
+  enabled: boolean
+  /** Only loaded when the person asks for it (`disable-model-invocation`): models don't see it listed. */
+  userOnly: boolean
+  /** Files besides SKILL.md. */
+  files: number
+  /** Whether it brings code to run (a scripts/ folder or script files). Running it still goes through run_command. */
+  scripts: boolean
+  /** Why models don't get it: a SKILL.md without a description or with an unusable name. */
+  problem?: string
+  /** Another skill with the same name, from a source looked up first, is used instead. */
+  shadowedBy?: SkillSource
+}
+
+/** A skill a folder, zip or repository offers, before it is installed. */
+export interface SkillCandidate {
+  name: string
+  description: string
+  files: number
+  scripts: boolean
+  /** The SKILL.md as written, for the person to read before installing. */
+  preview: string
+  /** A skill with this name is already installed in Claudio and would be replaced. */
+  replaces: boolean
+  problem?: string
+}
+
+export interface SkillInspection {
+  /** Passed back to install or discard. */
+  id: string
+  /** The folder, file name or repository address, without credentials. */
+  source: string
+  skills: SkillCandidate[]
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */
@@ -640,6 +686,18 @@ export interface UniApi {
     answer(threadId: string, requestId: string, answers: QuestionAnswer[] | null): Promise<void>
     /** What the main process is doing now, so a reloaded window can show it again. */
     pending(): Promise<PendingState>
+  }
+  skills: {
+    /** Every skill found, with the project's own when the conversation has one. */
+    list(threadId: string | null): Promise<SkillInfo[]>
+    /** Asks for the folder or file (null when the person cancels), or clones the repository, and reads what it offers. */
+    inspect(source: { kind: 'folder' } | { kind: 'zip' } | { kind: 'git'; url: string }): Promise<SkillInspection | null>
+    /** Installs the chosen skills of an inspection and returns their names. */
+    install(id: string, names: string[]): Promise<string[]>
+    discard(id: string): Promise<void>
+    /** Removes a skill installed in Claudio. */
+    remove(name: string): Promise<void>
+    setEnabled(source: SkillSource, name: string, enabled: boolean): Promise<void>
   }
   mcp: {
     list(): Promise<McpStatus[]>

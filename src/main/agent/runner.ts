@@ -26,14 +26,15 @@ import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/
 import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
 import { APP_READ_TOOLS } from '../tools/app-tools'
 import { GITHUB_READ_TOOLS } from '../tools/github-tools'
+import { SKILL_TOOL } from '../tools/skill-tools'
 import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
-import { buildSystemPrompt, MAX_INSTRUCTION_CHARS } from './context'
+import { buildSystemPrompt, MAX_INSTRUCTION_CHARS, type SkillListing } from './context'
 import { chooseCut, compactionOf } from '../../shared/compaction'
 import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcriptOf, viewOf } from './compaction'
 
 const MAX_AGENT_STEPS = 40
 /** What may run in the Plan and read-only modes: nothing that changes files, runs commands or reaches out. */
-const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, ...APP_READ_TOOLS, ...GITHUB_READ_TOOLS]
+const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, SKILL_TOOL, ...APP_READ_TOOLS, ...GITHUB_READ_TOOLS]
 const TITLE_LENGTH = 60
 const COMPACT_RESPONSE_CONTEXT =
   '\n[Claudio mode: Compact response. Answer like a terse technical agent: no greetings, no courtesy, no obvious narration, no recap unless needed. Prefer bullets and short sentences. Preserve code, commands, API names, file paths and error messages exactly.]'
@@ -42,6 +43,8 @@ export interface RunnerDeps {
   resolveModel(ref: ModelRef): Promise<{ adapter: ProviderAdapter; info: ModelInfo }>
   toolsFor(workspace: string | null): Tool[]
   memory(): string
+  /** Skills listed in the system prompt of a new conversation, by name and description. */
+  skills?(workspace: string | null): Promise<SkillListing[]>
   emit(event: UniEvent): void
   save(thread: Thread): Promise<void>
   requestApproval(threadId: string, request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalDecision>
@@ -238,7 +241,8 @@ export class Runner {
         return
       }
       if (thread.system === null) {
-        const { system, files, clipped } = await buildSystemPrompt(thread.workspace, deps.memory())
+        const skills = (await deps.skills?.(thread.workspace).catch(() => [])) ?? []
+        const { system, files, clipped } = await buildSystemPrompt(thread.workspace, deps.memory(), skills)
         thread.system = system
         thread.contextFiles = files
         if (clipped.length > 0) {

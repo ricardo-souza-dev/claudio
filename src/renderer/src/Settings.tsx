@@ -1,13 +1,14 @@
-import { ArrowLeft, BellRing, Blocks, Brain, ChevronDown, CircleCheck, Cloud, ExternalLink, Laptop, Leaf, Monitor, Moon, Plus, RefreshCw, Search, SlidersHorizontal, Sun, Trash2, Wallet } from 'lucide-react'
+import { ArrowLeft, BellRing, Blocks, Brain, ChevronDown, CircleCheck, Cloud, ExternalLink, GraduationCap, Laptop, Leaf, Monitor, Moon, Plus, RefreshCw, Search, SlidersHorizontal, Sun, Trash2, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { modelKey, type McpStatus, type ModelInfo, type ModelPricing, type Preferences, type Protocol, type ProviderTest, type ProviderView } from '../../shared/types'
 import { formatUsd, remoteErrorMessage } from './format'
 import { api } from './store'
 
+import { SkillsTab } from './SkillsTab'
 import { SpendingTab } from './SpendingTab'
 import { Updates } from './Updates'
 
-type Tab = 'general' | 'providers' | 'mcp' | 'memory' | 'costs'
+type Tab = 'general' | 'providers' | 'mcp' | 'skills' | 'memory' | 'costs'
 
 interface SettingsProps {
   providers: ProviderView[]
@@ -15,6 +16,8 @@ interface SettingsProps {
   errors: Record<string, string>
   mcp: McpStatus[]
   prefs: Preferences
+  /** The open conversation, whose project's own skills Ajustes → Skills lists. */
+  threadId?: string | null
   onProviders(providers: ProviderView[]): void
   onMcp(servers: McpStatus[]): void
   onPrefs(patch: Partial<Preferences>): Promise<void>
@@ -663,6 +666,7 @@ export function Settings(props: SettingsProps) {
     ['general', 'Geral', SlidersHorizontal],
     ['providers', 'Provedores', Cloud],
     ['mcp', 'Ferramentas MCP', Blocks],
+    ['skills', 'Skills', GraduationCap],
     ['memory', 'Memória', Brain],
     ['costs', 'Custos', Wallet]
   ]
@@ -694,6 +698,7 @@ export function Settings(props: SettingsProps) {
           {tab === 'general' && <GeneralTab prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'providers' && <ProvidersTab providers={props.providers} models={props.models} errors={props.errors} onProviders={props.onProviders} onClose={onClose} />}
           {tab === 'mcp' && <McpTab mcp={props.mcp} onMcp={props.onMcp} />}
+          {tab === 'skills' && <SkillsTab threadId={props.threadId ?? null} />}
           {tab === 'memory' && <MemoryTab prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'costs' && <CostsTab models={props.models} prefs={props.prefs} onPrefs={props.onPrefs} />}
         </div>

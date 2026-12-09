@@ -41,6 +41,8 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/shared/powershell.ts` | Tradução do bash que os modelos escrevem (`&&`, `||`, `/dev/null`, `\` no fim da linha) para o Windows PowerShell 5.1: script para comandos e processos (`translateForPowerShell`) e linhas curtas para o terminal (`translateForTerminal`) |
 | `src/main/tools/app-tools.ts` | Ferramentas do agente para processos e prévia (ADR 0005) |
 | `src/main/tools/github-tools.ts` | Ferramentas do agente para ler a CI e PRs e rascunhar comentários de revisão (ADR 0006) |
+| `src/main/skills.ts`, `src/main/tools/skill-tools.ts` | Skills (ADR 0007): leitura do `SKILL.md`, as três origens e a ordem entre elas (`SkillLibrary`), instalação por pasta, zip (`extractZip`) ou Git, e a ferramenta `use_skill` |
+| `src/renderer/src/SkillsTab.tsx` | Ajustes → Skills: skills por origem, ligar e desligar, remover e instalar com prévia do `SKILL.md` |
 | `src/main/tools/mcp.ts` | Cliente MCP, inclusive as imagens dos resultados (`mcpResult`) |
 | `src/main/tools/types.ts` | Interface das ferramentas e regra de permissão |
 | `src/preload/index.ts` | Ponte estreita entre a interface e o processo principal |
@@ -68,3 +70,4 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `tests/fixtures/mock-llm.ts` | Servidor local que simula os quatro protocolos e o catálogo de modelos |
 | `tests/fixtures/mcp-server.mjs` | Servidor MCP real usado nos testes |
 | `tests/fixtures/fake-gh.mjs` | Substituto do GitHub CLI usado nos testes |
+| `tests/fixtures/zip.ts` | Gravador mínimo de .zip para os testes do instalador de skills |

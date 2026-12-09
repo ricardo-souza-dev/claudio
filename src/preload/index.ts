@@ -36,6 +36,10 @@ const api: UniApi = {
     setModel: call('threads.setModel')
   },
   chat: { send: call('chat.send'), compact: call('chat.compact'), stop: call('chat.stop'), respond: call('chat.respond'), answer: call('chat.answer'), pending: call('chat.pending') },
+  skills: {
+    list: call('skills.list'), inspect: call('skills.inspect'), install: call('skills.install'),
+    discard: call('skills.discard'), remove: call('skills.remove'), setEnabled: call('skills.setEnabled')
+  },
   mcp: { list: call('mcp.list'), add: call('mcp.add'), remove: call('mcp.remove'), reconnect: call('mcp.reconnect') },
   terminal: {
     list: call('terminal.list'), create: call('terminal.create'), read: call('terminal.read'),

@@ -848,8 +848,11 @@ export function cloneFolderName(url: string): string | null {
   return /^[\w.-]+$/.test(name) && !/^\.+$/.test(name) ? name : null
 }
 
-/** Clones into a new folder inside `parent`. Credentials in the address never reach the error message. */
-export async function cloneRepository(url: string, parent: string): Promise<string> {
+/**
+ * Clones into a new folder inside `parent`. Credentials in the address never reach the error message.
+ * `shallow` brings only the last commit, for a repository read once (skills) rather than worked on.
+ */
+export async function cloneRepository(url: string, parent: string, options: { shallow?: boolean } = {}): Promise<string> {
   const trimmed = url.trim()
   const name = cloneFolderName(trimmed)
   if (!name) throw new Error('Use um endereço HTTPS ou SSH de repositório, como https://github.com/dono/projeto.git.')
@@ -857,7 +860,7 @@ export async function cloneRepository(url: string, parent: string): Promise<stri
   const target = path.join(parent, name)
   if (await stat(target).catch(() => null)) throw new Error(`Já existe uma pasta “${name}” em ${parent}. Escolha outro lugar.`)
   try {
-    await run('git', ['clone', '--', trimmed, target], parent, { timeout: CLONE_TIMEOUT_MS })
+    await run('git', ['clone', ...(options.shallow ? ['--depth', '1'] : []), '--', trimmed, target], parent, { timeout: CLONE_TIMEOUT_MS })
   } catch (error) {
     const message = (error as Error).message.replace(/\/\/[^/@\s]+@/g, '//')
     throw new Error(`Não foi possível clonar: ${message}`)

@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
-import type { ApprovalDecision, ApprovalRequest, FileOpenMode, GitAction, ModelRef, PendingState, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
+import type { ApprovalDecision, ApprovalRequest, FileOpenMode, GitAction, ModelRef, PendingState, Protocol, QuestionAnswer, QuestionRequest, SendRequest, SkillSource, UniEvent } from '../shared/types'
 import { ActivityLog } from './activity'
 import { changesFrom, revertChanges, RestoreStore } from './restore'
 import { Runner } from './agent/runner'
@@ -25,6 +25,8 @@ import { ProcessService } from './processes'
 import { PreviewService } from './app-preview'
 import { appTools } from './tools/app-tools'
 import { githubTools } from './tools/github-tools'
+import { skillTools } from './tools/skill-tools'
+import { skillKey, SkillLibrary, type SkillSourceRequest } from './skills'
 import { GitHubService } from './github'
 import { ReviewDrafts } from './review-drafts'
 import { ciFixRequest, commentable, issueBranchName, issueRequest, type ReviewEvent, type ReviewSide } from '../shared/github'
@@ -218,8 +220,9 @@ async function start(): Promise<void> {
   const ghCommand = process.env.CLAUDIO_GH_COMMAND ? (JSON.parse(process.env.CLAUDIO_GH_COMMAND) as string[]) : undefined
   const drafts = new ReviewDrafts(join(dataDir, 'review-drafts.json'), emit)
 
+  const skills = new SkillLibrary(join(dataDir, 'skills'), () => settings.prefs().disabledSkills ?? [])
   const toolsFor = (workspace: string | null) => [
-    ...(workspace ? [...workspaceTools(workspace, restore), ...appTools(workspace, processes, previewControl), ...githubTools(workspace, new GitHubService(workspace, ghCommand), drafts)] : []),
+    ...(workspace ? [...workspaceTools(workspace, restore), ...appTools(workspace, processes, previewControl), ...githubTools(workspace, new GitHubService(workspace, ghCommand), drafts), ...skillTools(workspace, skills)] : []),
     ...mcp.tools()
   ]
 
@@ -227,6 +230,7 @@ async function start(): Promise<void> {
     resolveModel: (ref) => models.resolve(ref),
     toolsFor,
     memory: () => settings.prefs().memory,
+    skills: async (workspace) => (await skills.available(workspace)).filter((skill) => !skill.userOnly),
     emit: emitAndNotify,
     save: (thread) => threads.save(thread),
     saveAttachments: (files) => attachments.save(files),
@@ -574,6 +578,37 @@ async function start(): Promise<void> {
   handle('preview.openExternal', async (threadId: string) => {
     const url = previews.state(await workspaceOf(threadId)).url
     if (url && /^https?:\/\//i.test(url)) await shell.openExternal(url)
+  })
+
+  // The project comes from the conversation, never from a path the screen sends.
+  handle('skills.list', async (threadId: unknown) => skills.list(typeof threadId === 'string' && threadId ? await workspaceOf(threadId).catch(() => null) : null))
+  // Folders and files come from the system's dialog, never from the screen: it only says which kind.
+  handle('skills.inspect', async (source: unknown) => {
+    const kind = (source as { kind?: unknown } | null)?.kind
+    let request: SkillSourceRequest
+    if (kind === 'git') {
+      request = { kind: 'git', url: String((source as { url?: unknown }).url ?? '') }
+    } else if (kind === 'folder' || kind === 'zip') {
+      const options: Electron.OpenDialogOptions = kind === 'folder'
+        ? { title: 'Escolha a pasta da skill', properties: ['openDirectory'] }
+        : { title: 'Escolha o arquivo da skill', properties: ['openFile'], filters: [{ name: 'Skill', extensions: ['zip', 'skill'] }] }
+      const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+      const chosen = result.canceled ? null : result.filePaths[0]
+      if (!chosen) return null
+      request = { kind, path: chosen }
+    } else {
+      throw new Error('Origem de skill inválida.')
+    }
+    return skills.inspect(request)
+  })
+  handle('skills.install', (id: string, names: unknown) => skills.install(String(id), Array.isArray(names) ? names.map(String) : []))
+  handle('skills.discard', (id: string) => skills.discard(String(id)))
+  handle('skills.remove', (name: string) => skills.remove(String(name)))
+  handle('skills.setEnabled', async (source: SkillSource, name: string, enabled: boolean) => {
+    if (!['claudio', 'claude-code', 'project'].includes(source)) throw new Error('Origem de skill inválida.')
+    const key = skillKey(source, String(name))
+    const off = (settings.prefs().disabledSkills ?? []).filter((entry) => entry !== key)
+    await settings.setPrefs({ disabledSkills: enabled ? off : [...off, key] })
   })
 
   handle('mcp.list', () => mcp.status())

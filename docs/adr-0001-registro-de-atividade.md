@@ -52,3 +52,13 @@ Painel de atividade na interface, política por projeto, mascaramento de segredo
 - O formato precisa ser estável: cada linha leva `v: 1`.
 - O espaço cresce com o uso. Contamos com linhas pequenas; limpar registros antigos fica para quando houver painel.
 - **Não verificado ainda:** nenhum modelo real editou arquivo. O formato do evento `tool` está testado só contra o servidor simulado.
+
+## A aba Atividade (como está hoje)
+
+Veio depois deste ADR, que a deixava fora de escopo. Fica no painel do projeto e lê as últimas 2000 entradas por `activity.list`.
+
+- **Resumo:** execuções, ferramentas por decisão, arquivos alterados e desfeitos.
+- **Custo por modelo,** com os preços de cada um, inclusive a chamada do resumo da compactação.
+- **Linha do tempo,** com filtro para negadas, bloqueadas e erros. Recusas e bloqueios não entram na conta de "erros", porque já têm contagem própria.
+- **Cache:** parte da entrada lida do cache, parte da saída no custo e respostas que perderam o cache (leram menos da metade do prompt anterior, acima de 1024 tokens), com a causa: troca de modelo, compactação, pausa de mais de 5 minutos ou outro motivo. Só contam modelos que já mostraram cache.
+- Conversas anteriores ao registro aparecem vazias.

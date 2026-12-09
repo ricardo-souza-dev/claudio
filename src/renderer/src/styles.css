@@ -7083,3 +7083,32 @@ button.chip:hover {
 @media (prefers-reduced-motion: reduce) {
   .switch, .switch::after, .cost-card, .theme-choice, .price-row, .settings-nav button { transition: none; }
 }
+
+/* Ajustes → Skills */
+.skill-row { padding: 12px 14px; }
+.skill-row + .skill-row { border-top: 1px solid var(--rule); }
+.skill-row.off .provider-name,
+.skill-row.off .skill-description { color: var(--ink-3); }
+.skill-head { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+label.skill-head { cursor: pointer; }
+.skill-head .provider-name { font: 500 13px var(--mono); overflow-wrap: anywhere; }
+.skill-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-right: auto; }
+.skill-tag { padding: 1px 7px; border: 1px solid var(--rule-strong); border-radius: 999px; font-size: 11px; line-height: 16px; color: var(--ink-2); white-space: nowrap; }
+.skill-tag.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); background: var(--warn-soft); }
+.skill-meta { font: 400 11.5px var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.skill-description { margin: 5px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.skill-note { margin: 6px 0 0; font-size: 12px; }
+.skill-row .result.failed { margin: 6px 0 0; font-size: 12px; }
+.skill-preview { margin-top: 8px; font-size: 12px; }
+.skill-preview summary { cursor: pointer; color: var(--ink-2); width: fit-content; }
+.skill-preview summary:hover { color: var(--ink); }
+.skill-preview pre { max-height: 260px; overflow: auto; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg-sunken); font: 400 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-inspection { display: grid; gap: 10px; }
+.skill-inspection > .hint { margin: 0; }
+.skill-inspection code { font-size: 12px; overflow-wrap: anywhere; }
+.skill-add .row-actions { margin-top: 2px; }
+.skill-git { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 4px 4px 4px 10px; border: 1px solid var(--rule-strong); border-radius: 9px; background: var(--bg); }
+.skill-git:focus-within { box-shadow: 0 0 0 3px var(--thread-soft); border-color: var(--thread); }
+.skill-git-icon { flex: none; color: var(--ink-3); }
+.skill-git input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 400 12.5px var(--mono); color: var(--ink); }
+.skill-add > .result { margin: 10px 0 0; }

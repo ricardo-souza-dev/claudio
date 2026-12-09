@@ -34,7 +34,7 @@ Nenhum teste chama API real nem gera custo.
 
 ## Organização do código
 
-O mapa de pastas e arquivos está em `docs/organizacao-do-codigo.md`: leia quando precisar achar onde algo mora. O núcleo fica em `src/main` (processo principal: agente, provedores, ferramentas, Git), `src/renderer/src` (interface em React) e `src/shared` (tipos e regras usados pelos dois). Os testes ficam em `tests/`, com os e2e em `tests/e2e/app.spec.ts` e os simuladores em `tests/fixtures/`.
+O mapa de pastas e arquivos está em `docs/organizacao-do-codigo.md`. O núcleo fica em `src/main` (processo principal: agente, provedores, ferramentas, Git), `src/renderer/src` (interface em React) e `src/shared` (tipos e regras usados pelos dois). Testes em `tests/`, e2e em `tests/e2e/app.spec.ts` e simuladores em `tests/fixtures/`.
 
 ## Regras de que o código depende
 
@@ -108,8 +108,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 
 - Um arquivo `activity/<threadId>.jsonl` por conversa, só de acréscimo, fora do JSON da conversa e **nunca enviado a modelos**. Desenho em `docs/adr-0001-registro-de-atividade.md`.
 - Grava decisões (`auto`, `approved`, `approved-always`, `denied`, `blocked`, `invalid`), não conteúdo: textos longos viram `[N caracteres]` e, para risco `sensitive`, só o `path` é gravado. Falha de gravação nunca derruba o agente.
-- Apagar apaga o registro; arquivar o mantém. A aba **Atividade** (painel do projeto) lê as últimas 2000 entradas por `activity.list`: resumo (execuções, ferramentas por decisão, arquivos alterados e desfeitos), custo por modelo com os preços de cada um (inclui a chamada do resumo da compactação) e linha do tempo com filtro para negadas, bloqueadas e erros. Recusas e bloqueios não entram na conta de "erros", porque já têm contagem própria. Conversas anteriores ao registro aparecem vazias.
-- **Cache no resumo:** parte da entrada lida do cache, parte da saída no custo e respostas que perderam o cache (leram menos da metade do prompt anterior, acima de 1024 tokens), com a causa: troca de modelo, compactação, pausa de mais de 5 minutos ou outro motivo. Só contam modelos que já mostraram cache.
+- Apagar apaga o registro; arquivar o mantém. A aba **Atividade** (painel do projeto) lê as últimas 2000 entradas por `activity.list` (o que mostra está no ADR 0001).
 
 ### Pontos de restauração
 
@@ -158,6 +157,14 @@ Desenho em `docs/adr-0006-ciclo-do-github.md`. Tudo passa pelo `gh` (`GitHubServ
 - **Comentário só em linha que aparece no diff:** `RIGHT` usa o número novo, `LEFT` o antigo (`parsePrDiff`, `commentable`).
 - "Consertar com o agente", "Trabalhar nesta issue" e "Revisar com o agente" só preenchem a caixa de mensagem: a pessoa lê e envia. O log da CI vai limpo e cortado no fim (`cleanFailedLog`; o `gh` atual não diz a etapa). A issue cria ou reusa a branch `issue-N-…` e é recusada com o agente trabalhando no projeto. Texto de issue e de PR vai como dado.
 
+### Skills
+
+Desenho em `docs/adr-0007-skills.md`.
+
+- `SkillLibrary` (`skills.ts`) lê skills nesta ordem, e a primeira de um nome vence: instaladas no Claudio (`skills/` nos dados), `~/.claude/skills` (no lugar) e `.claude/skills` do projeto. Desligadas: `prefs.disabledSkills`.
+- O prompt lista só nome e descrição (`skillsSection`). `use_skill`, de leitura e sempre na lista, devolve `SKILL.md`, pasta e arquivos, sem sair dela. Scripts só por `run_command`.
+- Instalar (Ajustes → Skills) mostra o `SKILL.md` antes de copiar: pasta, `.zip`/`.skill` (`extractZip` recusa caminho para fora) ou Git (`--depth 1`). Caminhos vêm do diálogo do sistema.
+
 ### Terminais e atualizações
 
 - **Comandos no Windows** rodam no Windows PowerShell 5.1, sem `&&` e `||`: `translateForPowerShell` (`shared/powershell.ts`) traduz o bash dos modelos (`&&`, `||`, `/dev/null`, `\` no fim da linha) fora de aspas, comentários e blocos, e o resto fica como está.
@@ -178,7 +185,7 @@ Desenho em `docs/adr-0005-previa-do-app.md`.
 
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - O tempo da execução para enquanto uma aprovação ou pergunta espera a pessoa (`RunStatus` em `LivePanel.tsx`). As respostas não mostram mais a linha de tempo, tokens e custo: isso fica no medidor de contexto e em Gastos.
-- **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output`. É só para a tela: não fica na conversa nem vai para modelos ou para o registro; o modelo recebe o resultado compactado no fim. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, sem abrir o grupo. `readableOutput` (`format.ts`) tira cores e aplica `\r` como um terminal.
+- **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output`, só para a tela: não fica na conversa nem vai para modelos ou para o registro. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, sem abrir o grupo. `readableOutput` (`format.ts`) tira cores e aplica `\r`.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
 - **Botões Sim e Não** (`asksYesOrNo`, `yes-no.ts`): só sob a última mensagem, uma resposta terminada bem (`stop: 'end'`) cuja última frase pede sim ou não; frases que abrem com palavra interrogativa ("Qual…?") ficam de fora. É um palpite pelo texto, de propósito. O clique envia a palavra como mensagem digitada. Somem enquanto algo roda, depois de erro e com mensagem na fila, e não recebem foco, como o cartão de aprovação.
 - **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você, trabalhando ou, se terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções, não na compactação. `Notifier` só avisa com a janela **fora** de foco e `prefs.notifications` diferente de `false`. **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica; o clique emite `open-thread`. **Não verificado:** o aviso nativo de cada sistema operacional.
@@ -210,6 +217,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **Workflow de site, e atualizador entre versões instaladas:** nunca conferidos; o de release já rodou no GitHub (histórico e falhas em `docs/estado-do-projeto.md`). O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
 - **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. No Windows, só os testes da CI, sem uso manual.
+- **Skills com modelos reais:** só o servidor simulado chamou `use_skill`.
 - **Cache com APIs reais:** `cache_write_tokens` da OpenAI, o sistema como mensagem `developer` e as medições de cache da aba Atividade só rodaram contra o servidor simulado, que não informa cache.
 
 ## O que falta

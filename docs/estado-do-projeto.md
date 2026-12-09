@@ -60,6 +60,7 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Botões Sim e Não sob a resposta que termina com uma pergunta de sim ou não
 - Card "Crie o design system do projeto" na conversa nova, para projetos com interface ou vazios (ADR 0004)
 - Chaves e segredos do MCP criptografados com `safeStorage`
+- Skills (Agent Skills) para qualquer modelo: lidas do Claudio, de `~/.claude/skills` e de `.claude/skills` do projeto, instaladas por pasta, `.zip`/`.skill` ou Git com prévia do `SKILL.md`, e carregadas pela ferramenta `use_skill` (ADR 0007)
 
 ## O que foi verificado
 
@@ -119,8 +120,12 @@ Ficaram de fora modelos antigos ou pequenos (StarCoder2, Gemma 3, Nemotron 3 Nan
 
 **Atalhos de MCP, de onde vieram (não testados):** os de Chrome baixariam pacotes via `npx`; nomes e opções vêm de pesquisa, e `--autoConnect` do Chrome DevTools só tem fontes de terceiros. Os de Claude Code e Codex (`claude mcp serve` e `codex mcp-server`) vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
 
+**Skills, verificado em Linux (container de nuvem, 2026-12-09, versão 1.3.2 mais as skills):** `npm run typecheck` sem erros. `npm test`: 461 passaram e 22 foram pulados (PowerShell); os 20 de `tests/skills.test.ts` cobrem a leitura do `SKILL.md`, a ordem entre as origens, ligar e desligar, instalar de pasta, `.skill` e repositório Git local (`file://`), o zip que tenta gravar fora da pasta, `use_skill` presa à pasta da skill e o Runner listando as skills e rodando `use_skill` no modo Plano. `npm run test:e2e` com `xvfb-run`: 51 passaram e 1 foi pulado (só roda no Windows) na primeira suíte completa; na segunda, 50 passaram e falhou `welcome: the thread starts at the mark` (ver falhas intermitentes). O e2e novo instala uma skill pela tela, desliga uma do Claude Code e confere o prompt e o resultado que chegam ao modelo simulado. **Não verificado:** um modelo real decidindo chamar `use_skill`, skills do repositório da Anthropic instaladas pela tela e o diálogo de arquivo no Windows e no macOS.
+
 ## Falhas intermitentes em aberto
 
 **MCP:** em `MCP: a real server becomes available to any model, with approval`, a suíte completa no Linux falhou uma vez em `getByText('2 ferramentas')` no passo em que o app é reaberto e o servidor MCP salvo precisa reconectar (`tests/e2e/app.spec.ts:804`). Sozinho, o teste passou 3 de 3. A causa não foi investigada: pode ser corrida na reconexão sob carga ou o tempo de 20 s. Se aparecer em uso real, o sintoma seria o servidor não voltar depois de reabrir o app.
+
+**Tela inicial:** em `welcome: the thread starts at the mark, with the project context and ways to begin`, a conferência de que a marca fica alinhada ao nó da caixa de mensagem (diferença menor que 1,5 px, `tests/e2e/app.spec.ts:379`) falhou 2 vezes em 26 no Linux (2026-12-09, com as skills): uma na suíte completa e uma em 8 repetições; depois passou 16 de 16. Sem as skills, passou 12 de 12. As skills não mexem nessa tela, então a suspeita é a medida feita enquanto a janela ainda se ajusta ao novo tamanho. A causa não foi confirmada.
 
 **Ctrl+K:** em `one thread through four providers`, o `Ctrl+K` não abriu a busca de modelos uma vez na suíte completa. A causa não foi identificada. O erro não voltou em 40 repetições, e agora o teste registra o estado da tela se falhar.

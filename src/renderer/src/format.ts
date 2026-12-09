@@ -121,6 +121,7 @@ export function toolActivity(name: string, input: unknown): string {
     case 'list_dir': return `Arquivos de ${path ? folderName(path) : 'projeto'}`
     case 'search': return `Busca${value('pattern') ? ` por “${brief(value('pattern'))}”` : ' no projeto'}`
     case 'ask_user': return 'Perguntas para você'
+    case 'use_skill': return value('file') ? `Skill ${brief(value('name'))}: ${folderName(value('file'))}` : `Skill${value('name') ? ` ${brief(value('name'))}` : ''}`
     case 'start_process': return `Processo${value('command') ? `: ${brief(value('command'))}` : ''}`
     case 'read_process': return record.id ? 'Saída de processo' : 'Processos do projeto'
     case 'stop_process': return 'Parada de processo'

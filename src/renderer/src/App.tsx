@@ -819,6 +819,7 @@ export function App() {
           errors={listing.errors}
           mcp={state.mcp}
           prefs={prefs}
+          threadId={thread?.id ?? null}
           onProviders={store.setProviders}
           onMcp={store.setMcp}
           onPrefs={store.setPrefs}

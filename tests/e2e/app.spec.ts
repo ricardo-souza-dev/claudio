@@ -1488,6 +1488,88 @@ test('MCP: a real server becomes available to any model, with approval', async (
   await again.app.close()
 })
 
+test('skills: Claude Code skills appear on their own, others install with a preview, and any model loads them', async () => {
+  await seedProviders()
+  // A home of its own, with a skill in ~/.claude/skills as Claude Code keeps them.
+  const home = await mkdtemp(path.join(tmpdir(), 'uni-e2e-home-'))
+  const skillMd = (name: string, description: string, body: string) => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`
+  await mkdir(path.join(home, '.claude', 'skills', 'revisao'), { recursive: true })
+  await writeFile(path.join(home, '.claude', 'skills', 'revisao', 'SKILL.md'), skillMd('revisao', 'Revisa diffs antes do commit.', 'Leia o diff inteiro.'))
+  // A repository-like folder with one skill that brings a script.
+  const source = await mkdtemp(path.join(tmpdir(), 'uni-e2e-skills-'))
+  await mkdir(path.join(source, 'skills', 'changelog', 'scripts'), { recursive: true })
+  await writeFile(path.join(source, 'skills', 'changelog', 'SKILL.md'), skillMd('changelog', 'Escreve o CHANGELOG a partir dos commits.', 'Passo 1: rode scripts/commits.py e agrupe por tipo.'))
+  await writeFile(path.join(source, 'skills', 'changelog', 'scripts', 'commits.py'), 'print("feat: x")\n')
+
+  // And one kept in the project, as Claude Code reads them.
+  await mkdir(path.join(workspace, '.claude', 'skills', 'deploy'), { recursive: true })
+  await writeFile(path.join(workspace, '.claude', 'skills', 'deploy', 'SKILL.md'), skillMd('deploy', 'Publica o projeto.', 'Rode o deploy.'))
+
+  const { app, page, problems } = await launch({ HOME: home, USERPROFILE: home })
+  await openProject(app, page)
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await page.getByRole('button', { name: 'Skills', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Deste projeto' }).getByText('deploy', { exact: true })).toBeVisible()
+
+  const fromClaudeCode = page.getByRole('region', { name: 'Do Claude Code' })
+  await expect(fromClaudeCode.getByText('revisao', { exact: true })).toBeVisible()
+  await expect(fromClaudeCode.getByText('Revisa diffs antes do commit.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Instaladas no Claudio' }).getByText('Nenhuma ainda.')).toBeVisible()
+
+  // Installing shows what was found, the SKILL.md and a warning about scripts, before copying anything.
+  await answerFolderDialog(app, source)
+  await page.getByRole('button', { name: 'Escolher pasta' }).click()
+  const found = page.getByLabel('Skills encontradas')
+  await expect(found.getByText('changelog', { exact: true })).toBeVisible()
+  await expect(found.locator('.skill-tag', { hasText: 'scripts' })).toBeVisible()
+  await expect(found.getByText(/Algumas trazem scripts/)).toBeVisible()
+  await found.getByText('Ver SKILL.md').click()
+  await expect(found.locator('pre')).toContainText('Passo 1: rode scripts/commits.py')
+  expect(await readdir(dataDir)).not.toContain('skills')
+  await shot(page, 'skills-instalar')
+  await found.getByRole('button', { name: 'Instalar' }).click()
+  await expect(page.getByText(/Instalada: changelog\./)).toBeVisible()
+  const installed = page.getByRole('region', { name: 'Instaladas no Claudio' })
+  await expect(installed.getByText('changelog', { exact: true })).toBeVisible()
+  await expect(installed.locator('.skill-meta')).toHaveText('1 arquivo')
+  expect(await readFile(path.join(dataDir, 'skills', 'changelog', 'scripts', 'commits.py'), 'utf8')).toContain('feat: x')
+
+  // A skill turned off stays listed but never reaches a model.
+  await fromClaudeCode.getByRole('switch', { name: 'Ativar revisao' }).uncheck()
+  await expect(fromClaudeCode.getByRole('switch', { name: 'Ativar revisao' })).not.toBeChecked()
+  await expect(fromClaudeCode.locator('.skill-row')).toHaveClass(/off/)
+  // The switch slides for a moment; the picture waits for it.
+  if (SHOTS) await page.waitForTimeout(300)
+  await shot(page, 'skills')
+  await page.keyboard.press('Escape')
+
+  // Any model: the names go in the system prompt, and use_skill brings the instructions.
+  await pickModel(page, 'chat-mock')
+  await send(page, 'ferramenta: use_skill {"name":"changelog"}')
+  await idle(page)
+  const system = llm.last('openai-chat')!.body.messages[0].content as string
+  expect(system).toContain('- changelog: Escreve o CHANGELOG a partir dos commits.')
+  expect(system).toContain('- deploy: Publica o projeto.')
+  expect(system).not.toContain('revisao')
+  const result = JSON.stringify(llm.last('openai-chat')!.body.messages)
+  expect(result).toContain('Passo 1: rode scripts/commits.py')
+  expect(result).toContain('scripts/commits.py')
+  await expect(page.locator('.tool-group-toggle')).toContainText('Skill changelog')
+
+  // Removing takes a second click.
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await page.getByRole('button', { name: 'Skills', exact: true }).click()
+  await page.getByRole('button', { name: 'Remover changelog' }).click()
+  await page.getByRole('button', { name: 'Confirmar remoção de changelog' }).click()
+  await expect(page.getByRole('region', { name: 'Instaladas no Claudio' }).getByText('Nenhuma ainda.')).toBeVisible()
+  expect(await readdir(path.join(dataDir, 'skills'))).toEqual([])
+
+  expect(problems).toEqual([])
+  await app.close()
+  await rm(home, { recursive: true, force: true })
+  await rm(source, { recursive: true, force: true })
+})
+
 test('failures: a provider error offers another way forward; refusals stay out of context', async () => {
   await seedProviders()
   const { app, page } = await launch()
