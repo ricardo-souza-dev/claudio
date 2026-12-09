@@ -144,7 +144,10 @@ export async function discoverRepositories(root: string): Promise<ProjectRepos> 
 
   if (await stat(path.join(root, '.git')).catch(() => null)) {
     add('', 'root')
-    const output = await run('git', ['-C', root, 'submodule', 'status', '--recursive'], root).catch(() => '')
+    // Without .gitmodules there are no submodules, and `submodule status` costs about 2 s on Windows
+    // even then, on every refresh of the panel.
+    const hasSubmodules = await stat(path.join(root, '.gitmodules')).then(() => true, () => false)
+    const output = hasSubmodules ? await run('git', ['-C', root, 'submodule', 'status', '--recursive'], root).catch(() => '') : ''
     for (const line of output.split('\n')) {
       // Each line: a state character, the commit, the path, and sometimes a description in parentheses.
       const match = /^(.)[0-9a-f]+ (.+?)(?: \(.*\))?$/.exec(line)

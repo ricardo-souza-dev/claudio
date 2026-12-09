@@ -575,6 +575,16 @@ describe('vários repositórios', () => {
     expect(await discoverRepositories(root)).toEqual({ repos: [], uninitializedSubmodules: [] })
   })
 
+  it('finds a repository without submodules quickly, so starting Git shows its tab at once', async () => {
+    // `git submodule status` alone takes about 2 s on Windows; without .gitmodules it is skipped.
+    await commitBase()
+    const startedAt = Date.now()
+    const { repos, uninitializedSubmodules } = await discoverRepositories(root)
+    expect(repos.map((repo) => [repo.path, repo.kind])).toEqual([['', 'root']])
+    expect(uninitializedSubmodules).toEqual([])
+    expect(Date.now() - startedAt).toBeLessThan(1500)
+  })
+
   it('reports submodules not downloaded yet, and can download them', async () => {
     await commitBase()
     addSubmodule(await makeSource('sub'), 'libs/sub')
