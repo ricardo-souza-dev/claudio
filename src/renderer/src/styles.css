@@ -1398,6 +1398,309 @@ button:disabled {
   color: var(--ink);
 }
 
+/* GitHub: CI, issues and the PR row's state (docs/adr-0006-ciclo-do-github.md) */
+.check-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+.check-icon.success {
+  color: var(--ok);
+}
+.check-icon.failure {
+  color: var(--danger);
+}
+.pr-tag.bad {
+  color: var(--danger);
+}
+.pr-tag.pending {
+  color: var(--thread);
+}
+.ci-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ci-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-radius: 4px;
+}
+.ci-run:hover {
+  background: var(--bg-hover);
+}
+.ci-run > .pr-open {
+  flex: 1 1 100%;
+}
+.ci-run:hover .pr-external,
+.ci-run:focus-within .pr-external {
+  display: flex;
+}
+.ci-fix {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 5px 23px;
+  padding: 2px 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  background: var(--bg-raised);
+  font-size: 12px;
+  color: var(--ink);
+}
+.ci-fix:not(:disabled):hover {
+  border-color: var(--thread);
+  color: var(--thread);
+}
+.issue {
+  list-style: none;
+}
+.issue-icon {
+  flex: none;
+  color: var(--ok);
+}
+.issue-confirm {
+  margin: 2px 0 8px 23px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.issue-confirm p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.issue-confirm code {
+  font: 400 11.5px var(--mono);
+  color: var(--ink);
+}
+.issue-confirm-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* The review of a pull request: its diff with comments on the lines. */
+.viewer.review {
+  max-width: 1180px;
+}
+.review-body {
+  padding: 0 0 12px;
+}
+.review-problem,
+.review-description,
+.review-loose {
+  margin: 10px 14px 0;
+}
+.review-description summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.review-description .review-comment-body {
+  margin-top: 6px;
+}
+.review-loose-where {
+  display: block;
+  margin: 6px 0 3px;
+  font: 400 11.5px var(--mono);
+  color: var(--ink-3);
+}
+.review-file {
+  margin: 12px 14px 0;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.review-file-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--bg-sunken);
+}
+.review-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 12.5px var(--mono);
+}
+.review-file-stat {
+  flex: none;
+  font: 400 11.5px var(--mono);
+}
+.review-file-stat .add {
+  color: var(--ok);
+}
+.review-file-stat .del {
+  color: var(--danger);
+}
+.review-file > .panel-empty {
+  padding: 8px 10px;
+}
+.review-lines {
+  overflow-x: auto;
+  font: 400 12.5px/1.55 var(--mono);
+  tab-size: 2;
+}
+.review-line {
+  display: grid;
+  grid-template-columns: 44px 44px minmax(0, 1fr);
+  min-width: max-content;
+}
+.review-line.add {
+  background: var(--added);
+}
+.review-line.del {
+  background: var(--removed);
+}
+.review-line.hunk,
+.review-line.note {
+  color: var(--ink-3);
+  background: var(--bg-sunken);
+}
+.review-number {
+  padding: 0 6px;
+  text-align: right;
+  color: var(--ink-3);
+  user-select: none;
+}
+.review-code {
+  position: relative;
+  padding: 0 12px 0 24px;
+  white-space: pre;
+}
+.review-sign {
+  display: inline-block;
+  width: 1ch;
+  margin-right: 6px;
+  color: var(--ink-3);
+  user-select: none;
+}
+/* Shown on hover or focus, like GitHub's: at rest the code reads uninterrupted. */
+.review-add {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  display: flex;
+  padding: 1px;
+  border-radius: 3px;
+  color: var(--thread);
+  opacity: 0;
+}
+.review-line:hover .review-add,
+.review-add:focus-visible {
+  opacity: 1;
+}
+.review-add:hover {
+  background: var(--bg-hover);
+}
+.review-thread {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px 8px 100px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: var(--bg);
+  font-family: var(--sans, inherit);
+}
+.review-comment {
+  padding: 6px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--bg-raised);
+}
+.review-comment.draft {
+  border-style: dashed;
+  border-color: var(--thread);
+}
+.review-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+.review-comment-head > :first-child {
+  flex: 1;
+}
+.review-draft-tag {
+  font: 400 11px var(--mono);
+  color: var(--thread);
+}
+.review-comment-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.review-editor textarea,
+.review-summary {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 5px;
+  background: var(--bg-raised);
+  outline: none;
+  font-size: 13px;
+  resize: vertical;
+}
+.review-editor textarea:focus,
+.review-summary:focus {
+  border-color: var(--thread);
+}
+.review-editor-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.review-foot {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--rule);
+}
+.review-foot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-events {
+  display: flex;
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.review-events button {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.review-events button + button {
+  border-left: 1px solid var(--rule-strong);
+}
+.review-events button.on {
+  background: var(--bg-hover);
+  color: var(--ink);
+  font-weight: 500;
+}
+.review-count {
+  flex: 1;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.review-published {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ok);
+}
+
 .tree {
   margin-top: 8px;
 }

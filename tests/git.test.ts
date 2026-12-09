@@ -662,8 +662,9 @@ describe('pull requests', () => {
   it('lists open pull requests', async () => {
     const { prs, available } = await service.pullRequests()
     expect(available).toBe(true)
-    expect(prs[0]).toEqual({ number: 42, title: 'Corrige o login', branch: 'corrige-login', url: 'https://github.com/a/b/pull/42', author: 'ana', draft: false, review: 'APPROVED' })
-    expect(prs[1]).toMatchObject({ draft: true, review: null })
+    expect(prs[0]).toEqual({ number: 42, title: 'Corrige o login', branch: 'corrige-login', url: 'https://github.com/a/b/pull/42', author: 'ana', draft: false, review: 'APPROVED', checks: 'success' })
+    // A failed check counts more than one still running.
+    expect(prs[1]).toMatchObject({ draft: true, review: null, checks: 'failure' })
   })
 
   it('shows why listing failed, such as not being logged in', async () => {

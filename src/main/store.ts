@@ -43,7 +43,7 @@ const EMPTY: SettingsFile = {
   prefs: { theme: 'system', memory: '', lastModel: null, permissionMode: 'ask', effort: null, autoModel: true, economyMode: true, warnCostUsd: 1 }
 }
 
-async function writeAtomic(file: string, text: string): Promise<void> {
+export async function writeAtomic(file: string, text: string): Promise<void> {
   const temporary = `${file}.${randomUUID()}.tmp`
   await writeFile(temporary, text, 'utf8')
   for (let attempt = 0; ; attempt++) {

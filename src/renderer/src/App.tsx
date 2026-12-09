@@ -695,6 +695,14 @@ export function App() {
         if (activeThreadId.current === session.threadId) setTerminalOpen(true)
       }}
         onAskAgent={(text) => composer.current?.prefill(text)}
+        onStartConversation={(text) => {
+          // An untouched conversation is already a new one, as with "Nova conversa".
+          if (thread.messages.length === 0 && !running) {
+            composer.current?.prefill(text)
+            return
+          }
+          void store.newThread(model, thread.workspace).then((created) => setPrefillRequest({ threadId: created.id, text }))
+        }}
         resizer={<ColumnResizer column="panel" widths={columnWidths} onChange={saveColumnWidths} onClose={() => setPanelOpen(false)} />}
         onClose={() => setPanelOpen(false)} />}
 

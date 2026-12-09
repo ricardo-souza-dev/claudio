@@ -1613,6 +1613,109 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await rm(remote, { recursive: true, force: true }).catch(() => undefined)
 })
 
+test('GitHub: a CI failure goes to the agent, a review is drafted by both and published by the person, and an issue starts a conversation', async () => {
+  await seedProviders()
+  const repo = (...args: string[]) => execFileSync('git', ['-C', workspace, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  repo('checkout', '-q', '-b', 'principal')
+  repo('config', 'user.name', 'Teste')
+  repo('config', 'user.email', 'teste@example.com')
+  repo('config', 'commit.gpgsign', 'false')
+  await writeFile(path.join(workspace, 'README.md'), 'um\n')
+  repo('add', '.')
+  repo('commit', '-q', '-m', 'Primeiro commit')
+  const remote = await mkdtemp(path.join(tmpdir(), 'uni-e2e-remoto-'))
+  execFileSync('git', ['init', '-q', '--bare', remote])
+  repo('remote', 'add', 'origin', remote)
+  const ghLog = path.join(dataDir, 'gh.log')
+
+  const { app, page, problems } = await launch({ CLAUDIO_GH_COMMAND: JSON.stringify([process.execPath, path.resolve('tests/fixtures/fake-gh.mjs')]), FAKE_GH_LOG: ghLog })
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  const panel = page.getByRole('complementary', { name: /^Projeto/ })
+  const box = page.getByLabel('Mensagem', { exact: true })
+
+  // The newest run of each workflow on this branch; the failed one can go to the agent.
+  const runs = panel.getByRole('list', { name: 'Execuções da CI' })
+  await expect(runs.locator('.ci-run')).toHaveCount(2)
+  await expect(runs.locator('.ci-run.failure')).toContainText('CI')
+  await expect(runs.locator('.ci-run.failure')).toContainText('commit anterior')
+  await expect(runs.locator('.ci-run.pending')).toContainText('Deploy')
+  await runs.getByRole('button', { name: 'Consertar com o agente' }).click()
+  // The log waits in the box: the person reads it before anything goes.
+  await expect(box).toHaveValue(/^A CI falhou: CI na branch principal \(commit abc1234, https:\/\/github\.com\/a\/b\/actions\/runs\/901\)\./)
+  await expect(box).toHaveValue(/== test › Run npm test\nRun npm test\nnpm test\nFAIL tests\/soma\.test\.ts\n  expected 4, received 5\nerror: Process completed with exit code 1\./)
+  await shot(page, '60-ci-consertar')
+  await box.fill('')
+
+  // Each PR shows its checks; its row opens the review.
+  const prs = panel.locator('.pr-list').first()
+  await expect(prs.locator('.pr', { hasText: '#42' }).locator('.check-icon.success')).toBeVisible()
+  await expect(prs.locator('.pr', { hasText: '#43' }).locator('.check-icon.failure')).toBeVisible()
+  await panel.getByRole('button', { name: 'Revisar o PR 42: Corrige o login' }).click()
+  const review = page.getByRole('dialog', { name: 'Revisão do PR 42' })
+  await expect(review.getByRole('region', { name: 'src/login.ts' })).toBeVisible()
+  await expect(review.locator('.review-comment', { hasText: 'Por que trim aqui?' })).toContainText('@bia')
+  // A comment of the person's own, on a line of the diff: a draft until the review is published.
+  await review.locator('.review-line.add', { hasText: 'const clean = email.trim()' }).hover()
+  await review.getByRole('button', { name: 'Comentar na linha 2 de src/login.ts' }).click()
+  await review.getByLabel('Comentário na linha 2 de src/login.ts').fill('Use normalize também.')
+  await review.getByRole('button', { name: 'Adicionar comentário' }).click()
+  await expect(review.locator('.review-comment.draft')).toContainText('rascunho · você')
+  await expect(review.getByText('1 comentário pendente')).toBeVisible()
+  // The agent can review too: the request waits in the box.
+  await review.getByRole('button', { name: 'Revisar com o agente' }).click()
+  await expect(review).toHaveCount(0)
+  await expect(box).toHaveValue(/^Revise o PR #42: Corrige o login\nLeia as mudanças com read_pull_request/)
+  await expect(prs.locator('.pr', { hasText: '#42' })).toContainText('1 pendente')
+
+  // What the agent writes stays a draft as well: it never publishes.
+  await send(page, 'ferramenta: comment_on_pull_request {"number":42,"path":"README.md","line":1,"body":"Falta dizer como instalar."}')
+  await idle(page)
+  await expect(page.getByText('[anthropic] ferramenta concluída.')).toBeVisible()
+  await expect(prs.locator('.pr', { hasText: '#42' })).toContainText('2 pendentes')
+  expect((await readFile(ghLog, 'utf8')).includes('stdin')).toBe(false)
+
+  await panel.getByRole('button', { name: 'Revisar o PR 42: Corrige o login' }).click()
+  await expect(review.locator('.review-comment.draft', { hasText: 'Falta dizer como instalar.' })).toContainText('rascunho · agente')
+  await review.getByRole('radio', { name: 'Pedir alterações' }).click()
+  await review.getByLabel('Resumo da revisão').fill('Dois ajustes antes do merge.')
+  await shot(page, '61-revisao-de-pr')
+  await review.getByRole('button', { name: 'Publicar revisão' }).click()
+  await expect(review.getByText('Revisão publicada.')).toBeVisible()
+  await expect(review.getByText('nenhum comentário pendente')).toBeVisible()
+  const sent = (await readFile(ghLog, 'utf8')).trim().split('\n').map((line) => JSON.parse(line)).find((entry) => entry.stdin)?.stdin
+  expect(sent).toEqual({
+    commit_id: 'abc1234def5678abc1234def5678abc1234def56',
+    event: 'REQUEST_CHANGES',
+    body: 'Dois ajustes antes do merge.',
+    comments: [
+      { path: 'src/login.ts', line: 2, side: 'RIGHT', body: 'Use normalize também.' },
+      { path: 'README.md', line: 1, side: 'RIGHT', body: 'Falta dizer como instalar.' }
+    ]
+  })
+  await page.keyboard.press('Escape')
+  await expect(review).toHaveCount(0)
+  await expect(prs.locator('.pr', { hasText: '#42' })).not.toContainText('pendente')
+
+  // An issue becomes a branch and a new conversation, with its text waiting to be sent.
+  const issues = panel.getByRole('list', { name: 'Issues abertas' })
+  await expect(issues).toContainText('Login falha com acentuação')
+  await issues.locator('.issue', { hasText: '#12' }).hover()
+  await issues.getByRole('button', { name: 'Trabalhar na issue 12' }).click()
+  await expect(issues.locator('.issue-confirm')).toContainText('Criar issue-12-login-falha-com-acentuacao a partir de principal')
+  await issues.getByRole('button', { name: 'Começar' }).click()
+  await expect(box).toHaveValue(/^Trabalhe na issue #12 do GitHub: Login falha com acentuação\nhttps:\/\/github\.com\/a\/b\/issues\/12\nJá estou na branch issue-12-login-falha-com-acentuacao, criada para ela\./)
+  await expect(box).toHaveValue(/> O login recusa e-mails com acento\./)
+  await expect(box).toHaveValue(/@bia:\n> Acontece no Safari também\./)
+  expect(repo('rev-parse', '--abbrev-ref', 'HEAD')).toBe('issue-12-login-falha-com-acentuacao')
+  await expect(panel.getByLabel('Branch', { exact: true })).toHaveValue('issue-12-login-falha-com-acentuacao')
+  // It is a new conversation, still empty: the one with the review stays as it was.
+  await expect(page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })).toBeVisible()
+  await expect(page.getByText('[anthropic] ferramenta concluída.')).toHaveCount(0)
+  await shot(page, '62-issue-nova-conversa')
+  expect(problems).toEqual([])
+})
+
 test('a project with several repositories: each one with its own branch and commit', async () => {
   await seedProviders()
   const inRepo = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()

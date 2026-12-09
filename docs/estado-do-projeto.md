@@ -36,6 +36,8 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Branches, fetch, pull e push
 - Sincronizar com alterações locais: aviso antes do clique quando os commits que chegam mudam arquivos seus, "Guardar, trazer e reaplicar", e escolha por arquivo (sua versão, a do remoto ou o agente) quando a reaplicação conflita, com Concluir e Cancelar
 - Lista de PRs, criação e troca para a branch do PR
+- Ciclo do GitHub (2026-12-09, ADR 0006): estado da CI no painel e nos PRs, com "Consertar com o agente", que põe o log limpo da falha na caixa de mensagem; issues abertas com "Trabalhar nesta issue", que cria a branch `issue-N-…` e a conversa com o texto da issue; revisão de PR com comentários na linha, da pessoa e do agente, guardados como rascunho até a pessoa publicar (Comentar, Aprovar ou Pedir alterações)
+- Ferramentas do agente para o GitHub, todas de leitura: `read_ci`, `read_pull_request` e `comment_on_pull_request`, que só guarda rascunho
 - Árvore de arquivos com filtro e visualizador
 - Iniciar Git em uma pasta sem repositório
 - Terminais interativos com saída ao vivo, várias abas, ao lado do painel do projeto
@@ -66,9 +68,23 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 
 **Verificado em Linux (container de nuvem, 2026-12-09, versão 1.2.2 mais a prévia do app):** `npm run typecheck` sem erros. `npm test`: 358 passaram e 22 foram pulados (PowerShell). `npm run test:e2e` com `xvfb-run`: 48 passaram e 1 foi pulado (PowerShell). O teste novo da prévia inicia o servidor de um projeto pelo painel, confere que a página abre sozinha dentro da janela com a largura certa, que o erro de console e o 404 aparecem com contador, que a largura de 390 px chega à página, que um diálogo esconde a vista, e que o agente (Anthropic simulado) recebe a captura como imagem, lê o console, inicia um processo com aprovação e reabre o painel. Uma captura da tela do `xvfb` confirmou a página desenhada sobre o painel. Nada disso rodou com modelo real, no Windows ou no macOS.
 
+**Verificado em Linux (container de nuvem, 2026-12-09, versão 1.2.2 mais o ciclo do GitHub):** `npm run typecheck` sem erros. `npm test`: 378 passaram e 22 foram pulados (PowerShell). `npm run test:e2e` com `xvfb-run`: 49 passaram e 1 foi pulado (PowerShell); depois do último ajuste, os testes do GitHub e do painel do projeto rodaram de novo e passaram. O teste novo põe o log de uma falha da CI na caixa de mensagem. Na revisão do PR, a pessoa comenta numa linha, o agente (Anthropic simulado) rascunha outro comentário, nada vai ao GitHub antes do clique, e "Publicar revisão" envia os dois; o `gh` substituto confere o JSON enviado (commit, tipo, linha e lado). A recusa de linha fora do diff e a edição de rascunhos são cobertas pelos testes de unidade. Depois, "Trabalhar nesta issue" cria a branch e abre uma conversa nova com o texto da issue na caixa de mensagem, sem enviar.
+
+**GitHub CLI real (gh 2.89, neste repositório, 2026-12-09):** `GitHubService` leu as execuções da CI (`run list` e `run view --json`) e o log de uma falha real (`run view --log-failed`). O `gh` atual devolve todas as linhas como `UNKNOWN STEP` e o job inteiro, com a limpeza do runner no fim; `cleanFailedLog` passou a tratar isso, e o agente recebe a falha sem o ruído. `gh pr diff` de três PRs passou por `parsePrDiff` com as mesmas contagens de linhas do diff, e `gh api repos/{owner}/{repo}/pulls/N/comments` respondeu. Não rodaram: `gh issue list`, `gh issue view` e `gh pr view`, que usam GraphQL, bloqueado neste ambiente (não para quem usa o app), e publicar uma revisão, que escreveria no GitHub.
+
 **Com APIs reais, feito pelo usuário:** listagem de modelos da Anthropic (13) e da OpenAI (50). O gpt-4o e o gpt-6.1-sol, pelo protocolo Responses, chamaram `list_dir`, `read_file`, `search`, `run_command` e `update_plan` (64 chamadas, todas com resultado gravado), contadas nas conversas salvas.
 
 **Release pelo disparo manual:** rodou no GitHub com rascunho (v1.1.0 e v1.1.1, 2026-12-07/08, ambas ainda como rascunho). Na v1.1.1 o passo de publicar foi pulado, provavelmente porque o campo ficou em `rascunho`; o log não mostrava o valor, então o passo "Conferir versão" passou a escrevê-lo.
+
+**Releases publicadas pela tag:** v1.0.2, v1.0.5, v1.0.11 e v1.0.18. Em 2026-12-09, a limpeza do log da CI (`cleanFailedLog`) leu as falhas do workflow "Instalador Windows" e achou a causa de cada uma; em todas, a execução seguinte passou:
+
+- v1.0.14 e v1.0.15: `Get-FileHash` não reconhecido no PowerShell, nos testes de `upload-release.test.ts`.
+- v1.0.17: o e2e "choosing a model: recommendation for the moment…" falhou no Windows.
+- Disparo manual de 2026-12-07: `upload-release.test.ts` não achou `calls.jsonl` na pasta temporária (`C:\Users\RUNNER~1\…`).
+- Disparo manual da v1.1.1 (2026-12-08): o script recusou sobrescrever `Claudio-Setup-1.1.1-x64.exe`, que já existia com outro tamanho, como manda a regra de nunca sobrescrever assets.
+- v1.2.0: `prototypes.test.ts:86` esperava o caminho curto da pasta temporária (`RUNNER~1`) e recebeu o longo (`runneradmin`).
+
+As execuções de v1.2.0, v1.2.1 e v1.2.2 das 20:59 de 2026-12-08 foram canceladas.
 
 ## Falhas intermitentes em aberto
 

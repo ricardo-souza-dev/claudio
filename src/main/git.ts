@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { open, readdir, readFile, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { GitAction, GitBranch, GitCommit, GitFile, GitOverlap, GitReapply, GitStatus, PrListing, ProjectFile, ProjectRepos, PullRequest, RepoRef } from '../shared/types'
+import { rollupState } from '../shared/github'
 import { isSensitivePath, resolveInside, SKIPPED_DIRS, walk } from './tools/builtin'
 
 export interface ChangesForMessage {
@@ -20,7 +21,7 @@ const NEW_FILE_CHARS = 8000
 const MAX_REPOS = 50
 const NESTED_SCAN_DEPTH = 3
 const LOCAL_TIMEOUT_MS = 30_000
-const NETWORK_TIMEOUT_MS = 120_000
+export const NETWORK_TIMEOUT_MS = 120_000
 const MAX_FILES_LISTED = 5000
 const MAX_STATUS_ENTRIES = 2000
 const MAX_DIFF_CHARS = 200_000
@@ -65,13 +66,15 @@ function divergedError(upstream: string, ahead: number, behind: number): Error {
   return new Error(`Esta branch e ${upstream} divergiram: há ${incoming} no remoto e ${commitCount(ahead)} aqui. Escolha entre merge e rebase no terminal e sincronize de novo.`)
 }
 
-interface RunOptions {
+export interface RunOptions {
   timeout?: number
+  /** Written to the command's standard input. */
+  input?: string
 }
 
-function run(command: string, args: string[], cwd: string, options: RunOptions = {}): Promise<string> {
+export function run(command: string, args: string[], cwd: string, options: RunOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       command,
       args,
       {
@@ -89,6 +92,8 @@ function run(command: string, args: string[], cwd: string, options: RunOptions =
         reject(Object.assign(new Error(detail), { code }))
       }
     )
+    if (options.input !== undefined) child.stdin?.end(options.input)
+    else child.stdin?.end()
   })
 }
 
@@ -729,7 +734,7 @@ export class GitService {
 
   async pullRequests(): Promise<PrListing> {
     try {
-      const output = await this.gh(['pr', 'list', '--limit', '30', '--json', 'number,title,headRefName,url,author,isDraft,reviewDecision'], { timeout: NETWORK_TIMEOUT_MS })
+      const output = await this.gh(['pr', 'list', '--limit', '30', '--json', 'number,title,headRefName,url,author,isDraft,reviewDecision,statusCheckRollup'], { timeout: NETWORK_TIMEOUT_MS })
       const list = JSON.parse(output) as {
         number: number
         title: string
@@ -738,6 +743,7 @@ export class GitService {
         author?: { login?: string }
         isDraft?: boolean
         reviewDecision?: string
+        statusCheckRollup?: unknown
       }[]
       const prs: PullRequest[] = list.map((entry) => ({
         number: entry.number,
@@ -746,7 +752,8 @@ export class GitService {
         url: entry.url,
         author: entry.author?.login ?? '',
         draft: entry.isDraft === true,
-        review: entry.reviewDecision || null
+        review: entry.reviewDecision || null,
+        checks: rollupState(entry.statusCheckRollup)
       }))
       return { available: true, prs }
     } catch (error) {

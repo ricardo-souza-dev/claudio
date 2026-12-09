@@ -4,6 +4,7 @@
 import type { ActivityEntry } from './activity'
 import type { PreviewLog, PreviewState } from './app-preview'
 import type { ProcessInfo } from './processes'
+import type { CheckState, CiListing, IssueListing, PrReview, ReviewComment, ReviewEvent, ReviewSide } from './github'
 import type { PrototypeListing } from './prototypes'
 import type { SpendData } from './spending'
 
@@ -296,6 +297,8 @@ export type UniEvent =
   | { type: 'preview-log'; workspace: string; entry: PreviewLog }
   /** The agent opened the preview of this project: the screen shows it if the project is on screen. */
   | { type: 'preview-show'; workspace: string }
+  /** Review drafts of a pull request changed, by the person or by the agent. */
+  | { type: 'review-drafts'; root: string; number: number; count: number }
   | { type: 'update'; status: UpdateStatus }
   | { type: 'thread'; thread: Thread }
   | { type: 'threads'; threads: ThreadSummary[] }
@@ -474,6 +477,8 @@ export interface PullRequest {
   author: string
   draft: boolean
   review: string | null
+  /** Its checks in one state; null when it has none. */
+  checks: CheckState | null
 }
 
 export interface PrListing {
@@ -638,6 +643,23 @@ export interface UniApi {
     write(id: string, data: string): Promise<void>
     resize(id: string, cols: number, rows: number): Promise<void>
     close(id: string): Promise<void>
+  }
+  github: {
+    /** The newest run of each workflow on the branch checked out. */
+    ci(threadId: string, repo: string): Promise<CiListing>
+    /** The text "Consertar com o agente" puts in the message box, with the failed steps' log. */
+    ciFix(threadId: string, repo: string, runId: number): Promise<string>
+    issues(threadId: string, repo: string): Promise<IssueListing>
+    /** Creates (or switches to) the issue's branch and returns the text for a new conversation. */
+    startIssue(threadId: string, repo: string, number: number): Promise<{ branch: string; created: boolean; text: string; status: GitStatus }>
+    review(threadId: string, repo: string, number: number): Promise<PrReview>
+    draftCounts(threadId: string, repo: string): Promise<Record<number, number>>
+    drafts(threadId: string, repo: string, number: number): Promise<ReviewComment[]>
+    addDraft(threadId: string, repo: string, number: number, input: { path: string; line: number; side: ReviewSide; body: string }): Promise<void>
+    updateDraft(threadId: string, repo: string, number: number, id: string, body: string): Promise<void>
+    removeDraft(threadId: string, repo: string, number: number, id: string): Promise<void>
+    /** Sends the drafts and the summary to GitHub as one review. Returns its address. */
+    publishReview(threadId: string, repo: string, number: number, input: { body: string; event: ReviewEvent }): Promise<string>
   }
   processes: {
     /** The project's processes, running or recently ended. */

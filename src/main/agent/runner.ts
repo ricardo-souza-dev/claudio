@@ -25,6 +25,7 @@ import { flattenHistory, newId, textOf, toolCallsOf } from '../providers/history
 import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
 import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
 import { APP_READ_TOOLS } from '../tools/app-tools'
+import { GITHUB_READ_TOOLS } from '../tools/github-tools'
 import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
 import { buildSystemPrompt, MAX_INSTRUCTION_CHARS } from './context'
 import { chooseCut, compactionOf } from '../../shared/compaction'
@@ -32,7 +33,7 @@ import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcr
 
 const MAX_AGENT_STEPS = 40
 /** What may run in the Plan and read-only modes: nothing that changes files, runs commands or reaches out. */
-const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, ...APP_READ_TOOLS]
+const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, ...APP_READ_TOOLS, ...GITHUB_READ_TOOLS]
 const TITLE_LENGTH = 60
 const COMPACT_RESPONSE_CONTEXT =
   '\n[Claudio mode: Compact response. Answer like a terse technical agent: no greetings, no courtesy, no obvious narration, no recap unless needed. Prefer bullets and short sentences. Preserve code, commands, API names, file paths and error messages exactly.]'

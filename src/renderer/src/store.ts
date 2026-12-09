@@ -193,6 +193,7 @@ function applyEvent(state: AppState, event: UniEvent): AppState {
     case 'preview-state':
     case 'preview-log':
     case 'preview-show':
+    case 'review-drafts':
     case 'models-changed':
       return state
     case 'delta':
@@ -335,10 +336,11 @@ export function useAppStore() {
 
   const setMcp = useCallback((mcp: McpStatus[]) => dispatch({ type: 'patch', patch: { mcp } }), [])
 
-  const newThread = useCallback(async (model: ModelRef | null, workspace: string | null = null) => {
+  const newThread = useCallback(async (model: ModelRef | null, workspace: string | null = null): Promise<Thread> => {
     const thread = await api.threads.create(workspace, model)
     dispatch({ type: 'patch', patch: { summaries: await api.threads.list() } })
     dispatch({ type: 'open', thread })
+    return thread
   }, [])
 
   const removeThread = useCallback(
