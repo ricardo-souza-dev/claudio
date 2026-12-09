@@ -3044,10 +3044,11 @@ test('a command block in an answer runs in a new terminal on click', async () =>
   await page.locator('.code-block').hover()
   await run.click()
   await expect(page.getByRole('complementary', { name: 'Terminais do projeto' })).toBeVisible()
-  // Every line of the block runs, in the project folder.
-  for (const file of ['rodou-1.txt', 'rodou-2.txt']) {
+  // Every line of the block runs, in the project folder, with bash's && and || (translated on Windows).
+  for (const file of ['rodou-1.txt', 'rodou-2.txt', 'rodou-3.txt']) {
     await expect.poll(() => readFile(path.join(workspace, file), 'utf8').catch(() => ''), { timeout: 20_000 }).toBe('ok')
   }
+  await expect(readFile(path.join(workspace, 'nao-rodou.txt'), 'utf8')).rejects.toThrow()
   expect(problems).toEqual([])
   await app.close()
 })

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ApprovalPreview } from '../../shared/types'
+import { STATUS_VARIABLE, translateForPowerShell } from '../../shared/powershell'
 import { createHash } from 'node:crypto'
 import { ASK_TOOL, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from './types'
 
@@ -108,19 +109,25 @@ function commandEnvironment(): NodeJS.ProcessEnv {
 }
 
 /**
- * What powershell.exe -Command runs for a command line. On its own it exits 1 for any failure, so
- * a program's exit code (3, say) would be lost: this passes it on. The checks sit on lines of their
+ * What powershell.exe -Command runs for a command line. The bash a model writes out of habit (`&&`,
+ * `||`, /dev/null) is translated first. On its own PowerShell exits 1 for any failure, so a
+ * program's exit code (3, say) would be lost: this passes it on. The checks sit on lines of their
  * own, where a comment at the end of the command line can't swallow them.
  */
 export function powershellScript(line: string): string {
+  const { script, setsStatus } = translateForPowerShell(line)
   return [
     '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
-    line,
-    '$claudioOk = $?',
-    'if (-not $claudioOk -and $LASTEXITCODE) { exit $LASTEXITCODE }',
-    'if (-not $claudioOk) { exit 1 }'
+    script,
+    ...(setsStatus ? [] : [`${STATUS_VARIABLE} = $?`]),
+    `if (-not ${STATUS_VARIABLE} -and $LASTEXITCODE) { exit $LASTEXITCODE }`,
+    `if (-not ${STATUS_VARIABLE}) { exit 1 }`
   ].join('\n')
 }
+
+/** What run_command and start_process tell the model about the shell, which it can't see. */
+export const WINDOWS_SHELL_NOTE =
+  "It runs in Windows PowerShell 5.1 (powershell.exe), not bash: write PowerShell, such as `$env:NAME = 'value'` for an environment variable, `Remove-Item -Recurse -Force` for `rm -rf`, `New-Item -ItemType Directory -Force` for `mkdir -p`, `Select-String` for `grep` and `Get-Content -TotalCount 20` for `head`. Chaining with `&&` and `||`, redirecting to /dev/null and a backslash that continues a line are translated; heredocs, `export` and `VAR=value command` are not."
 
 /** Ends a process and everything it started. Resolves once that is done (on Windows, a helper does it). */
 export function killTree(pid: number | undefined): Promise<void> {
@@ -501,7 +508,7 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
     },
     {
       name: 'run_command',
-      description: `Run a shell command in the working folder (${process.platform === 'win32' ? 'PowerShell' : 'POSIX shell'}). Output is returned when the command ends.`,
+      description: `Run a shell command in the working folder. Output is returned when the command ends. ${process.platform === 'win32' ? WINDOWS_SHELL_NOTE : 'It runs in a POSIX shell.'}`,
       schema: {
         type: 'object',
         properties: {

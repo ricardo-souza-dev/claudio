@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
 import { isAppMessage, modelKey, NEW_THREAD_TITLE, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { chooseCut } from '../../shared/compaction'
+import { translateForTerminal } from '../../shared/powershell'
 import { promptCacheOf, summarizeUsage } from '../../shared/usage'
 import { ChangesPanel } from './ChangesPanel'
 import { ColumnResizer } from './ColumnResizer'
@@ -609,7 +610,9 @@ export function App() {
             onChangeModel={openPicker}
             onRunCommand={async (command) => {
               const session = await api.terminal.create(thread.id)
-              await api.terminal.write(session.id, `${command.replace(/\n/g, '\r')}\r`)
+              // The terminal is Windows PowerShell 5.1 there, and answers are often written for bash.
+              const line = window.uni.platform === 'win32' ? translateForTerminal(command) : command
+              await api.terminal.write(session.id, `${line.replace(/\n/g, '\r')}\r`)
               if (activeThreadId.current === session.threadId) setTerminalOpen(true)
             }}
             onReply={quickReply}

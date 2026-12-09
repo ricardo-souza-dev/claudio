@@ -1,0 +1,33 @@
+name: Testes no Windows
+# Every push to a branch runs the checks on Windows, where the installer is built and where commands
+# run in Windows PowerShell 5.1. A failure shows up here, before a release run. Nothing is published.
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-e2e
+          path: test-results
+          retention-days: 7
+          if-no-files-found: ignore

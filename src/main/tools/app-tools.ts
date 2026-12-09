@@ -2,6 +2,7 @@ import { isLocalUrl, PREVIEW_WIDTHS, previewAddress, type PreviewLog, type Previ
 import { lastLines, type ProcessInfo } from '../../shared/processes'
 import type { ProcessService } from '../processes'
 import type { Tool, ToolResult } from './types'
+import { WINDOWS_SHELL_NOTE } from './builtin'
 
 const DEFAULT_WAIT_SECONDS = 20
 const MAX_WAIT_SECONDS = 60
@@ -75,7 +76,7 @@ export function appTools(workspace: string, processes: ProcessService, preview: 
     {
       name: 'start_process',
       description:
-        'Start a command that keeps running in the project folder, such as its development server (npm run dev), and return its first output and the local address it serves. Use this instead of run_command for anything that does not end on its own. It keeps running after your turn, in the Prévia panel the user sees. If the same command is already running, its status is returned instead.',
+        'Start a command that keeps running in the project folder, such as its development server (npm run dev), and return its first output and the local address it serves. Use this instead of run_command for anything that does not end on its own. It keeps running after your turn, in the Prévia panel the user sees. If the same command is already running, its status is returned instead.' + (process.platform === 'win32' ? ` ${WINDOWS_SHELL_NOTE}` : ''),
       schema: {
         type: 'object',
         properties: {

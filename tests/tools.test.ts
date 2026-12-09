@@ -238,10 +238,51 @@ describe('comandos', () => {
     expect(ok.content).not.toContain('Código de saída')
   })
 
+  // Commands as models write them, out of bash habit: the same outcome in bash and, translated, in
+  // Windows PowerShell 5.1, which has no && or ||. On Windows this runs against the real powershell.exe.
+  describe('bash escrito por modelos dá o mesmo resultado nos dois sistemas', () => {
+    const node = (code: string) => `node -e "${code}"`
+    const say = (word: string) => node(`console.log('${word}')`)
+    const cases: { name: string; command: string; ok: boolean; has?: string[]; lacks?: string[] }[] = [
+      { name: '&& runs the next command after success', command: `${say('um')} && ${say('dois')}`, ok: true, has: ['um', 'dois'] },
+      { name: '&& stops at a failure and reports its code', command: `${node('process.exit(4)')} && ${say('pulado')}`, ok: false, has: ['Código de saída: 4'], lacks: ['pulado'] },
+      { name: '|| recovers from a failure', command: `${node('process.exit(4)')} || ${say('recuperado')}`, ok: true, has: ['recuperado'] },
+      { name: '|| true ignores a failure', command: `${node('process.exit(4)')} || true`, ok: true },
+      { name: '|| reports the last failure', command: `${node('process.exit(1)')} || ${node('process.exit(5)')}`, ok: false, has: ['Código de saída: 5'] },
+      { name: '; runs whatever came before', command: `${node('process.exit(4)')} && ${say('pulado')}; ${say('depois')}`, ok: true, has: ['depois'], lacks: ['pulado'] },
+      { name: 'cd carries over to the next command', command: `cd pasta-alvo && ${node("console.log(require('path').basename(process.cwd()))")}`, ok: true, has: ['pasta-alvo'] },
+      { name: 'the exit code after cd', command: `cd pasta-alvo && ${node('process.exit(3)')}`, ok: false, has: ['Código de saída: 3'] },
+      { name: '2>/dev/null hides errors', command: `${node("console.error('ruido')")} 2>/dev/null && ${say('limpo')}`, ok: true, has: ['limpo'], lacks: ['ruido'] },
+      { name: '&>/dev/null hides everything', command: `${node("console.log('fala'); console.error('grito')")} &>/dev/null && ${say('fim')}`, ok: true, has: ['fim'], lacks: ['fala', 'grito'] },
+      { name: '&& inside quotes is text', command: say('a && b'), ok: true, has: ['a && b'] },
+      { name: 'a backslash continues the line', command: `${say('um')} \\\n  && ${say('dois')}`, ok: true, has: ['um', 'dois'] },
+      { name: 'a comment swallows the rest of the line', command: `${say('primeiro')} # depois && ${say('segundo')}`, ok: true, has: ['primeiro'], lacks: ['segundo'] },
+      { name: 'writing to stderr is not a failure', command: node("console.error('aviso')"), ok: true, has: ['aviso'] },
+      { name: 'npm passes its status on', command: `npm --version && ${node("console.log('node ' + process.version)")}`, ok: true, has: ['node v'] },
+      { name: 'npm stops a chain when it fails', command: `npm run inexistente --silent && ${say('pulado')}`, ok: false, lacks: ['pulado'] }
+    ]
+    for (const { name, command, ok, has = [], lacks = [] } of cases) {
+      it(name, async () => {
+        await mkdir(path.join(root, 'pasta-alvo'), { recursive: true })
+        const result = await runCommand(command, root, 60_000, new AbortController().signal)
+        expect(!result.isError, result.content).toBe(ok)
+        for (const text of has) expect(result.content).toContain(text)
+        for (const text of lacks) expect(result.content).not.toContain(text)
+      }, 60_000)
+    }
+  })
+
   it('wraps a PowerShell command line with the exit code checks on lines of their own', () => {
     expect(powershellScript('npm test # fim').split('\n').slice(1)).toEqual([
       'npm test # fim',
       '$claudioOk = $?',
+      'if (-not $claudioOk -and $LASTEXITCODE) { exit $LASTEXITCODE }',
+      'if (-not $claudioOk) { exit 1 }'
+    ])
+    // A translated chain already ends with its status.
+    expect(powershellScript('npm ci && npm test').split('\n').slice(-4)).toEqual([
+      '$claudioOk = $?',
+      '}',
       'if (-not $claudioOk -and $LASTEXITCODE) { exit $LASTEXITCODE }',
       'if (-not $claudioOk) { exit 1 }'
     ])

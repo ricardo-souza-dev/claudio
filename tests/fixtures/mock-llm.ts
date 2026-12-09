@@ -65,8 +65,11 @@ function plan(lastUserText: string, hasToolResult: boolean, label: string, conte
     return { kind: 'text', text: 'feat(painel): adiciona a segunda linha\n\nMostra o que mudou no README.' }
   }
   if (lastUserText.includes('bloco-comando')) {
+    // Written for bash, as models often do: the Windows terminal (PowerShell 5.1) gets it translated.
     const line = (file: string) => `node -e "require('fs').writeFileSync('${file}','ok')"`
-    return { kind: 'text', text: `Rode:\n\n\`\`\`powershell\n${line('rodou-1.txt')}\n${line('rodou-2.txt')}\n\`\`\`` }
+    const fail = 'node -e "process.exit(1)"'
+    const block = [`${line('rodou-1.txt')} && ${line('rodou-2.txt')}`, `${fail} && ${line('nao-rodou.txt')}`, `${fail} || ${line('rodou-3.txt')}`].join('\n')
+    return { kind: 'text', text: `Rode:\n\n\`\`\`bash\n${block}\n\`\`\`` }
   }
   if (lastUserText.includes('markdown')) {
     return {
