@@ -4,7 +4,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { detectLocalUrl, type ProcessInfo } from '../shared/processes'
 import type { UniEvent } from '../shared/types'
 import { terminalEnvironment } from './environment'
-import { killTree } from './tools/builtin'
+import { killTree, powershellScript } from './tools/builtin'
 
 const MAX_RUNNING = 16
 const MAX_RUNNING_PER_PROJECT = 6
@@ -17,6 +17,11 @@ const FLUSH_SIZE = 32_768
 const SCAN_LIMIT = 8000
 const MAX_COMMAND_CHARS = 4000
 const STOP_WAIT_MS = 5000
+
+/** A kill that hangs must not hold up the list. */
+function withinStopWait(kill: Promise<void>): Promise<void> {
+  return Promise.race([kill, new Promise<void>((resolve) => setTimeout(resolve, STOP_WAIT_MS).unref())])
+}
 
 interface Entry {
   info: ProcessInfo
@@ -76,7 +81,7 @@ export class ProcessService {
     const windows = process.platform === 'win32'
     // stdin stays open and silent: some watchers (esbuild's, for one) stop when it closes.
     const child = windows
-      ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${line}`], { cwd, windowsHide: true, env, stdio: 'pipe' })
+      ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', powershellScript(line)], { cwd, windowsHide: true, env, stdio: 'pipe' })
       : spawn(process.env.SHELL || '/bin/bash', ['-c', line], { cwd, detached: true, env, stdio: 'pipe' })
     entry.child = child
     child.stdout?.setEncoding('utf8')
@@ -187,8 +192,8 @@ export class ProcessService {
       const timer = setTimeout(done, STOP_WAIT_MS)
       entry.waiters.add(waiter)
     })
-    killTree(entry.child?.pid)
-    await ended
+    // On Windows the shell can end before the server it started: wait for the whole tree.
+    await Promise.all([ended, withinStopWait(killTree(entry.child?.pid))])
     // A process that ignored the kill is still given up on: the list must not lie about it.
     if (entry.info.status === 'running') this.finish(entry, null)
     return { ...entry.info }
@@ -218,12 +223,15 @@ export class ProcessService {
     for (const info of ended.slice(0, Math.max(0, ended.length - (MAX_ENDED_PER_PROJECT - 1)))) this.remove(info.id)
   }
 
-  dispose(): void {
+  /** Stops everything; resolves once the processes are gone, which closing the app does not wait for. */
+  dispose(): Promise<void> {
     this.disposed = true
+    const kills: Promise<void>[] = []
     for (const entry of this.entries.values()) {
       if (entry.info.status !== 'running') continue
       entry.stopping = true
-      killTree(entry.child?.pid)
+      kills.push(withinStopWait(killTree(entry.child?.pid)))
     }
+    return Promise.all(kills).then(() => undefined)
   }
 }

@@ -60,8 +60,9 @@ beforeEach(async () => {
   tools = appTools(folder, processes, preview)
 })
 afterEach(async () => {
-  processes.dispose()
-  await rm(folder, { recursive: true, force: true })
+  // Windows keeps a folder busy until the processes started in it are gone.
+  await processes.dispose()
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
 describe('riscos das ferramentas do app', () => {
@@ -104,14 +105,15 @@ describe('processos pelo agente', () => {
 
   it('only reaches processes of its own project', async () => {
     const other = await mkdtemp(path.join(tmpdir(), 'claudio-outro-'))
+    const foreign = await processes.start(other, 'node -e "setInterval(() => {}, 1000)"', 'user')
     try {
-      const foreign = await processes.start(other, 'node -e "setInterval(() => {}, 1000)"', 'user')
       expect((await tool('read_process').run({ id: foreign.id }, signal)).isError).toBe(true)
       expect((await tool('stop_process').run({ id: foreign.id }, signal)).isError).toBe(true)
       expect(processes.info(foreign.id).status).toBe('running')
       expect((await tool('read_process').run({}, signal)).content).toContain('Nenhum processo neste projeto')
     } finally {
-      await rm(other, { recursive: true, force: true })
+      await processes.stop(foreign.id)
+      await rm(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
   }, 20_000)
 })

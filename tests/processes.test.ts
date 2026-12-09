@@ -77,8 +77,9 @@ describe('processos do projeto', () => {
     ].join('\n'))
   })
   afterEach(async () => {
-    service.dispose()
-    await rm(folder, { recursive: true, force: true })
+    // Windows keeps a folder busy until the processes started in it are gone.
+    await service.dispose()
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   })
 
   it('runs a server, finds its address and shows its output as it comes', async () => {

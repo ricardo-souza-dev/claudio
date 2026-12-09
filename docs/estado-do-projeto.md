@@ -88,6 +88,8 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 
 As execuções de v1.2.0, v1.2.1 e v1.2.2 das 20:59 de 2026-12-08 foram canceladas.
 
+**Release 1.3.0, primeira tentativa (2026-12-09, disparo manual no commit `0ca2f21`):** falhou nos testes do Windows, antes de criar a tag. Foi a primeira vez que os processos rodaram no Windows. Três causas: `powershell.exe -Command` devolve 1 para qualquer falha, e o código do programa (3) se perdia (agora `powershellScript` o repassa, nos processos e no `run_command`); parar um processo não esperava a árvore inteira terminar, e a pasta ficava presa (`EBUSY`) — `killTree` agora resolve quando o encerramento termina, e `stop` e `dispose` esperam; e o `CLAUDE.md` no checkout do Windows tem `\r\n` e passava de 32 mil caracteres — `instructionText` troca por `\n` antes do corte, o que também vale para os projetos de quem usa o app no Windows.
+
 ## Falhas intermitentes em aberto
 
 **MCP:** em `MCP: a real server becomes available to any model, with approval`, a suíte completa no Linux falhou uma vez em `getByText('2 ferramentas')` no passo em que o app é reaberto e o servidor MCP salvo precisa reconectar (`tests/e2e/app.spec.ts:804`). Sozinho, o teste passou 3 de 3. A causa não foi investigada: pode ser corrida na reconexão sob carga ou o tempo de 20 s. Se aparecer em uso real, o sintoma seria o servidor não voltar depois de reabrir o app.

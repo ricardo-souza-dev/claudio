@@ -107,9 +107,24 @@ function commandEnvironment(): NodeJS.ProcessEnv {
   )
 }
 
-/** Ends a process and everything it started. */
-export function killTree(pid: number | undefined): void {
-  if (!pid) return
+/**
+ * What powershell.exe -Command runs for a command line. On its own it exits 1 for any failure, so
+ * a program's exit code (3, say) would be lost: this passes it on. The checks sit on lines of their
+ * own, where a comment at the end of the command line can't swallow them.
+ */
+export function powershellScript(line: string): string {
+  return [
+    '[Console]::OutputEncoding=[Text.Encoding]::UTF8',
+    line,
+    '$claudioOk = $?',
+    'if (-not $claudioOk -and $LASTEXITCODE) { exit $LASTEXITCODE }',
+    'if (-not $claudioOk) { exit 1 }'
+  ].join('\n')
+}
+
+/** Ends a process and everything it started. Resolves once that is done (on Windows, a helper does it). */
+export function killTree(pid: number | undefined): Promise<void> {
+  if (!pid) return Promise.resolve()
   if (process.platform === 'win32') {
     // taskkill alone can miss a child created while it enumerates the tree.
     // Visit both the pre-kill snapshot and orphaned children after each parent dies.
@@ -126,18 +141,22 @@ export function killTree(pid: number | undefined): void {
       '  foreach ($descendant in ($before + $after)) { $pending.Enqueue([int]$descendant.ProcessId) }',
       '}'
     ].join('\n')
-    const killer = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: 'ignore', env: commandEnvironment() })
-    killer.on('error', () => {
-      // Best effort if the helper cannot start; never let its error crash Electron.
-      try { process.kill(pid, 'SIGKILL') } catch { /* Already gone. */ }
+    return new Promise((resolve) => {
+      const killer = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: 'ignore', env: commandEnvironment() })
+      killer.on('exit', () => resolve())
+      killer.on('error', () => {
+        // Best effort if the helper cannot start; never let its error crash Electron.
+        try { process.kill(pid, 'SIGKILL') } catch { /* Already gone. */ }
+        resolve()
+      })
     })
-    return
   }
   try {
     process.kill(-pid, 'SIGKILL')
   } catch {
     // Already gone.
   }
+  return Promise.resolve()
 }
 
 const IMPORTANT_COMMAND_LINE = /\b(error|erro|failed|failure|fatal|exception|traceback|warning|warn|denied|not found|cannot|não|código de saída|exit code)\b|:\d+:\d+/i
@@ -188,7 +207,7 @@ export function runCommand(command: string, cwd: string, timeoutMs: number, sign
     const child = windows
       ? spawn(
           'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${command}`],
+          ['-NoProfile', '-NonInteractive', '-Command', powershellScript(command)],
           { cwd, windowsHide: true, env: commandEnvironment() }
         )
       : spawn(process.env.SHELL || '/bin/bash', ['-c', command], { cwd, detached: true, env: commandEnvironment() })
@@ -217,7 +236,7 @@ export function runCommand(command: string, cwd: string, timeoutMs: number, sign
     let ending: string | null = null
     const end = (reason: string): void => {
       ending = reason
-      killTree(child.pid)
+      void killTree(child.pid)
     }
     const timer = setTimeout(() => end(`Tempo esgotado após ${timeoutMs} ms.`), timeoutMs)
     const onAbort = (): void => end('Cancelado pelo usuário.')

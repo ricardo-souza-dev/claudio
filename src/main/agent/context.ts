@@ -6,6 +6,14 @@ import { describeProject } from '../project'
 export const MAX_INSTRUCTION_CHARS = 32_000
 
 /**
+ * An instruction file as models read it. Windows line endings become plain newlines first: a
+ * checkout on Windows has them, and they would spend the limit (and cut the end) for nothing.
+ */
+export function instructionText(raw: string): string {
+  return raw.replace(/\r\n?/g, '\n')
+}
+
+/**
  * Sent in every conversation with a project, even those that never touch a screen: the bytes
  * never change, so it stays in the prompt cache. See docs/adr-0004-prototipos-de-tela.md.
  */
@@ -39,8 +47,9 @@ export async function buildSystemPrompt(
     // The same file under two names (CLAUDE.md as a link to AGENTS.md, say) is sent once.
     const seen = new Set<string>()
     for (const name of INSTRUCTION_FILES) {
-      const text = await readFile(path.join(workspace, name), 'utf8').catch(() => null)
-      if (!text?.trim()) continue
+      const raw = await readFile(path.join(workspace, name), 'utf8').catch(() => null)
+      if (!raw?.trim()) continue
+      const text = instructionText(raw)
       files.push(name)
       if (seen.has(text.trim())) continue
       seen.add(text.trim())

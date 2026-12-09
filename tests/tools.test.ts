@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ModelInfo } from '../src/shared/types'
-import { buildSystemPrompt, MAX_INSTRUCTION_CHARS } from '../src/main/agent/context'
+import { buildSystemPrompt, instructionText, MAX_INSTRUCTION_CHARS } from '../src/main/agent/context'
 import { describeProject, resolveProjectRoot, withoutCredentials } from '../src/main/project'
 import { buildAnthropicRequest } from '../src/main/providers/anthropic'
 import { buildResponsesRequest, usageOf } from '../src/main/providers/openai-responses'
 import { createAdapter } from '../src/main/providers/catalog'
 import { toGeminiSchema } from '../src/main/providers/gemini'
 import { contextOf, flattenHistory, safeToolId } from '../src/main/providers/history'
-import { isSensitivePath, resolveInside, workspaceTools } from '../src/main/tools/builtin'
+import { isSensitivePath, powershellScript, resolveInside, runCommand, workspaceTools } from '../src/main/tools/builtin'
 import { mcpResult, mcpToolName, McpManager, parseMcpJson } from '../src/main/tools/mcp'
 import { permissionFor, type Tool } from '../src/main/tools/types'
 import { SettingsStore, ThreadStore, type Vault } from '../src/main/store'
@@ -211,13 +211,42 @@ describe('projeto', () => {
     expect(system).not.toContain('FIM-QUE-NAO-CHEGA')
   })
 
+  it('reads Windows line endings as plain newlines, so they spend nothing of the limit', async () => {
+    // 1170 lines of 26 characters: over the limit with \r\n, within it without.
+    const lines = Array.from({ length: 1170 }, (_, index) => `linha ${String(index).padStart(4, '0')} das instruções.`)
+    await writeFile(path.join(root, 'CLAUDE.md'), `${lines.join('\r\n')}\r\nFIM-QUE-CHEGA`)
+    const { system, clipped } = await buildSystemPrompt(root, '')
+    expect(clipped).toEqual([])
+    expect(system).toContain('linha 1169 das instruções.\nFIM-QUE-CHEGA')
+    expect(system).not.toContain('\r')
+  })
+
   it('fits this repository’s own CLAUDE.md whole, so its last sections reach the models', async () => {
-    const own = await readFile(path.join(process.cwd(), 'CLAUDE.md'), 'utf8')
+    // A checkout on Windows has \r\n: what counts is the text models get.
+    const own = instructionText(await readFile(path.join(process.cwd(), 'CLAUDE.md'), 'utf8'))
     expect(own.length, 'CLAUDE.md passou de 32 mil caracteres: leve histórico para docs/estado-do-projeto.md').toBeLessThanOrEqual(MAX_INSTRUCTION_CHARS)
   })
 })
 
 describe('comandos', () => {
+  it('reports a program’s own exit code, even after a comment at the end of the line', async () => {
+    // PowerShell alone would say 1 for any failure, and a comment could swallow what follows it.
+    const run = (command: string) => runCommand(command, root, 30_000, new AbortController().signal)
+    expect((await run('node -e "process.exit(3)" # fim')).content).toContain('Código de saída: 3')
+    const ok = await run('node -e "console.log(42)" # fim')
+    expect(ok.content).toContain('42')
+    expect(ok.content).not.toContain('Código de saída')
+  })
+
+  it('wraps a PowerShell command line with the exit code checks on lines of their own', () => {
+    expect(powershellScript('npm test # fim').split('\n').slice(1)).toEqual([
+      'npm test # fim',
+      '$claudioOk = $?',
+      'if (-not $claudioOk -and $LASTEXITCODE) { exit $LASTEXITCODE }',
+      'if (-not $claudioOk) { exit 1 }'
+    ])
+  })
+
   it('runs a command and returns its output and accents intact', async () => {
     const result = await tool('run_command').run({ command: 'echo "olá mundo"' }, signal)
     expect(result.isError).toBeFalsy()

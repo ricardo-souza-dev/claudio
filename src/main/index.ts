@@ -186,7 +186,7 @@ async function start(): Promise<void> {
   const processes = new ProcessService(emit)
   const previews = new PreviewService(() => window, emit)
   windowClosed.push(() => previews.dispose())
-  app.on('before-quit', () => processes.dispose())
+  app.on('before-quit', () => void processes.dispose())
   const previewControl = {
     show: (workspace: string) => emit({ type: 'preview-show', workspace }),
     navigate: (workspace: string, url: string) => previews.navigate(workspace, url),
