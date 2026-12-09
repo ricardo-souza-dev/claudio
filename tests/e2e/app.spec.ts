@@ -1101,6 +1101,11 @@ test('app preview: a project server runs in the panel, the page shows inside the
   expect(llm.last('anthropic')!.body.messages.at(-1).content.find((block: any) => block.type === 'tool_result').content).toMatch(/^Prévia aberta: Loja Simulada — http:\/\/127\.0\.0\.1:\d+\/\n2 erros \(1 de console, 1 de rede\)/)
   await shot(page, '51-previa-agente')
   expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+
+  // Quitting with the server still running ends it first: on Windows a tree left behind would keep
+  // the folder busy and the app's own output open, so closing would never finish.
+  await app.close()
+  await expect(fetch(url, { signal: AbortSignal.timeout(5_000) })).rejects.toThrow()
 })
 
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {

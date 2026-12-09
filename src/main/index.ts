@@ -186,7 +186,20 @@ async function start(): Promise<void> {
   const processes = new ProcessService(emit)
   const previews = new PreviewService(() => window, emit)
   windowClosed.push(() => previews.dispose())
-  app.on('before-quit', () => void processes.dispose())
+  // On Windows a helper ends each process tree while the app goes on closing, and a server left
+  // behind keeps the project folder busy and holds on to the app's own output. So quitting waits for
+  // the stop (bounded by its timeout), with the window already gone, and then quits for real.
+  let processesStopped = false
+  app.on('before-quit', (event) => {
+    if (processesStopped) return
+    processesStopped = true
+    const busy = processes.list().some((info) => info.status === 'running')
+    const stopping = processes.dispose()
+    if (!busy) return
+    event.preventDefault()
+    window?.hide()
+    void stopping.finally(() => app.quit())
+  })
   const previewControl = {
     show: (workspace: string) => emit({ type: 'preview-show', workspace }),
     navigate: (workspace: string, url: string) => previews.navigate(workspace, url),

@@ -167,7 +167,7 @@ Desenho em `docs/adr-0006-ciclo-do-github.md`. Tudo passa pelo `gh` (`GitHubServ
 
 Desenho em `docs/adr-0005-previa-do-app.md`.
 
-- `ProcessService` (`processes.ts`) roda comandos que não terminam, como `npm run dev`, iniciados pela pessoa ou pelo agente (`start_process`, que pergunta), com o ambiente dos terminais e `BROWSER=none`. A porta vem da saída (`detectLocalUrl`), nunca de varredura. Processos não pertencem à conversa e param quando o app fecha.
+- `ProcessService` (`processes.ts`) roda comandos que não terminam, como `npm run dev`, iniciados pela pessoa ou pelo agente (`start_process`, que pergunta), com o ambiente dos terminais e `BROWSER=none`. A porta vem da saída (`detectLocalUrl`), nunca de varredura. Processos não pertencem à conversa e param quando o app fecha, que espera a árvore terminar.
 - A prévia é um `WebContentsView` por projeto (`PreviewService`, `app-preview.ts`): sessão própria, sandbox, sem preload, permissões, janelas novas e downloads negados, só `http(s)`. A tela informa o retângulo (`preview.place`) e envia `null` sob diálogos modais, que a camada nativa cobriria.
 - `open_preview` abre endereço local sem perguntar; outro é `external`. `read_process`, `read_preview_logs` e `screenshot_preview` entram em `READ_ONLY_TOOLS`. O console mostra só a página atual, e o agente pode pedir as anteriores.
 - **Imagens em resultados de ferramenta** (`ToolResultPart.images`, inclusive de MCP) ficam em `attachments/`. No Chat Completions vão numa mensagem `user` logo depois dos resultados. Modelo que não lê imagem recebe uma nota.
