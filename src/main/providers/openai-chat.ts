@@ -2,7 +2,7 @@ import OpenAI from 'openai'
 import type { ChatCompletionContentPart, ChatCompletionMessageParam } from 'openai/resources/chat/completions'
 import { clampEffort, type Message, type ModelInfo, type Part, type StopReason } from '../../shared/types'
 import { attachmentAsText, contextOf, generatedCallId, isImage, isPdf, safeToolId, textOf, toolCallsOf, toolResultsOf } from './history'
-import { isTextModel, listOpenAiStyleModels } from './openai-models'
+import { curateNvidia, isTextModel, listOpenAiStyleModels } from './openai-models'
 import {
   AbortedError,
   describeError,
@@ -104,7 +104,11 @@ export function createChatAdapter(connection: ProviderConnection): ProviderAdapt
   const idStyle = connection.quirks?.shortToolIds ? 'short' : 'default'
 
   return {
-    listModels: (signal) => listOpenAiStyleModels(client, connection, isTextModel, signal),
+    listModels: async (signal) => {
+      const models = await listOpenAiStyleModels(client, connection, isTextModel, signal)
+      // Curation applies to the built-in NVIDIA integration only, never to custom providers.
+      return connection.id === 'nvidia' ? curateNvidia(models) : models
+    },
 
     async stream(request, onEvent): Promise<CompletionResult> {
       const { model, system, messages, tools, signal } = request

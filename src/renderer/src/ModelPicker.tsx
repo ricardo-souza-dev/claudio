@@ -1,8 +1,9 @@
 import { Check, RefreshCw, Search, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { chooseAutoModel, contextFit, estimateTurn, unfitReason, type TaskInfo } from '../../shared/auto-model'
+import { chooseAutoModel, contextFit, unfitReason, type TaskInfo } from '../../shared/auto-model'
+import { formatParameters, modelGuide, TIER_LABELS, type ModelGuide } from '../../shared/model-guide'
 import { modelKey, type ModelInfo, type ModelListing, type ModelRef } from '../../shared/types'
-import { EFFORT_LABELS, formatEstimatedSeconds, formatEstimatedUsd, formatTokens } from './format'
+import { formatTokens } from './format'
 
 interface ModelPickerProps {
   listing: ModelListing
@@ -11,7 +12,7 @@ interface ModelPickerProps {
   current: ModelRef | null
   /** The model already writing this conversation, which is costly to step down from. */
   inConversation: ModelRef | null
-  /** The message being written and the conversation so far, which the estimates are for. */
+  /** The message being written and the conversation so far, which recommendations and fit are for. */
   task: TaskInfo
   /** Present when Claudio may choose the model by itself, for each message. */
   auto?: { on: boolean; profile: 'economy' | 'balanced' | 'performance'; onSelect(): void }
@@ -31,11 +32,6 @@ function groupByProvider(models: ModelInfo[]): { name: string; models: ModelInfo
   return [...groups.values()]
 }
 
-function effortRange(model: ModelInfo): string {
-  if (!model.efforts?.length) return '—'
-  return `até ${EFFORT_LABELS[model.efforts.at(-1)!]}`
-}
-
 const NEAR_LIMIT_FRACTION = 0.75
 
 function FitWarning({ model, task }: { model: ModelInfo; task: TaskInfo }) {
@@ -48,27 +44,18 @@ function FitWarning({ model, task }: { model: ModelInfo; task: TaskInfo }) {
   )
 }
 
-/** The columns of a model row. */
-function Figures({ model, task }: { model: ModelInfo; task: TaskInfo }) {
+/** Next to the name: who makes the model and its size, or the id when Claudio knows nothing more. */
+function metaOf(model: ModelInfo, guide: ModelGuide | null): string | null {
+  if (guide) return `${guide.maker} · ${formatParameters(guide.parameters)}`
+  return model.label !== model.id ? model.id : null
+}
+
+/** The right-hand side of a row: why the model can't take this message, or the kind of work it suits. */
+function Fit({ model, task, guide }: { model: ModelInfo; task: TaskInfo; guide: ModelGuide | null }) {
   const unfit = unfitReason(model, task)
-  const { cost, seconds } = estimateTurn(model, task)
   if (unfit) return <span className="picker-unfit">{unfit}</span>
-  return (
-    <>
-      <span className="picker-figure" title="Força máxima que este modelo aceita">
-        {effortRange(model)}
-      </span>
-      <span className="picker-figure" title={model.pricing ? `Por milhão de tokens: US$ ${model.pricing.input} de entrada e US$ ${model.pricing.output} de saída` : 'Preço desconhecido'}>
-        {cost === null ? '—' : formatEstimatedUsd(cost)}
-      </span>
-      <span className="picker-figure" title={seconds === null ? 'Aparece depois que este modelo responder aqui pela primeira vez' : 'Medido nas respostas anteriores deste modelo'}>
-        {seconds === null ? '—' : formatEstimatedSeconds(seconds)}
-      </span>
-      <span className="picker-figure" title="Tamanho máximo do contexto">
-        {model.contextWindow ? formatTokens(model.contextWindow) : '—'}
-      </span>
-    </>
-  )
+  if (!guide) return <span />
+  return <span className={`picker-tier ${guide.tier}`}>{TIER_LABELS[guide.tier]}</span>
 }
 
 export function ModelPicker({ listing, loading, title, current, inConversation, task, auto, onSelect, onRefresh, onClose, onOpenSettings }: ModelPickerProps) {
@@ -82,7 +69,7 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
   const filtered = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
     return listing.models.filter((model) => {
-      const haystack = `${model.label} ${model.id} ${model.providerName}`.toLowerCase()
+      const haystack = `${model.label} ${model.id} ${model.providerName} ${modelGuide(model.id)?.maker ?? ''}`.toLowerCase()
       return terms.every((term) => haystack.includes(term))
     })
   }, [listing.models, query])
@@ -161,7 +148,7 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
               {auto.on && <Check size={13} />}
             </span>
             <span className="picker-label">Automático</span>
-            <span className="picker-id">escolhe pela tarefa, pelo contexto e pelo preço, a cada mensagem</span>
+            <span className="picker-meta">escolhe pela tarefa, pelo contexto e pelo preço, a cada mensagem</span>
           </button>
         )}
 
@@ -172,21 +159,12 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
             </span>
             <span className="picker-name">
               <span className="picker-label">{recommendation.model.label}</span>
-              <span className="picker-id">recomendado: {recommendation.reason}</span>
-            <FitWarning model={recommendation.model} task={task} />
+              <span className="picker-meta">recomendado: {recommendation.reason}</span>
+              <FitWarning model={recommendation.model} task={task} />
             </span>
-            <Figures model={recommendation.model} task={task} />
+            <Fit model={recommendation.model} task={task} guide={modelGuide(recommendation.model.id)} />
           </button>
         )}
-
-        <div className="picker-columns" aria-hidden>
-          <span />
-          <span />
-          <span>Força</span>
-          <span>Custo</span>
-          <span>Tempo</span>
-          <span>Contexto</span>
-        </div>
 
         <div className="picker-list" ref={list}>
           {groups.map((group) => (
@@ -197,9 +175,12 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
                 const position = row
                 const key = modelKey(model)
                 const unfit = unfitReason(model, task)
+                const guide = modelGuide(model.id)
+                const meta = metaOf(model, guide)
                 return (
                   <button
                     key={key}
+                    title={model.id}
                     className={`picker-row${position === cursor ? ' cursor' : ''}${key === currentKey ? ' selected' : ''}${unfit ? ' unfit' : ''}`}
                     disabled={!!unfit}
                     onMouseMove={() => setCursor(position)}
@@ -210,10 +191,11 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
                     </span>
                     <span className="picker-name">
                       <span className="picker-label">{model.label}</span>
-                      {model.label !== model.id && <span className="picker-id">{model.id}</span>}
+                      {meta && <span className="picker-meta">{meta}</span>}
                       <FitWarning model={model} task={task} />
                     </span>
-                    <Figures model={model} task={task} />
+                    <Fit model={model} task={task} guide={guide} />
+                    {guide && <span className="picker-best">{guide.bestFor}</span>}
                   </button>
                 )
               })}
@@ -239,7 +221,7 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
         </div>
 
         <div className="picker-footer">
-          <span>Custo e tempo são estimativas para a próxima mensagem. O tempo vem das respostas já dadas aqui.</span>
+          <span>Empresa, uso indicado e parâmetros segundo os fabricantes.</span>
         </div>
       </div>
     </div>

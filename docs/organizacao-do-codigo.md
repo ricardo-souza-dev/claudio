@@ -8,6 +8,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/shared/spending.ts`, `src/renderer/src/SpendingTab.tsx` | Gastos por dia, semana, mês, projeto e tarefa (Ajustes → Gastos; regras em `docs/gastos.md`) |
 | `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado (`effectivePrice` escolhe a faixa de preço pelo tamanho do prompt), o cache que a última resposta deixou (`promptCacheOf`) e o aviso de faixa de preço (`tierNotice`) |
 | `src/shared/auto-model.ts` | Escolha automática de modelo e estimativas de custo e tempo |
+| `src/shared/model-guide.ts` | O que o seletor diz de cada modelo: empresa, uso indicado, parâmetros e para que serve melhor (`modelGuide`, `formatParameters`), e nomes legíveis para IDs crus (`displayName`) |
 | `src/main/index.ts` | Janela, segurança do Electron e canais IPC |
 | `src/main/store.ts` | Chaves criptografadas, preferências e conversas em JSON |
 | `src/main/models.ts` | Lista de modelos de todos os provedores conectados |

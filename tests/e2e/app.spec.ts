@@ -108,9 +108,13 @@ test('COM4 is a built-in provider and connects with the OpenAI-compatible protoc
   await app.close()
 })
 
-test('provider pickers curate OpenAI and Anthropic without restricting custom providers', async () => {
+test('provider pickers curate OpenAI, Anthropic and NVIDIA without restricting custom providers, and explain each model', async () => {
   await seedProviders()
   const allowed = ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.6']
+  const nvidia = [
+    'moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3-ultra-550b-a55b', 'mistralai/mistral-large-4-1t-a52b',
+    'nvidia/nemotron-3.5-super-vl-120b-a12b', 'thinkingmachines/inkling-2-small', 'z-ai/glm-5.3-flash', 'poolside/laguna-xs-2.1'
+  ]
   const anthropic = ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-haiku-4-5-20261001', 'claude-sonnet-4-6']
   const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -119,6 +123,9 @@ test('provider pickers curate OpenAI and Anthropic without restricting custom pr
         data: [...anthropic, 'claude-opus-5', 'claude-sonnet-5-5-preview'].map((id) => ({ id, type: 'model', display_name: id, created_at: '2026-10-01T00:00:00Z' })),
         has_more: false
       }))
+    } else if (req.url?.startsWith('/nvidia/')) {
+      const others = ['google/gemma-3-4b-it', 'bigcode/starcoder2-15b', 'nvidia/cosmos-reason2-8b', 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/embed-qa-4']
+      res.end(JSON.stringify({ object: 'list', data: [...others, ...nvidia].map((id) => ({ id, object: 'model' })) }))
     } else {
       res.end(JSON.stringify({ data: [...allowed, 'gpt-6-sol', 'gpt-other', 'gpt-6-luna-preview'].map((id) => ({ id })) }))
     }
@@ -134,32 +141,70 @@ test('provider pickers curate OpenAI and Anthropic without restricting custom pr
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     settings.baseUrls.openai = `${url}/v1`
     settings.baseUrls.anthropic = `${url}/anthropic`
+    settings.baseUrls.nvidia = `${url}/nvidia/v1`
     await writeFile(settingsPath, JSON.stringify(settings))
     const { app, page } = await launch()
-    // Save only fake credentials; both providers point at the local test server.
+    // Save only fake credentials; the three providers point at the local test server.
     await page.evaluate(async () => {
       await window.uni.providers.setKey('openai', 'fake')
       await window.uni.providers.setKey('anthropic', 'fake')
+      await window.uni.providers.setKey('nvidia', 'fake')
     })
     await page.keyboard.press('Control+k')
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: 'Atualizar lista de modelos' }).click()
-    await expect(dialog.getByText('gpt-6.1-terra', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('GPT-6.1 Terra', { exact: true })).toBeVisible()
+    const byId = (id: string) => dialog.locator(`.picker-row[title="${id}"]`)
     await dialog.getByRole('textbox').fill('OpenAI')
     await expect(page.locator('.picker-row')).toHaveCount(5)
-    for (const id of [...allowed, 'gpt-mock']) {
-      await expect(page.locator('.picker-row').filter({ hasText: id })).toHaveCount(1)
-    }
-    await expect(dialog.getByText('gpt-6-sol', { exact: true })).toHaveCount(0)
-    await expect(page.locator('.picker-row').filter({ hasText: 'gpt-other' })).toHaveCount(0)
-    await expect(page.locator('.picker-row').filter({ hasText: 'preview' })).toHaveCount(0)
+    for (const id of [...allowed, 'gpt-mock']) await expect(byId(id)).toHaveCount(1)
+    for (const id of ['gpt-6-sol', 'gpt-other', 'gpt-6-luna-preview']) await expect(byId(id)).toHaveCount(0)
     await dialog.getByRole('textbox').fill('Anthropic')
     await expect(page.locator('.picker-row')).toHaveCount(7)
-    for (const id of [...anthropic, 'claude-mock']) {
-      await expect(page.locator('.picker-row').filter({ hasText: id })).toHaveCount(1)
+    for (const id of [...anthropic, 'claude-mock']) await expect(byId(id)).toHaveCount(1)
+    for (const id of ['claude-opus-5', 'claude-sonnet-5-5-preview']) await expect(byId(id)).toHaveCount(0)
+
+    // NVIDIA: only the curated development models, with readable names, sorted by them.
+    await dialog.getByRole('textbox').fill('NVIDIA')
+    const rows = page.locator('.picker-row')
+    await expect(rows).toHaveCount(7)
+    await expect(rows.locator('.picker-label')).toHaveText([
+      'GLM-5.3 Flash', 'Inkling 2 Small', 'Kimi K3.1 Pro', 'Laguna XS 2.1', 'Mistral Large 4', 'Nemotron 3 Ultra', 'Nemotron 3.5 Super VL'
+    ])
+    for (const id of nvidia) await expect(byId(id)).toHaveCount(1)
+    for (const id of ['google/gemma-3-4b-it', 'bigcode/starcoder2-15b', 'nvidia/cosmos-reason2-8b', 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/embed-qa-4']) {
+      await expect(byId(id)).toHaveCount(0)
     }
-    await expect(page.locator('.picker-row').filter({ hasText: 'preview' })).toHaveCount(0)
-    await expect(dialog.getByText('claude-opus-5', { exact: true })).toHaveCount(0)
+
+    // Each row: name, maker and size, the kind of work it suits and what it is best at.
+    const laguna = byId('poolside/laguna-xs-2.1')
+    await expect(laguna.locator('.picker-meta')).toHaveText('Poolside · 33 bi de parâmetros, 3 bi ativos')
+    await expect(laguna.locator('.picker-tier')).toHaveText('Tarefas rotineiras')
+    await expect(laguna.locator('.picker-best')).toHaveText('Edições e consertos rápidos de código, com respostas ágeis.')
+    const kimi = byId('moonshotai/kimi-k3.1-pro')
+    await expect(kimi.locator('.picker-meta')).toHaveText('Moonshot AI · 2,8 tri de parâmetros, 104 bi ativos')
+    await expect(kimi.locator('.picker-tier')).toHaveText('Trabalhos complexos')
+    await expect(byId('z-ai/glm-5.3-flash').locator('.picker-tier')).toHaveText('Uso geral')
+    await shot(page, 'seletor-nvidia')
+
+    // The search also finds a model by its maker.
+    await dialog.getByRole('textbox').fill('poolside')
+    await expect(rows.locator('.picker-label')).toHaveText(['Laguna XS 2.1'])
+
+    // Closed models say their maker keeps the size to itself.
+    await dialog.getByRole('textbox').fill('GPT-6 Luna')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.locator('.picker-meta')).toHaveText('OpenAI · parâmetros não divulgados')
+    await expect(rows.locator('.picker-tier')).toHaveText('Tarefas rotineiras')
+
+    // A model Claudio knows nothing about shows only its name, with no estimates.
+    await dialog.getByRole('textbox').fill('chat-mock')
+    await expect(rows.first().locator('.picker-label')).toHaveText('chat-mock')
+    await expect(rows.first().locator('.picker-tier')).toHaveCount(0)
+    await expect(rows.first().locator('.picker-best')).toHaveCount(0)
+    await expect(dialog).not.toContainText('US$')
+    await dialog.getByRole('textbox').fill('')
+    await shot(page, 'seletor-completo')
     await app.close()
   } finally {
     server.closeAllConnections()
@@ -2219,7 +2264,7 @@ test('message box: paste a screenshot, attach files, and any model reads them', 
   await app.close()
 })
 
-test('choosing a model: recommendation for the moment, with cost, strength and measured time', async () => {
+test('choosing a model: recommendation for the moment, and what fits the conversation', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()
   await openProject(app, page)
@@ -2234,27 +2279,17 @@ test('choosing a model: recommendation for the moment, with cost, strength and m
   await expect(recommended).toContainText('tarefa complexa')
   await shot(page, '31-escolher-modelo')
 
-  // Each row shows strength, an estimated cost and the context limit.
+  // Rows name the model without estimates: no strength, cost, time or context columns.
   const claude = dialog.locator('.picker-row:not(.picker-recommended)', { hasText: 'Claude Simulado' })
-  await expect(claude).toContainText('até Máxima')
-  await expect(claude).toContainText('~US$')
-  await expect(claude).toContainText('200mil')
+  await expect(claude).toContainText('claude-mock')
+  await expect(dialog).not.toContainText('US$')
+  await expect(dialog).not.toContainText('Contexto')
   await page.keyboard.press('Escape')
 
   await page.getByLabel('Mensagem', { exact: true }).fill('oi')
   await page.keyboard.press('Control+k')
   await expect(dialog.locator('.picker-recommended')).toContainText('chat-mock')
   await expect(dialog.locator('.picker-recommended')).toContainText('pedido simples')
-
-  // Time appears once a model has answered here.
-  const row = dialog.locator('.picker-row:not(.picker-recommended)', { hasText: 'chat-mock' })
-  await expect(row.locator('.picker-figure').nth(2)).toHaveText('—')
-  await dialog.locator('.picker-recommended').click()
-  await send(page, 'oi')
-  await expect(page.locator('.turn.assistant .markdown').last()).toContainText('[openai-chat]', { timeout: 15_000 })
-  await idle(page)
-  await page.keyboard.press('Control+k')
-  await expect(row.locator('.picker-figure').nth(2)).toHaveText(/^~\d+s$/, { timeout: 10_000 })
 
   // Claude has a 200k window. Drafts are estimated at four characters per token.
   // Exclude the recommendation row so this locator always identifies one button.
