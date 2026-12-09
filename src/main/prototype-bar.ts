@@ -10,6 +10,7 @@ const ICONS: Record<string, string> = {
   1440: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
   reload: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
   implement: '<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>',
+  download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
   blocked: '<path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.39"/><path d="M2 8.82a15 15 0 0 1 4.18-2.65"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/>'
 }
 const icon = (name: string | number): string =>
@@ -64,6 +65,13 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .spacer { flex: 1; }
 .ghost { width: 28px; padding: 0; justify-content: center; color: var(--ink-2); }
 .ghost:hover { background: var(--sunken); color: var(--ink); }
+.download { padding: 0 8px; color: var(--ink-2); font-size: 12px; }
+.download:hover { background: var(--sunken); color: var(--ink); }
+.download:disabled { cursor: progress; opacity: 0.55; }
+.download:disabled:hover { background: transparent; }
+.notice { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ink-3); }
+.notice:empty { display: none; }
+.notice.failed { color: var(--warn); }
 .primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .primary:hover { filter: brightness(1.08); }
 .primary:active { filter: brightness(0.95); }
@@ -81,7 +89,13 @@ const sizes = [...document.querySelectorAll('[data-width]')]
 for (const button of sizes) button.addEventListener('click', () => window.bar.act({ type: 'width', width: Number(button.dataset.width) }))
 document.getElementById('reload').addEventListener('click', () => window.bar.act({ type: 'reload' }))
 document.getElementById('implement').addEventListener('click', () => window.bar.act({ type: 'implement' }))
-window.bar.onState(({ width, zoom, blocked }) => {
+const downloads = [...document.querySelectorAll('[data-format]')]
+for (const button of downloads) button.addEventListener('click', () => window.bar.act({ type: 'export', format: button.dataset.format }))
+window.bar.onState(({ width, zoom, blocked, exporting, notice }) => {
+  for (const button of downloads) button.disabled = !!exporting
+  const status = document.getElementById('notice')
+  status.textContent = exporting ? 'Gerando ' + String(exporting).toUpperCase() + '…' : String(notice ?? '')
+  status.classList.toggle('failed', !exporting && /^Não/.test(String(notice ?? '')))
   for (const button of sizes) button.setAttribute('aria-pressed', String(Number(button.dataset.width) === width))
   document.getElementById('zoom').textContent = zoom < 1 ? 'Reduzida para ' + Math.round(zoom * 100) + '%' : ''
   // Text only: the hosts come from the prototype.
@@ -106,6 +120,9 @@ export function barHtml(): string {
 <span class="zoom" id="zoom" aria-live="polite"></span>
 <span class="blocked" id="blocked" role="status" hidden>${icon('blocked')}<span id="blocked-text"></span></span>
 <span class="spacer"></span>
+<span class="notice" id="notice" role="status" aria-live="polite"></span>
+<button class="download" data-format="pdf" title="Baixar a tela inteira, nesta largura, como PDF" aria-label="Baixar como PDF">${icon('download')}PDF</button>
+<button class="download" data-format="jpg" title="Baixar a tela inteira, nesta largura, como imagem JPG" aria-label="Baixar como JPG">${icon('download')}JPG</button>
 <button class="ghost" id="reload" title="Recarregar (Ctrl+R)" aria-label="Recarregar">${icon('reload')}</button>
 <button class="primary" id="implement" title="Deixa na caixa de mensagem um pedido para construir esta tela no código do projeto">${icon('implement')}<span class="long">Implementar no projeto</span><span class="short">Implementar</span></button>
 <script>${SCRIPT}</script></body></html>`

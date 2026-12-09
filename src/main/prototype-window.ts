@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
-import { readFile, realpath } from 'node:fs/promises'
+import { readFile, realpath, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { BrowserWindow, ipcMain, protocol, screen, session, WebContentsView, type Session, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, protocol, screen, session, WebContentsView, type Session, type WebContents } from 'electron'
 import { PROTOTYPE_WIDTHS, PROTOTYPES_DIR, prototypeInner, prototypePath, prototypeRoot } from '../shared/prototypes'
 import { BAR_HEIGHT, barHtml } from './prototype-bar'
 import { allowedPreviewUrl, PREVIEW_CSP, PREVIEW_SCHEME, previewType, resolvePreviewRequest } from './prototypes'
@@ -38,7 +38,20 @@ interface Preview {
   options: PreviewOptions
   /** Hosts the page tried to load from since it last loaded. */
   blocked: Set<string>
+  /** The download being written, one at a time. */
+  exporting: ExportFormat | null
+  /** How the last download went, shown in the toolbar for a while. */
+  notice: string
+  noticeTimer: NodeJS.Timeout | null
 }
+
+type ExportFormat = 'pdf' | 'jpg'
+const NOTICE_MS = 6000
+/** Taller pages are cut here: JPEG can't go past 65,535 px, and a PDF page past 200 inches. */
+const MAX_EXPORT_HEIGHT = 16_000
+const JPEG_QUALITY = 90
+/** CSS pixels per inch, for the PDF page size. */
+const CSS_DPI = 96
 
 /** Each window's URL host is a random token that maps to the project's `prototypes/` folder. */
 const folders = new Map<string, string>()
@@ -73,16 +86,7 @@ function previewSession(): Session {
     // The toolbar says what didn't load, so an unstyled page has an explanation.
     if (allowed) return
     const preview = [...previews.values()].find((entry) => !entry.page.webContents.isDestroyed() && entry.page.webContents.id === details.webContentsId)
-    const host = (() => {
-      try {
-        return new URL(details.url).host
-      } catch {
-        return ''
-      }
-    })()
-    if (!preview || !host || preview.blocked.has(host)) return
-    preview.blocked.add(host)
-    sendState(preview)
+    if (preview) noteBlocked(preview, details.url)
   })
   ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   ses.setPermissionCheckHandler(() => false)
@@ -97,9 +101,35 @@ function previewSession(): Session {
     if (type === 'width' && PROTOTYPE_WIDTHS.some((entry) => entry.width === width)) fit(preview, width as number)
     else if (type === 'reload') reload(preview)
     else if (type === 'implement') preview.options.onImplement(preview.threadId, preview.path)
+    else if (type === 'export') {
+      const { format } = action as { format?: unknown }
+      if (format === 'pdf' || format === 'jpg') void exportPage(preview, format)
+    }
   })
   configured = ses
   return ses
+}
+
+/**
+ * The CSP refuses a load before any request leaves, so the session never sees it; only the console
+ * does. Chromium's wording changes between versions ("Refused to load the image '…'", "Loading the
+ * image '…' violates…"), but the address is always the first quoted URL in the message.
+ */
+const CSP_REFUSAL = /'((?:https?|wss?):\/\/[^']+)'/
+const isCspRefusal = (message: string): boolean => message.includes('Content Security Policy')
+
+/** Remembers a host the page couldn't reach, for the toolbar. Only network addresses count. */
+function noteBlocked(preview: Preview, url: string): void {
+  let host = ''
+  try {
+    const parsed = new URL(url)
+    if (/^(?:https?|wss?):$/.test(parsed.protocol)) host = parsed.host
+  } catch {
+    return
+  }
+  if (!host || preview.blocked.has(host)) return
+  preview.blocked.add(host)
+  sendState(preview)
 }
 
 function reload(preview: Preview): void {
@@ -113,7 +143,79 @@ function layout(preview: Preview): void {
 }
 
 function sendState(preview: Preview): void {
-  if (!preview.window.isDestroyed()) preview.window.webContents.send('prototype-bar:state', { width: preview.width, zoom: preview.zoom, blocked: [...preview.blocked] })
+  if (preview.window.isDestroyed()) return
+  preview.window.webContents.send('prototype-bar:state', { width: preview.width, zoom: preview.zoom, blocked: [...preview.blocked], exporting: preview.exporting, notice: preview.notice })
+}
+
+function showNotice(preview: Preview, text: string): void {
+  if (preview.noticeTimer) clearTimeout(preview.noticeTimer)
+  preview.notice = text
+  preview.noticeTimer = setTimeout(() => {
+    preview.notice = ''
+    preview.noticeTimer = null
+    sendState(preview)
+  }, NOTICE_MS)
+  sendState(preview)
+}
+
+/** Size of the whole page in CSS pixels, read by the debugger so nothing runs inside the prototype. */
+async function contentSize(contents: WebContents): Promise<{ width: number; height: number }> {
+  const metrics = (await contents.debugger.sendCommand('Page.getLayoutMetrics')) as { cssContentSize?: { width?: unknown; height?: unknown } }
+  const width = Number(metrics.cssContentSize?.width)
+  const height = Number(metrics.cssContentSize?.height)
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) throw new Error('A página não informou o tamanho.')
+  return { width: Math.ceil(width), height: Math.min(MAX_EXPORT_HEIGHT, Math.ceil(height)) }
+}
+
+/** The whole page, not just what fits in the window, at the width chosen in the toolbar. */
+async function render(preview: Preview, format: ExportFormat): Promise<Buffer> {
+  const contents = preview.page.webContents
+  const attached = contents.debugger.isAttached()
+  if (!attached) contents.debugger.attach('1.3')
+  try {
+    const size = await contentSize(contents)
+    if (format === 'pdf') {
+      // One page as tall as the screen: a prototype is a screen, not a document to paginate.
+      return await contents.printToPDF({
+        printBackground: true,
+        pageSize: { width: preview.width / CSS_DPI, height: size.height / CSS_DPI },
+        margins: { top: 0, bottom: 0, left: 0, right: 0 }
+      })
+    }
+    // The zoom that fits a wide screen in the window would shrink the image too: undo it here.
+    const { data } = (await contents.debugger.sendCommand('Page.captureScreenshot', {
+      format: 'jpeg',
+      quality: JPEG_QUALITY,
+      captureBeyondViewport: true,
+      clip: { x: 0, y: 0, width: Math.max(size.width, preview.width), height: size.height, scale: 1 / preview.zoom }
+    })) as { data: string }
+    return Buffer.from(data, 'base64')
+  } finally {
+    if (!attached && contents.debugger.isAttached()) contents.debugger.detach()
+  }
+}
+
+/** "Baixar como PDF" and "Baixar como JPG": asks where, then writes the file. */
+async function exportPage(preview: Preview, format: ExportFormat): Promise<void> {
+  if (preview.exporting || preview.window.isDestroyed() || preview.page.webContents.isDestroyed()) return
+  const label = format.toUpperCase()
+  const name = `${path.basename(preview.path, '.html')}-${preview.width}px.${format}`
+  const choice = await dialog.showSaveDialog(preview.window, {
+    title: `Baixar protótipo como ${label}`,
+    defaultPath: path.join(app.getPath('downloads'), name),
+    filters: [format === 'pdf' ? { name: 'PDF', extensions: ['pdf'] } : { name: 'Imagem JPG', extensions: ['jpg', 'jpeg'] }]
+  })
+  if (choice.canceled || !choice.filePath) return
+  preview.exporting = format
+  sendState(preview)
+  try {
+    await writeFile(choice.filePath, await render(preview, format))
+    preview.exporting = null
+    showNotice(preview, `${label} salvo: ${path.basename(choice.filePath)}`)
+  } catch (error) {
+    preview.exporting = null
+    showNotice(preview, `Não foi possível gerar o ${label}: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 /** Shows the page at `width` CSS pixels. On a narrower screen it zooms out instead of squeezing the layout. */
@@ -199,7 +301,7 @@ export async function openPrototype(threadId: string, workspace: string, request
   // The browser's own default: a prototype that sets no background is drawn on white.
   page.setBackgroundColor(PAGE_BACKGROUND)
   window.contentView.addChildView(page)
-  const preview: Preview = { window, page, threadId, path: project, width: DEFAULT_WIDTH, zoom: 1, options, blocked: new Set() }
+  const preview: Preview = { window, page, threadId, path: project, width: DEFAULT_WIDTH, zoom: 1, options, blocked: new Set(), exporting: null, notice: '', noticeTimer: null }
   previews.set(file, preview)
 
   const contents = page.webContents
@@ -213,6 +315,10 @@ export async function openPrototype(threadId: string, workspace: string, request
   window.on('page-title-updated', (event) => event.preventDefault())
   // Zoom belongs to the page: set it again once the page exists, and after each reload.
   contents.on('did-finish-load', () => contents.setZoomFactor(preview.zoom))
+  contents.on('console-message', (event) => {
+    const refused = isCspRefusal(event.message) ? CSP_REFUSAL.exec(event.message) : null
+    if (refused) noteBlocked(preview, refused[1])
+  })
   // Each load starts over: a fixed page no longer warns.
   contents.on('did-start-loading', () => {
     if (preview.blocked.size === 0) return
@@ -239,6 +345,7 @@ export async function openPrototype(threadId: string, workspace: string, request
 
   window.on('closed', () => {
     if (timer) clearTimeout(timer)
+    if (preview.noticeTimer) clearTimeout(preview.noticeTimer)
     watcher?.close()
     folders.delete(token)
     if (!contents.isDestroyed()) contents.close()

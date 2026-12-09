@@ -11,7 +11,6 @@ import {
   type Message,
   type ModelInfo,
   type ModelRef,
-  type Part,
   type Question,
   type QuestionAnswer,
   type QuestionRequest,
@@ -85,7 +84,7 @@ function Reasoning({ text, active }: { text: string; active?: boolean }) {
     <div className={`reasoning${open ? ' open' : ''}`}>
       <button className="reasoning-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChevronRight size={13} className="chevron" />
-        {active ? 'Raciocinando…' : 'Raciocínio'}
+        {active ? 'Raciocinando…' : 'Raciocínio concluído'}
       </button>
       {open && <div className="reasoning-body">{text}</div>}
     </div>
@@ -542,22 +541,41 @@ function ToolRow({
   )
 }
 
-interface AssistantProps {
-  message: Message
+/**
+ * The steps of one turn, from the first assistant message to the last one the same model wrote
+ * with only tool results between them. Shown as one block, so the work folds into a few rows.
+ */
+interface TurnProps {
+  messages: Message[]
   showHeader: boolean
   handoff: boolean
   models: ModelInfo[]
-  results: Map<string, ToolResultPart>
+  /** Results by assistant message, then by call: ids can repeat between messages. */
+  results: Map<string, Map<string, ToolResultPart>>
   approvals: ApprovalRequest[]
   questions: QuestionRequest[]
   threadId: string
   running: boolean
-  /** The newest assistant message: only its unanswered calls can still be in progress. */
-  latest: boolean
-  /** Output of commands still running, by call. Only the newest message gets it. */
+  /** The newest assistant message, when it is in this turn: only its unanswered calls can still be in progress. */
+  latestId?: string
+  /** Output of commands still running, by call. Only the turn with the newest message gets it. */
   toolOutput?: Record<string, string>
   /** Set when this reply closes asking yes or no and can be answered now: sends the answer. */
   reply?: (text: string) => void
+}
+
+/** A thought or a call between two pieces of prose, with where it came from. */
+type WorkStep =
+  | { kind: 'thought'; key: string; text: string }
+  | CallStep
+
+interface CallStep {
+  kind: 'call'
+  key: string
+  call: ToolCallPart
+  result: ToolResultPart | undefined
+  /** From the newest assistant message: the only one whose calls can still run or wait. */
+  latest: boolean
 }
 
 /** What a running command has printed, following the end unless the reader scrolled up. */
@@ -587,15 +605,14 @@ function LiveOutput({ text }: { text: string }) {
 }
 
 /** Screens these calls wrote or changed, one click from the isolated preview. Outside the group's body, so it shows while folded. */
-function PrototypeLinks({ calls, results }: { calls: ToolCallPart[]; results: Map<string, ToolResultPart> }) {
+function PrototypeLinks({ steps }: { steps: CallStep[] }) {
   const files = useContext(FileLinkContext)
   const [problem, setProblem] = useState<string | null>(null)
   if (!files) return null
   const paths = [
     ...new Set(
-      calls.flatMap((call) => {
+      steps.flatMap(({ call, result }) => {
         if (call.name !== 'write_file' && call.name !== 'edit_file') return []
-        const result = results.get(call.id)
         if (!result || result.isError || result.denied) return []
         const path = prototypePath((call.input as { path?: unknown }).path)
         return path ? [path] : []
@@ -622,32 +639,43 @@ function PrototypeLinks({ calls, results }: { calls: ToolCallPart[]; results: Ma
   )
 }
 
-function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantProps }) {
+/**
+ * The work between two pieces of prose, folded into one row: every call and the thoughts around
+ * them, across the steps of the turn. Opening it shows them in order.
+ */
+function ToolGroup({ work, props }: { work: WorkStep[]; props: TurnProps }) {
   const [expanded, setExpanded] = useState(false)
   const id = useId()
+  const calls = work.filter((step): step is CallStep => step.kind === 'call')
   // A call without a result in an older message was cut off: only the newest can still be running.
-  const inProgress = props.running && props.latest
-  const waiting = calls.some((call) => props.approvals.some((entry) => entry.callId === call.id) || props.questions.some((entry) => entry.callId === call.id))
-  const failed = calls.some((call) => {
-    const result = props.results.get(call.id)
-    return result ? result.isError || result.denied : false
-  })
+  const canRun = (step: CallStep): boolean => props.running && step.latest
+  const approvalOf = (step: CallStep) => (step.latest ? props.approvals.find((entry) => entry.callId === step.call.id) : undefined)
+  const questionOf = (step: CallStep) => (step.latest ? props.questions.find((entry) => entry.callId === step.call.id) : undefined)
+  const waitingSteps = calls.filter((step) => approvalOf(step) || questionOf(step))
+  const waiting = waitingSteps.length > 0
+  const failed = calls.some(({ result }) => (result ? result.isError || result.denied : false))
   // Never ran: the run stopped before it, often while waiting for permission. Nothing failed, so it stays quiet.
-  const stopped = !inProgress && calls.some((call) => !props.results.has(call.id))
-  const active = calls.find((call) => !props.results.has(call.id))
-  const executing = !!active && inProgress && !waiting
-  const liveOutput = executing && active ? props.toolOutput?.[active.id] : undefined
+  const stopped = calls.some((step) => !step.result && !canRun(step))
+  const active = calls.find((step) => !step.result && canRun(step))
+  const executing = !!active && !waiting
+  const liveOutput = executing && active ? props.toolOutput?.[active.call.id] : undefined
   // Approval controls can never be hidden. Manual expansion survives completion.
   // A failure stays closed: the header already marks it, and the failed call inside opens with the group.
   const open = waiting || expanded
+  // Opened only because something waits: just that, not the whole history of the turn.
+  // The rest stays mounted, hidden, so details opened by hand survive.
+  const visible = (step: WorkStep): boolean => expanded || (step.kind === 'call' && waitingSteps.includes(step))
+  const shown = work.filter(visible)
+  // A lone approval card is its own frame: a second rule beside the timeline is just noise.
+  const lone = shown.length === 1 && shown[0].kind === 'call' && !!approvalOf(shown[0])
   // A lone call needs no count; the summary already names it.
   const count = calls.length > 1 ? `${calls.length} chamadas` : ''
   // While waiting, the card below and the status above the message box already say so.
   const status = waiting ? '' : executing ? 'Executando' : failed ? 'Com falha ou recusa' : stopped ? 'Não concluído' : 'Concluído'
   // The check mark already says "done" on screen; the word stays for screen readers.
   const quietStatus = status === 'Concluído'
-  const activities = [...new Set(calls.map((call) => toolActivity(call.name, call.input)))]
-  const summary = executing && active ? toolActivity(active.name, active.input) : activities.slice(0, 2).join(' · ') + (activities.length > 2 ? ` · +${activities.length - 2}` : '')
+  const activities = [...new Set(calls.map(({ call }) => toolActivity(call.name, call.input)))]
+  const summary = executing && active ? toolActivity(active.call.name, active.call.input) : activities.slice(0, 2).join(' · ') + (activities.length > 2 ? ` · +${activities.length - 2}` : '')
   return (
     <div className={`tool-group${failed ? ' tool-group-failed' : ''}`}>
       <button className="tool-group-toggle" aria-expanded={open} aria-controls={id} onClick={() => setExpanded(!open)}>
@@ -658,61 +686,68 @@ function ToolGroup({ calls, props }: { calls: ToolCallPart[]; props: AssistantPr
         {status && <span className={quietStatus ? 'visually-hidden' : 'tool-group-status'}>{status}</span>}
       </button>
       {liveOutput && <LiveOutput text={liveOutput} />}
-      <PrototypeLinks calls={calls} results={props.results} />
-      <div id={id} className="tool-group-body" hidden={!open}>
-        {calls.map((call, index) => (
-          <ToolRow key={`${call.id}-${index}`} call={call} result={props.results.get(call.id)} approval={props.approvals.find((entry) => entry.callId === call.id)} question={props.questions.find((entry) => entry.callId === call.id)} threadId={props.threadId} interrupted={!inProgress} />
+      <PrototypeLinks steps={calls} />
+      <div id={id} className={`tool-group-body${lone ? ' lone-approval' : ''}`} hidden={!open}>
+        {work.map((step) => (
+          <div key={step.key} className="work-step" hidden={!visible(step)}>
+            {step.kind === 'thought' ? (
+              <Reasoning text={step.text} />
+            ) : (
+              <ToolRow call={step.call} result={step.result} approval={approvalOf(step)} question={questionOf(step)} threadId={props.threadId} interrupted={!canRun(step)} />
+            )}
+          </div>
         ))}
       </div>
     </div>
   )
 }
 
-/** Group only adjacent calls; prose, reasoning and model handoffs keep their original order. */
-function assistantParts(props: AssistantProps): ReactNode[] {
+/**
+ * Prose stays in order; the calls and thoughts between two pieces of it fold into one group, even
+ * across steps. Thoughts with no call beside them stay as they were.
+ */
+function turnParts(props: TurnProps): ReactNode[] {
   const nodes: ReactNode[] = []
-  let calls: ToolCallPart[] = []
-  let start = 0
+  let work: WorkStep[] = []
   const flush = (): void => {
-    if (calls.length) nodes.push(<ToolGroup key={`tools-${start}`} calls={calls} props={props} />)
-    calls = []
+    if (work.some((step) => step.kind === 'call')) nodes.push(<ToolGroup key={`tools-${work[0].key}`} work={work} props={props} />)
+    else for (const step of work) if (step.kind === 'thought') nodes.push(<Reasoning key={step.key} text={step.text} />)
+    work = []
   }
-  props.message.parts.forEach((part, index) => {
-    if (part.type === 'tool_call' && part.name === ASK_TOOL && isQuestionList(part.input)) {
-      flush()
-      nodes.push(
-        <QuestionBlock
-          key={`ask-${index}`}
-          call={part}
-          result={props.results.get(part.id)}
-          request={props.questions.find((entry) => entry.callId === part.id)}
-          threadId={props.threadId}
-          running={props.running && props.latest}
-        />
-      )
-    } else if (part.type === 'tool_call') {
-      if (part.name !== PLAN_TOOL) {
-        if (!calls.length) start = index
-        calls.push(part)
+  for (const message of props.messages) {
+    const results = props.results.get(message.id) ?? NO_RESULTS
+    const latest = message.id === props.latestId
+    message.parts.forEach((part, index) => {
+      const key = `${message.id}-${index}`
+      if (part.type === 'tool_call' && part.name === ASK_TOOL && isQuestionList(part.input)) {
+        flush()
+        nodes.push(
+          <QuestionBlock
+            key={`ask-${key}`}
+            call={part}
+            result={results.get(part.id)}
+            request={latest ? props.questions.find((entry) => entry.callId === part.id) : undefined}
+            threadId={props.threadId}
+            running={props.running && latest}
+          />
+        )
+      } else if (part.type === 'tool_call') {
+        if (part.name !== PLAN_TOOL) work.push({ kind: 'call', key, call: part, result: results.get(part.id), latest })
+      } else if (part.type === 'reasoning') {
+        if (part.text.trim()) work.push({ kind: 'thought', key, text: part.text })
+      } else if (part.type === 'text') {
+        flush()
+        nodes.push(<Markdown key={key} text={part.text} />)
       }
-    } else {
+    })
+    const plans = latest ? props.approvals.filter((approval) => approval.preview.kind === 'plan' && approval.callId === message.id) : []
+    if (plans.length) {
       flush()
-      nodes.push(renderPart(part, index))
+      for (const approval of plans) nodes.push(<ApprovalCard key={approval.id} threadId={props.threadId} approval={approval} />)
     }
-  })
+  }
   flush()
   return nodes
-}
-
-function renderPart(part: Part, index: number) {
-  switch (part.type) {
-    case 'reasoning':
-      return <Reasoning key={index} text={part.text} />
-    case 'text':
-      return <Markdown key={index} text={part.text} />
-    default:
-      return null
-  }
 }
 
 const YES_NO = ['Sim', 'Não'] as const
@@ -730,20 +765,22 @@ function YesNoReply({ onReply }: { onReply(text: string): void }) {
   )
 }
 
-const AssistantMessage = memo(function AssistantMessage(props: AssistantProps) {
-  const { message, showHeader, handoff, models } = props
+const AssistantTurn = memo(function AssistantTurn(props: TurnProps) {
+  const { messages, showHeader, handoff, models } = props
+  const first = messages[0]
+  // Only the last step can end the turn; a stopped or refused one never has steps after it.
+  const message = messages[messages.length - 1]
   return (
     <article className={`turn assistant${showHeader ? '' : ' continued'}${message.excluded ? ' refused' : ''}`}>
       {showHeader && (
         <header className="turn-header">
           <span className={`node${handoff ? ' handoff' : ''}`} aria-hidden />
-          <span className="author">{modelLabel(message.model, models)}</span>
-          <span className="provider">{providerLabel(message.model, models)}</span>
+          <span className="author">{modelLabel(first.model, models)}</span>
+          <span className="provider">{providerLabel(first.model, models)}</span>
           {handoff && <span className="handoff-tag">assumiu aqui</span>}
         </header>
       )}
-      {assistantParts(props)}
-      {props.approvals.filter((approval) => approval.preview.kind === 'plan' && approval.callId === message.id).map((approval) => <ApprovalCard key={approval.id} threadId={props.threadId} approval={approval} />)}
+      {turnParts(props)}
       {props.reply && <YesNoReply onReply={props.reply} />}
       {message.stop === 'aborted' && <div className="turn-note">Interrompido por você.</div>}
       {message.excluded && <div className="turn-note">Esta resposta fica fora do contexto dos próximos modelos.</div>}
@@ -771,6 +808,71 @@ function resultsByMessage(messages: Message[]): Map<string, Map<string, ToolResu
 }
 
 const NO_RESULTS = new Map<string, ToolResultPart>()
+
+type Row =
+  | { kind: 'user'; message: Message }
+  | { kind: 'check'; message: Message; text: string }
+  | { kind: 'cut'; summary: string; createdAt: number }
+  | { kind: 'assistant'; messages: Message[]; showHeader: boolean; handoff: boolean }
+
+interface Layout {
+  rows: Row[]
+  previousAuthor: ModelRef | null
+  namedInTurn: ModelRef | null
+}
+
+/**
+ * What the transcript shows, in order. The steps one model takes in a row, with only tool results
+ * between them, become one turn, so their calls fold together. Computed once per change of the
+ * history, so a turn keeps its identity while tokens stream.
+ */
+function layout(messages: Message[], compactions: Thread['compactions']): Layout {
+  const cuts = new Map((compactions ?? []).map((compaction) => [compaction.upTo, compaction]))
+  const rows: Row[] = []
+  let previousAuthor: ModelRef | null = null
+  let previousRole: Message['role'] | null = null
+  // The model whose name is showing for the current turn, so later steps can skip repeating it.
+  let namedInTurn: ModelRef | null = null
+  messages.forEach((message, index) => {
+    const cut = cuts.get(index)
+    if (cut) rows.push({ kind: 'cut', summary: cut.summary, createdAt: cut.createdAt })
+    if (message.role === 'tool') {
+      previousRole = 'tool'
+      return
+    }
+    const check = message.parts.find((part) => part.type === 'text' && part.appContext === 'check')
+    if (message.role === 'user' && check && isAppMessage(message)) {
+      // Part of the agent's work, not something the person said: the same model carries on below.
+      previousRole = 'tool'
+      rows.push({ kind: 'check', message, text: (check as { text: string }).text })
+      return
+    }
+    if (message.role === 'user') {
+      previousRole = 'user'
+      namedInTurn = null
+      rows.push({ kind: 'user', message })
+      return
+    }
+    if (message.parts.every((part) => part.type === 'tool_call' && part.name === PLAN_TOOL)) {
+      previousRole = 'assistant'
+      return
+    }
+    const continued = previousRole === 'tool' && sameModel(namedInTurn, message.model)
+    const handoff = previousAuthor !== null && !sameModel(previousAuthor, message.model)
+    previousAuthor = message.model ?? previousAuthor
+    previousRole = 'assistant'
+    namedInTurn = message.model ?? namedInTurn
+    const current = rows.at(-1)
+    const before = current?.kind === 'assistant' ? current.messages.at(-1) : undefined
+    // A stopped or refused step closes its turn, and a refused one stands alone.
+    if (continued && current?.kind === 'assistant' && before && before.stop !== 'aborted' && !before.excluded && !message.excluded) {
+      current.messages.push(message)
+      return
+    }
+    rows.push({ kind: 'assistant', messages: [message], showHeader: !continued, handoff })
+  })
+  return { rows, previousAuthor, namedInTurn }
+}
 
 /** A failed project check the app sent back to the model, read from the text the runner wrote. */
 function CheckFailure({ text }: { text: string }) {
@@ -839,77 +941,56 @@ export function Transcript({ thread, models, live, running, approvals, questions
     if (element && stuck.current) element.scrollTop = element.scrollHeight
   })
 
-  const cuts = new Map((thread.compactions ?? []).map((compaction) => [compaction.upTo, compaction]))
-  let previousAuthor: ModelRef | null = null
-  let previousRole: Message['role'] | null = null
-  // The model whose name is showing for the current turn, so later steps can skip repeating it.
-  let namedInTurn: ModelRef | null = null
-  const items = thread.messages.map((message) => {
-    if (message.role === 'tool') {
-      previousRole = 'tool'
-      return null
+  const { rows, previousAuthor, namedInTurn } = useMemo(() => layout(thread.messages, thread.compactions), [thread.messages, thread.compactions])
+  const withDividers = rows.map((row) => {
+    switch (row.kind) {
+      case 'cut':
+        return <CompactionDivider key={`compaction-${row.createdAt}`} summary={row.summary} />
+      case 'check':
+        return <CheckFailure key={row.message.id} text={row.text} />
+      case 'user': {
+        const { message } = row
+        const text = message.parts.map((part) => (part.type === 'text' && !part.appContext ? part.text : '')).join('')
+        return (
+          <article className="turn user" key={message.id}>
+            <span className="node hollow" aria-hidden />
+            {message.parts.some((part) => part.type === 'attachment') && (
+              <div className="sent-attachments">
+                {message.parts.flatMap((part) => (part.type === 'attachment' ? [<SentAttachment key={part.ref} part={part} />] : []))}
+              </div>
+            )}
+            {text && <div className="user-text">{text}</div>}
+            {message.parts.some((part) => part.type === 'text' && part.appContext === 'plan') && <div className="turn-note">Modo Plano · investigar e aguardar aprovação antes de executar</div>}
+          </article>
+        )
+      }
+      case 'assistant': {
+        const hasLatest = !!latestAssistant && row.messages.includes(latestAssistant)
+        return (
+          <AssistantTurn
+            key={row.messages[0].id}
+            messages={row.messages}
+            showHeader={row.showHeader}
+            handoff={row.handoff}
+            models={models}
+            results={results}
+            approvals={hasLatest ? approvals : NO_APPROVALS}
+            questions={hasLatest ? questions : NO_QUESTIONS}
+            threadId={thread.id}
+            running={running}
+            latestId={hasLatest ? latestAssistant.id : undefined}
+            toolOutput={hasLatest ? toolOutput : undefined}
+            reply={askingYesOrNo && row.messages.at(-1) === askingYesOrNo ? reply : undefined}
+          />
+        )
+      }
     }
-    const check = message.parts.find((part) => part.type === 'text' && part.appContext === 'check')
-    if (message.role === 'user' && check && isAppMessage(message)) {
-      // Part of the agent's work, not something the person said: the same model carries on below.
-      previousRole = 'tool'
-      return <CheckFailure key={message.id} text={(check as { text: string }).text} />
-    }
-    if (message.role === 'user') {
-      previousRole = 'user'
-      namedInTurn = null
-      const text = message.parts.map((part) => (part.type === 'text' && !part.appContext ? part.text : '')).join('')
-      return (
-        <article className="turn user" key={message.id}>
-          <span className="node hollow" aria-hidden />
-          {message.parts.some((part) => part.type === 'attachment') && (
-            <div className="sent-attachments">
-              {message.parts.flatMap((part) => (part.type === 'attachment' ? [<SentAttachment key={part.ref} part={part} />] : []))}
-            </div>
-          )}
-          {text && <div className="user-text">{text}</div>}
-          {message.parts.some((part) => part.type === 'text' && part.appContext === 'plan') && <div className="turn-note">Modo Plano · investigar e aguardar aprovação antes de executar</div>}
-        </article>
-      )
-    }
-    const onlyPlan = message.parts.every((part) => part.type === 'tool_call' && part.name === PLAN_TOOL)
-    if (onlyPlan) {
-      previousRole = 'assistant'
-      return null
-    }
-    const continued = previousRole === 'tool' && sameModel(namedInTurn, message.model)
-    const handoff = previousAuthor !== null && !sameModel(previousAuthor, message.model)
-    previousAuthor = message.model ?? previousAuthor
-    previousRole = 'assistant'
-    namedInTurn = message.model ?? namedInTurn
-    return (
-      <AssistantMessage
-        key={message.id}
-        message={message}
-        showHeader={!continued}
-        handoff={handoff}
-        models={models}
-        results={results.get(message.id) ?? NO_RESULTS}
-        approvals={message === latestAssistant ? approvals : NO_APPROVALS}
-        questions={message === latestAssistant ? questions : NO_QUESTIONS}
-        threadId={thread.id}
-        running={running}
-        latest={message === latestAssistant}
-        toolOutput={message === latestAssistant ? toolOutput : undefined}
-        reply={message === askingYesOrNo ? reply : undefined}
-      />
-    )
   })
 
   const liveTurn = live && (live.text || live.reasoning)
   const nextModel = thread.model
   const liveHandoff = previousAuthor !== null && !sameModel(previousAuthor, nextModel)
   const liveContinues = thread.messages.at(-1)?.role === 'tool' && sameModel(namedInTurn, nextModel)
-
-  const withDividers = items.flatMap((item, index) => {
-    const cut = cuts.get(index)
-    return cut ? [<CompactionDivider key={`compaction-${cut.createdAt}`} summary={cut.summary} />, item] : [item]
-  })
 
   return (
     <div

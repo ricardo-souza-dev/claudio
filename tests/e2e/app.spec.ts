@@ -1033,6 +1033,35 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
     await expect(preview.locator('#t')).toHaveText('Tela nova', { timeout: 10_000 })
     await shot(preview, '42-previa-prototipo')
 
+    // The whole screen downloads as PDF and as JPG, at the width chosen in the toolbar.
+    const downloads = await mkdtemp(path.join(tmpdir(), 'claudio-baixar-'))
+    const saveAs = (file: string | null) =>
+      app.evaluate(({ dialog }, chosen) => {
+        ;(dialog as any).showSaveDialog = async () => (chosen ? { canceled: false, filePath: chosen } : { canceled: true, filePath: '' })
+      }, file)
+    await saveAs(path.join(downloads, 'login.pdf'))
+    await bar.getByRole('button', { name: 'Baixar como PDF' }).click()
+    await expect(bar.getByRole('status').filter({ hasText: 'salvo' })).toHaveText('PDF salvo: login.pdf', { timeout: 15_000 })
+    const pdf = await readFile(path.join(downloads, 'login.pdf'))
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
+    // One page, 390 CSS pixels wide (292.5 points).
+    const pages = [...pdf.toString('latin1').matchAll(/\/MediaBox \[0 0 ([\d.]+) /g)]
+    expect(pages).toHaveLength(1)
+    // Chromium rounds the paper size a little.
+    expect(Math.abs(Number(pages[0][1]) - 292.5)).toBeLessThan(2)
+    await saveAs(path.join(downloads, 'login.jpg'))
+    await bar.getByRole('button', { name: 'Baixar como JPG' }).click()
+    await expect(bar.getByRole('status').filter({ hasText: 'salvo' })).toHaveText('JPG salvo: login.jpg', { timeout: 15_000 })
+    const jpg = await readFile(path.join(downloads, 'login.jpg'))
+    expect([...jpg.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff])
+    const drawn = await app.evaluate(({ nativeImage }, file) => nativeImage.createFromPath(file).getSize(), path.join(downloads, 'login.jpg'))
+    expect(drawn.width).toBe(390)
+    // Cancelling the dialog writes nothing.
+    await saveAs(null)
+    await bar.getByRole('button', { name: 'Baixar como JPG' }).click()
+    await expect.poll(() => readdir(downloads)).toEqual(['login.jpg', 'login.pdf'])
+    await rm(downloads, { recursive: true, force: true })
+
     // A file outside prototypes/ is not served, even through a crafted path.
     await writeFile(path.join(workspace, 'segredo.html'), '<p id="s">segredo</p>')
     const outsideFile = await preview.evaluate(() => new Promise<string>((resolve) => {
@@ -1352,7 +1381,7 @@ test('a running command shows its output live, without opening the group', async
   await app.close()
 })
 
-test('tool groups: adjacent calls stay together, prose and repeated ids keep their order', async () => {
+test('tool groups: the calls of a turn fold together across steps, prose and repeated ids keep their order', async () => {
   await seedProviders()
   const id = '22222222-2222-4222-8222-222222222222'
   const model = { provider: 'custom-c', id: 'chat-mock' }
@@ -1365,28 +1394,38 @@ test('tool groups: adjacent calls stay together, prose and repeated ids keep the
       { id: 'u1', role: 'user', createdAt: 1, parts: [{ type: 'text', text: 'Ler arquivos' }] },
       { id: 'a1', role: 'assistant', createdAt: 2, model, parts: [call('same', 'a.txt'), call('other', 'b.txt'), { type: 'text', text: 'Entre as chamadas.' }, call('third', 'c.txt')] },
       { id: 't1', role: 'tool', createdAt: 3, parts: [result('same', 'primeiro resultado'), result('other', 'segundo resultado'), result('third', 'terceiro resultado')] },
-      { id: 'a2', role: 'assistant', createdAt: 4, model, parts: [call('same', 'd.txt')] },
-      { id: 't2', role: 'tool', createdAt: 5, parts: [result('same', 'resultado seguinte')] }
+      { id: 'a2', role: 'assistant', createdAt: 4, model, parts: [{ type: 'reasoning', text: 'Falta o último arquivo.' }, call('same', 'd.txt')] },
+      { id: 't2', role: 'tool', createdAt: 5, parts: [result('same', 'resultado seguinte')] },
+      { id: 'a3', role: 'assistant', createdAt: 6, model, stop: 'end', parts: [{ type: 'reasoning', text: 'Pronto para responder.' }, { type: 'text', text: 'Li os quatro.' }] }
     ]
   }))
   const { app, page, problems } = await launch()
+  // The steps of one turn read as one reply, and the work between two texts folds into one row.
+  await expect(page.locator('.turn.assistant')).toHaveCount(1)
   const groups = page.locator('.tool-group')
-  await expect(groups).toHaveCount(3)
+  await expect(groups).toHaveCount(2)
   await expect(groups.nth(0).locator('.tool-group-count')).toHaveText('2 chamadas')
   await expect(groups.nth(0).locator('.tool-group-summary')).toHaveText('Leitura de a.txt · Leitura de b.txt')
-  await expect(groups.nth(2).locator('.tool-group-summary')).toHaveText('Leitura de d.txt')
-  // A lone call shows no count, and "Concluído" is left to the check mark (and screen readers).
-  await expect(groups.nth(1).locator('.tool-group-count')).toHaveCount(0)
+  // Calls from the next step join the group, with the thought between them and the one before the answer.
+  await expect(groups.nth(1).locator('.tool-group-count')).toHaveText('2 chamadas')
+  await expect(groups.nth(1).locator('.tool-group-summary')).toHaveText('Leitura de c.txt · Leitura de d.txt')
+  await expect(page.getByText('Falta o último arquivo.')).toBeHidden()
+  await expect(page.getByText('Pronto para responder.')).toBeHidden()
+  // "Concluído" is left to the check mark (and screen readers).
   await expect(groups.nth(1).locator('.tool-group-status')).toHaveCount(0)
   await expect(groups.nth(1).locator('.visually-hidden')).toHaveText('Concluído')
   await expect(page.locator('.tool-group-toggle[aria-expanded="true"]')).toHaveCount(0)
   await expect(page.locator('.markdown', { hasText: 'Entre as chamadas.' })).toBeVisible()
+  await expect(page.locator('.markdown', { hasText: 'Li os quatro.' })).toBeVisible()
   await groups.nth(0).locator('.tool-group-toggle').click()
   await groups.nth(0).locator('.tool-row').first().click()
   await expect(groups.nth(0).locator('.tool-output')).toHaveText('primeiro resultado')
-  await groups.nth(2).locator('.tool-group-toggle').click()
-  await groups.nth(2).locator('.tool-row').click()
-  await expect(groups.nth(2).locator('.tool-output')).toHaveText('resultado seguinte')
+  // Opened, the group lists everything in order; a repeated id still finds its own result.
+  await groups.nth(1).locator('.tool-group-toggle').click()
+  await expect(groups.nth(1).getByText('Falta o último arquivo.')).toBeVisible()
+  await expect(groups.nth(1).getByText('Pronto para responder.')).toBeVisible()
+  await groups.nth(1).locator('.tool-row').nth(1).click()
+  await expect(groups.nth(1).locator('.tool-output')).toHaveText('resultado seguinte')
   expect(problems).toEqual([])
   await app.close()
 })

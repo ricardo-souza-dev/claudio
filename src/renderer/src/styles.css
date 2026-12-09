@@ -3030,7 +3030,7 @@ button:disabled {
   border-left: 1px solid var(--rule);
 }
 /* A lone approval card is its own frame: a second rule beside the timeline is just noise. */
-.tool-group-body:has(> .tool-waiting:only-child) {
+.tool-group-body.lone-approval {
   margin-left: 0;
   padding-left: 0;
   border-left: none;
