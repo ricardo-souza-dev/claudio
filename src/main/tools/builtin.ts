@@ -341,12 +341,13 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
     {
       name: ASK_TOOL,
       description:
-        'Ask the user one to four questions, each with two to four options to click, and wait for the answers. Whenever you need a decision or a preference from the user, use this instead of asking in the text of your reply: choosing is faster than typing. Put the option you recommend first and say so in its label, in the language of the conversation. The user can also answer in their own words, or skip, so do not add an "other" or "something else" option.',
+        'Ask the user one to four questions, each with two to four options to click, and wait for the answers. Whenever you need a decision or a preference from the user, use this instead of asking in the text of your reply: choosing is faster than typing. Put the option you recommend first and say so in its label, in the language of the conversation. The user can also answer in their own words, or skip, so do not add an "other" or "something else" option. Each call interrupts the user and costs a full turn: ask together, in one call, every question you already know you need and whose answer does not depend on another one; ask one at a time only when the next question depends on the previous answer.',
       schema: {
         type: 'object',
         properties: {
           questions: {
             type: 'array',
+            description: 'Up to four questions, shown and answered together.',
             minItems: 1,
             maxItems: 4,
             items: {
