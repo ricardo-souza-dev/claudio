@@ -16,6 +16,8 @@ A base já ajuda o cache: o prompt de sistema é congelado, o histórico só cre
 - **Medição na aba Atividade.** Parte da entrada lida do cache, respostas que perderam o cache (por troca de modelo, compactação, pausa de mais de 5 minutos ou outro motivo), tokens e custo a mais, e a parte da saída no custo.
 - **Aviso de faixa de preço.** O medidor de contexto avisa a partir de 80% do caminho até uma faixa mais cara e depois de passá-la. O Haiku 5.5 custa 5 vezes mais acima de 100 mil tokens, e os modelos da OpenAI custam o dobro na entrada acima de 272 mil.
 - **Menos turnos.** O prompt de sistema pede que chamadas de ferramenta independentes saiam no mesmo turno. Vale só para conversas novas, e o efeito ainda não foi medido.
+- **Aviso de conversa longa** (`shared/long-conversation.ts`, `LongConversationNotice.tsx`). Acima de 80 mil tokens de contexto, entre uma resposta e outra, aparece um aviso acima da caixa de mensagem. Ele diz quantas vezes a conversa já é maior que o primeiro pedido dela, quanto cada resposta paga para reler o histórico a preço de cache, e oferece "Nova conversa" e "Compactar". Dispensado, só volta depois de mais 40 mil tokens. O limite vem de conversas reais com o GPT-6.1 em 2026-12-09: com 76 mil tokens, a releitura já era 42% do custo de cada resposta, e com 120 mil chegava a 82%.
+- **Releitura de histórico, raciocínio e tokens novos por resposta** podem ser medidos com o registro `activity/<id>.jsonl` (`usage.reasoning` desde 2026-12-09) e com a conversa salva.
 
 ## Decidir com os números da aba Atividade
 
