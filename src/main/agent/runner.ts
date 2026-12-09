@@ -135,6 +135,32 @@ function inputProblem(tool: Tool, input: unknown): string | null {
   return validator.errorsText(validate.errors, { dataVar: 'input' })
 }
 
+/**
+ * Some models send an array or object argument as a JSON string (`"questions": "[{…}]"`).
+ * Where the schema asks for that type, the string is parsed back. Only used when the input as
+ * sent fails validation, and only kept when the result passes.
+ */
+export function unstringifyArguments(schema: unknown, value: unknown): unknown {
+  if (!schema || typeof schema !== 'object') return value
+  const { type, properties, items } = schema as { type?: unknown; properties?: Record<string, unknown>; items?: unknown }
+  const wants = (name: string): boolean => type === name || (Array.isArray(type) && type.includes(name))
+  if (typeof value === 'string' && (wants('array') || wants('object')) && !wants('string')) {
+    try {
+      const parsed: unknown = JSON.parse(value)
+      if (Array.isArray(parsed) ? wants('array') : parsed !== null && typeof parsed === 'object' && wants('object')) value = parsed
+    } catch {
+      return value
+    }
+  }
+  if (Array.isArray(value)) return items ? value.map((item) => unstringifyArguments(items, item)) : value
+  if (value && typeof value === 'object' && properties) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, Object.hasOwn(properties, key) ? unstringifyArguments(properties[key], entry) : entry])
+    )
+  }
+  return value
+}
+
 const MAX_OWN_WORDS = 2000
 const TOOL_OUTPUT_FLUSH_MS = 120
 
@@ -629,8 +655,11 @@ export class Runner {
     if (!tool) return { error: `Ferramenta indisponível: ${call.name}` }
     const input = (call.input ?? {}) as Record<string, unknown>
     const problem = inputProblem(tool, input)
-    if (problem) return { error: `Argumentos inválidos: ${problem}` }
-    return { tool, input }
+    if (!problem) return { tool, input }
+    // The call stays in the history as the model sent it; only what runs is repaired.
+    const repaired = unstringifyArguments(tool.schema, input) as Record<string, unknown>
+    if (!inputProblem(tool, repaired)) return { tool, input: repaired }
+    return { error: `Argumentos inválidos: ${problem}` }
   }
 
   private async ask(threadId: string, call: ToolCallPart, questions: Question[], signal: AbortSignal): Promise<ToolResultPart> {

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest, ModelInfo, ModelRef, PermissionMode, Thread, UniEvent } from '../src/shared/types'
-import { errorSignature, MAX_CHECK_ROUNDS, REPEATED_ERROR_LIMIT, repeatedErrorNote, Runner, type RunnerDeps } from '../src/main/agent/runner'
+import { errorSignature, MAX_CHECK_ROUNDS, REPEATED_ERROR_LIMIT, repeatedErrorNote, Runner, unstringifyArguments, type RunnerDeps } from '../src/main/agent/runner'
 import { createAdapter } from '../src/main/providers/catalog'
 import { textOf } from '../src/main/providers/history'
 import type { ProviderAdapter, ProviderConnection } from '../src/main/providers/types'
@@ -712,5 +712,36 @@ describe('erros repetidos', () => {
     expect(results.every((part) => part.isError)).toBe(true)
     expect(results.slice(0, 2).some((part) => part.content.includes('[Claudio:'))).toBe(false)
     expect(results[2].content).toContain(repeatedErrorNote(REPEATED_ERROR_LIMIT))
+  })
+})
+
+describe('argumentos como texto JSON', () => {
+  const schema = workspaceTools(tmpdir()).find((tool) => tool.name === 'ask_user')!.schema
+  const questions = [{ question: 'Qual módulo primeiro?', options: [{ label: 'Orçamento' }, { label: 'Caixa' }] }]
+
+  it('parses an array sent as a string, where the schema asks for an array', () => {
+    expect(unstringifyArguments(schema, { questions: JSON.stringify(questions) })).toEqual({ questions })
+  })
+
+  it('parses nested ones too, and leaves strings the schema wants as strings', () => {
+    const nested = [{ question: '[1, 2]', options: JSON.stringify(questions[0].options) }]
+    expect(unstringifyArguments(schema, { questions: nested })).toEqual({ questions: [{ question: '[1, 2]', options: questions[0].options }] })
+  })
+
+  it('shows the questions when the model sent them as a string, and keeps its call as sent', async () => {
+    const asked: unknown[] = []
+    const h = harness('allow', true, { askUser: async (_threadId, request) => { asked.push(request.questions); return null } })
+    const thread = newThread()
+    await h.runner.send(thread, agent(thread, `ferramenta: ask_user ${JSON.stringify({ questions: JSON.stringify(questions) })}`, COMPAT))
+    expect(errorsOf(h)).toEqual([])
+    expect(asked).toEqual([questions])
+    const call = thread.messages.flatMap((message) => message.parts).find((part) => part.type === 'tool_call')!
+    expect(call).toMatchObject({ input: { questions: JSON.stringify(questions) } })
+    expect(thread.messages.find((message) => message.role === 'tool')!.parts[0]).not.toMatchObject({ isError: true })
+  })
+
+  it('leaves what is not JSON, or not the type asked for, as it came', () => {
+    expect(unstringifyArguments(schema, { questions: 'Qual módulo?' })).toEqual({ questions: 'Qual módulo?' })
+    expect(unstringifyArguments(schema, { questions: '{"question": "x"}' })).toEqual({ questions: '{"question": "x"}' })
   })
 })
