@@ -1845,16 +1845,42 @@ test('a project with several repositories: each one with its own branch and comm
   await shot(page, '28-varios-repositorios')
 
   // A repository's own prototypes/ shows in the Design tab, and the Git tab comes back as it was left.
-  await mkdir(path.join(web, 'prototypes'), { recursive: true })
-  await writeFile(path.join(web, 'prototypes', 'caixa.html'), '<p>caixa</p>')
+  await mkdir(path.join(web, 'prototypes', 'fechamento'), { recursive: true })
+  await writeFile(path.join(web, 'prototypes', 'fechamento', 'caixa.html'), '<p id="caixa">caixa</p>')
   await panel.getByRole('tab', { name: 'Design' }).click()
   const screen = panel.getByRole('region', { name: 'Protótipos de tela' }).locator('.design-row')
   await expect(screen).toHaveCount(1)
   await expect(screen.locator('.design-name')).toHaveText('caixa')
-  await expect(screen.locator('.design-repo')).toHaveText('web')
+  await expect(screen.locator('.design-repo')).toHaveText('web/prototypes/fechamento')
   await panel.getByRole('tab', { name: /Git/ }).click()
   await expect(webBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'true')
   await expect(apiBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+
+  // Clicked in the Git tab, the screen opens in the same simulator; the diff is a button away.
+  const simulatorTitles = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))
+  const closeSimulator = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((window) => window.getTitle().startsWith('caixa.html')).forEach((window) => window.close()))
+  const changedScreen = webBlock.locator('.git-file', { hasText: 'caixa.html' })
+  await changedScreen.locator('.git-file-open').click()
+  await expect.poll(async () => (await simulatorTitles()).some((title) => title.startsWith('caixa.html · '))).toBe(true)
+  const simulator = app.windows().find((candidate) => candidate.url().startsWith('claudio-prototype://'))
+  if (simulator) await expect(simulator.locator('#caixa')).toHaveText('caixa')
+  await closeSimulator()
+  await expect.poll(async () => (await simulatorTitles()).some((title) => title.startsWith('caixa.html'))).toBe(false)
+  await changedScreen.getByRole('button', { name: 'Ver alterações em prototypes/fechamento/caixa.html' }).click()
+  const diffViewer = page.locator('.viewer')
+  await expect(diffViewer).toContainText('caixa')
+  await page.keyboard.press('Escape')
+  await expect(diffViewer).toHaveCount(0)
+
+  // In the Files tab too, with its code a button away.
+  await panel.getByRole('tab', { name: 'Arquivos' }).click()
+  await panel.getByLabel('Filtrar arquivos').fill('caixa')
+  await panel.locator('.tree-row', { hasText: 'caixa.html' }).click()
+  await expect.poll(async () => (await simulatorTitles()).some((title) => title.startsWith('caixa.html · '))).toBe(true)
+  await closeSimulator()
+  await expect(panel.getByRole('button', { name: 'Ver o código de web/prototypes/fechamento/caixa.html' })).toBeVisible()
+  await panel.getByLabel('Filtrar arquivos').fill('')
+  await panel.getByRole('tab', { name: /Git/ }).click()
   await rm(path.join(web, 'prototypes'), { recursive: true, force: true })
 
   // Next to the branch, one click syncs. Here it sends the new commit.

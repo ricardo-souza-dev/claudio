@@ -77,24 +77,44 @@ export async function findPrototypeRoots(workspace: string): Promise<string[]> {
   return roots
 }
 
+/** How many folders down inside a `prototypes/` screens are looked for: `fechamento/dre.html` is 1. */
+const SCREEN_SCAN_DEPTH = 3
+const MAX_SCREENS = 500
+
+/** The HTML files of a `prototypes/` folder, relative to it, subfolders included. */
+async function screensIn(folder: string): Promise<string[]> {
+  const found: string[] = []
+  const scan = async (relative: string, depth: number): Promise<void> => {
+    const entries = await readdir(path.join(folder, relative), { withFileTypes: true }).catch(() => [])
+    const name = (entry: { name: string }): string => (relative ? `${relative}/${entry.name}` : entry.name)
+    // A link could point anywhere; the window would refuse to serve it anyway.
+    for (const entry of entries) if (entry.isFile() && /\.html?$/i.test(entry.name) && found.length < MAX_SCREENS) found.push(name(entry))
+    if (depth >= SCREEN_SCAN_DEPTH) return
+    await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && !SKIPPED_DIRS.has(entry.name))
+        .map((entry) => scan(name(entry), depth + 1))
+    )
+  }
+  await scan('', 0)
+  return found
+}
+
 /** The screens in each `prototypes/` of the project, newest first, and whether the project has a DESIGN.md. */
 export async function listPrototypes(workspace: string): Promise<PrototypeListing> {
   const designMd = await isFile(path.join(workspace, 'DESIGN.md'))
   const lists = await Promise.all(
     (await findPrototypeRoots(workspace)).map(async (root) => {
       const folder = path.join(workspace, root, PROTOTYPES_DIR)
-      const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
-      const screens = entries
-        // A link could point anywhere; the window would refuse to serve it anyway.
-        .filter((entry) => entry.isFile() && /\.html?$/i.test(entry.name))
+      const screens = await screensIn(folder)
       if (screens.length === 0) return []
       const own = root ? `${root}/DESIGN.md` : 'DESIGN.md'
       const design = root && (await isFile(path.join(workspace, root, 'DESIGN.md'))) ? own : designMd ? 'DESIGN.md' : null
+      const prefix = root ? `${root}/${PROTOTYPES_DIR}` : PROTOTYPES_DIR
       return Promise.all(
-        screens.map(async (entry) => {
-          const info = await stat(path.join(folder, entry.name)).catch(() => null)
-          const prefix = root ? `${root}/${PROTOTYPES_DIR}` : PROTOTYPES_DIR
-          return info ? { path: `${prefix}/${entry.name}`, modified: Math.floor(info.mtimeMs / 1000), design } : null
+        screens.map(async (inner) => {
+          const info = await stat(path.join(folder, inner)).catch(() => null)
+          return info ? { path: `${prefix}/${inner}`, modified: Math.floor(info.mtimeMs / 1000), design } : null
         })
       )
     })

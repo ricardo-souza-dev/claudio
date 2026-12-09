@@ -1,6 +1,6 @@
 import { FolderOpen, Hammer, Palette } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { implementRequest, prototypeName, prototypeRoot, type PrototypeListing } from '../../shared/prototypes'
+import { implementRequest, prototypeName, prototypePlace, type PrototypeListing } from '../../shared/prototypes'
 import { FileIcon } from './FileIcon'
 import { remoteErrorMessage, timeAgo } from './format'
 import type { Viewing } from './ProjectPanel'
@@ -51,7 +51,7 @@ export function DesignTab({ threadId, refreshKey, onView, onAskAgent }: { thread
                 <button className="design-open" title={`Abrir ${screen.path} na prévia`} onClick={() => act(api.project.openPrototype(threadId, screen.path))}>
                   <FileIcon path={screen.path} />
                   <span className="design-name">{prototypeName(screen.path)}</span>
-                  {prototypeRoot(screen.path) && <span className="design-repo">{prototypeRoot(screen.path)}</span>}
+                  {prototypePlace(screen.path) && <span className="design-repo" title={screen.path}>{prototypePlace(screen.path)}</span>}
                   <span className="design-time">{timeAgo(screen.modified)}</span>
                 </button>
                 <button className="icon-button" aria-label={`Mostrar ${screen.path} na pasta`} title="Mostrar na pasta" onClick={() => act(api.project.open(threadId, screen.path, 'folder'))}>

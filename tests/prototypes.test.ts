@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildSystemPrompt, PROTOTYPE_GUIDE } from '../src/main/agent/context'
 import { allowedPreviewUrl, findPrototypeRoots, listPrototypes, PREVIEW_SCHEME, previewType, resolvePreviewRequest } from '../src/main/prototypes'
-import { implementRequest, prototypeName, prototypePath, prototypeRoot } from '../src/shared/prototypes'
+import { implementRequest, prototypeInner, prototypeName, prototypePath, prototypePlace, prototypeRoot } from '../src/shared/prototypes'
 
 describe('prototypePath', () => {
   it('accepts the shapes models write for a screen in prototypes/', () => {
@@ -20,8 +20,17 @@ describe('prototypePath', () => {
     expect(prototypeRoot('prototypes/login.html')).toBe('')
   })
 
+  it('accepts screens in subfolders of prototypes/, and names where they are', () => {
+    expect(prototypePath('web/prototypes/fechamento/dre.html')).toBe('web/prototypes/fechamento/dre.html')
+    expect(prototypeRoot('web/prototypes/fechamento/dre.html')).toBe('web')
+    expect(prototypeInner('web/prototypes/fechamento/dre.html')).toBe('fechamento/dre.html')
+    expect(prototypeInner('prototypes/login.html')).toBe('login.html')
+    expect(prototypePlace('web/prototypes/fechamento/dre.html')).toBe('web/prototypes/fechamento')
+    expect(prototypePlace('prototypes/login.html')).toBe('')
+  })
+
   it('refuses anything else', () => {
-    for (const value of ['login.html', 'prototypes/login.css', 'prototypes/sub/login.html', 'prototypes/../x.html', 'web/../prototypes/a.html', '/prototypes/../../a.html', 42, null]) {
+    for (const value of ['login.html', 'prototypes/login.css', 'prototypes', 'prototypes/../x.html', 'web/../prototypes/a.html', 'prototypes/sub/../../a.html', '/prototypes/../../a.html', 'src/login.html', 42, null]) {
       expect(prototypePath(value)).toBeNull()
     }
   })
@@ -91,6 +100,8 @@ describe('prototype files', () => {
       ['prototypes/raiz.html', 4_000_000],
       ['web/prototypes/caixa.html', 3_000_000],
       ['apps/admin/prototypes/painel.html', 2_000_000],
+      ['web/prototypes/fechamento/dre.html', 1_500_000],
+      ['web/prototypes/node_modules/lib/z.html', 1_000_000],
       // Out of reach: too deep, in a build folder, in a hidden one.
       ['a/b/c/d/prototypes/fundo.html', 1_000_000],
       ['node_modules/pacote/prototypes/x.html', 1_000_000],
@@ -108,7 +119,8 @@ describe('prototype files', () => {
       screens: [
         { path: 'prototypes/raiz.html', modified: 4_000_000, design: 'DESIGN.md' },
         { path: 'web/prototypes/caixa.html', modified: 3_000_000, design: 'web/DESIGN.md' },
-        { path: 'apps/admin/prototypes/painel.html', modified: 2_000_000, design: 'DESIGN.md' }
+        { path: 'apps/admin/prototypes/painel.html', modified: 2_000_000, design: 'DESIGN.md' },
+        { path: 'web/prototypes/fechamento/dre.html', modified: 1_500_000, design: 'web/DESIGN.md' }
       ],
       designMd: true
     })

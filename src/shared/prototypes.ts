@@ -35,13 +35,27 @@ export interface PrototypeListing {
 export function prototypePath(requested: unknown): string | null {
   if (typeof requested !== 'string') return null
   const parts = requested.trim().replace(/\\/g, '/').split('/').filter((part) => part && part !== '.')
-  if (parts.length < 2 || parts.at(-2) !== PROTOTYPES_DIR || parts.some((part) => part === '..')) return null
+  const at = parts.indexOf(PROTOTYPES_DIR)
+  if (at < 0 || at > parts.length - 2 || parts.some((part) => part === '..')) return null
   return /^[^/]+\.html?$/i.test(parts.at(-1)!) ? parts.join('/') : null
 }
 
 /** The folder that holds the screen's `prototypes/`: '' for the project, `web` for `web/prototypes/a.html`. */
 export function prototypeRoot(path: string): string {
-  return path.split('/').slice(0, -2).join('/')
+  const parts = path.split('/')
+  return parts.slice(0, parts.indexOf(PROTOTYPES_DIR)).join('/')
+}
+
+/** The screen inside its `prototypes/`, subfolders included: `fechamento/dre.html` for `web/prototypes/fechamento/dre.html`. */
+export function prototypeInner(path: string): string {
+  const parts = path.split('/')
+  return parts.slice(parts.indexOf(PROTOTYPES_DIR) + 1).join('/')
+}
+
+/** What to show beside the name: the folders around it, or nothing for a screen right in the project's `prototypes/`. */
+export function prototypePlace(path: string): string {
+  const folder = path.slice(0, Math.max(0, path.lastIndexOf('/')))
+  return folder === PROTOTYPES_DIR ? '' : folder
 }
 
 /** The screen's name as people say it: `prototypes/tela-login.html` is "tela-login". */

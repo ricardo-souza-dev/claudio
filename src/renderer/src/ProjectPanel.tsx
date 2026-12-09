@@ -1,6 +1,7 @@
-import { ArrowDown, ArrowDownToLine, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FileCode, FileDiff, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
+import { prototypePath } from '../../shared/prototypes'
 import { ActivityTab } from './ActivityTab'
 import { CHECK_TEXT, CheckIcon, CiSection, GitHubContext, IssuesSection } from './GitHubSections'
 import { Section } from './PanelSection'
@@ -175,11 +176,11 @@ export function Viewer({ threadId, viewing: requested, onClose }: { threadId: st
 /** Opens the block of a repository in this project. False when it isn't one of them. */
 const RepoJumpContext = createContext<(path: string) => boolean>(() => false)
 
-function ChangeRow({ file, staged, onOpen, onAct }: { file: GitFile; staged: boolean; onOpen(): void; onAct(action: GitAction): void }) {
+function ChangeRow({ file, staged, onOpen, onPreview, onAct }: { file: GitFile; staged: boolean; onOpen(): void; /** A screen in prototypes/: the click opens it in the simulator, and the diff moves to a button. */ onPreview?(): void; onAct(action: GitAction): void }) {
   const [confirming, setConfirming] = useState(false)
   return (
     <li className={`git-file${file.submodule ? ' submodule' : ''}`} onMouseLeave={() => setConfirming(false)}>
-      <button className="git-file-open" onClick={onOpen}>
+      <button className="git-file-open" title={onPreview ? `Abrir ${file.path} no simulador` : undefined} onClick={onPreview ?? onOpen}>
         {file.submodule ? (
           <>
           <FolderIcon name={file.path} open={false} repository />
@@ -196,6 +197,11 @@ function ChangeRow({ file, staged, onOpen, onAct }: { file: GitFile; staged: boo
         )}
       </button>
       <span className="git-file-actions">
+        {onPreview && (
+          <button className="icon-button" aria-label={`Ver alterações em ${file.path}`} title="Ver alterações" onClick={onOpen}>
+            <FileDiff size={12} />
+          </button>
+        )}
         {/* In a conflict, "discard" would silently pick a side, or delete a file both sides created. */}
         {!staged &&
           !file.submodule &&
@@ -828,6 +834,12 @@ function GitTab({
     if (file.submodule && jump(repo ? `${repo}/${file.path}` : file.path)) return
     onView({ kind: 'diff', repo, path: file.path, staged: isStaged })
   }
+  // A screen in prototypes/ is looked at, not read: it opens in the same simulator as the Design tab.
+  const preview = (file: GitFile): (() => void) | undefined => {
+    const project = repo ? `${repo}/${file.path}` : file.path
+    if (file.submodule || file.conflicted || file.index === 'D' || file.worktree === 'D' || !prototypePath(project)) return undefined
+    return () => void api.project.openPrototype(threadId, project).then(() => setProblem(null), (error: unknown) => setProblem(remoteErrorMessage(error)))
+  }
 
   return (
     <div className="git-workspace">
@@ -942,7 +954,7 @@ function GitTab({
         <Section title="Preparadas" count={staged.length} actions={<button className="panel-link" onClick={() => void act({ type: 'unstage', paths: staged.map((file) => file.path) })}>Tirar todas</button>}>
           <ul className="git-files">
             {staged.map((file) => (
-              <ChangeRow key={file.path} file={file} staged onOpen={() => open(file, true)} onAct={(action) => void act(action)} />
+              <ChangeRow key={file.path} file={file} staged onOpen={() => open(file, true)} onPreview={preview(file)} onAct={(action) => void act(action)} />
             ))}
           </ul>
         </Section>
@@ -967,7 +979,7 @@ function GitTab({
         ) : (
           <ul className="git-files">
             {changed.map((file) => (
-              <ChangeRow key={file.path} file={file} staged={false} onOpen={() => open(file, false)} onAct={(action) => void act(action)} />
+              <ChangeRow key={file.path} file={file} staged={false} onOpen={() => open(file, false)} onPreview={preview(file)} onAct={(action) => void act(action)} />
             ))}
           </ul>
         )}
@@ -1088,16 +1100,22 @@ function buildTree(paths: string[]): TreeNode[] {
 interface ScriptActions {
   launching: boolean
   onRunScript(path: string): void
+  /** The code of a file whose click does something else: a screen in prototypes/ opens in the simulator. */
+  onSource(path: string): void
 }
 
-function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScript }: ScriptActions & { path: string; depth: number; code?: string; filtered?: boolean; onFile(path: string): void }) {
+function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScript, onSource }: ScriptActions & { path: string; depth: number; code?: string; filtered?: boolean; onFile(path: string): void }) {
+  const screen = prototypePath(path) !== null
   return (
     <div className="tree-file-row">
-      <button className="tree-row" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }} onClick={() => onFile(path)}>
+      <button className="tree-row" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }} title={screen ? `Abrir ${path} no simulador` : undefined} onClick={() => onFile(path)}>
         <FileIcon path={path} />
         {filtered ? <FileLabel path={path} /> : <span className={`tree-name${code ? ' changed' : ''}`}>{path.split('/').at(-1)}</span>}
         {code && <StatusBadge code={code} />}
       </button>
+      {screen && <button className="tree-run" aria-label={`Ver o código de ${path}`} title="Ver o código" onClick={() => onSource(path)}>
+        <FileCode size={12} aria-hidden />
+      </button>}
       {/\.ps1$/i.test(path) && <button className="tree-run" aria-label={`Executar ${path} no terminal`} title="Executar em um novo terminal PowerShell (sem sandbox)" disabled={launching} onClick={() => onRunScript(path)}>
         <Play size={12} aria-hidden />
       </button>}
@@ -1105,7 +1123,7 @@ function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScri
   )
 }
 
-function TreeRows({ nodes, depth, codes, repos, open, onToggle, onFile, launching, onRunScript }: ScriptActions & { nodes: TreeNode[]; depth: number; codes: Map<string, string>; repos: Set<string>; open: Set<string>; onToggle(path: string): void; onFile(path: string): void }) {
+function TreeRows({ nodes, depth, codes, repos, open, onToggle, onFile, launching, onRunScript, onSource }: ScriptActions & { nodes: TreeNode[]; depth: number; codes: Map<string, string>; repos: Set<string>; open: Set<string>; onToggle(path: string): void; onFile(path: string): void }) {
   return (
     <>
       {nodes.map((node) => {
@@ -1120,12 +1138,12 @@ function TreeRows({ nodes, depth, codes, repos, open, onToggle, onFile, launchin
                 <FolderIcon name={node.name} open={expanded} repository={repos.has(node.path)} />
                 <span className={`tree-name${changedInside ? ' changed' : ''}`}>{node.name}</span>
               </button>
-              {expanded && <TreeRows nodes={node.children} depth={depth + 1} codes={codes} repos={repos} open={open} onToggle={onToggle} onFile={onFile} launching={launching} onRunScript={onRunScript} />}
+              {expanded && <TreeRows nodes={node.children} depth={depth + 1} codes={codes} repos={repos} open={open} onToggle={onToggle} onFile={onFile} launching={launching} onRunScript={onRunScript} onSource={onSource} />}
             </div>
           )
         }
         return (
-          <FileTreeRow key={node.path} path={node.path} depth={depth} code={code} onFile={onFile} launching={launching} onRunScript={onRunScript} />
+          <FileTreeRow key={node.path} path={node.path} depth={depth} code={code} onFile={onFile} launching={launching} onRunScript={onRunScript} onSource={onSource} />
         )
       })}
     </>
@@ -1185,7 +1203,13 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
   const tree = useMemo(() => buildTree(Object.values(directories).flat()), [directories])
   const terms = filter.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = terms.length > 0 ? (paths ?? []).filter((path) => terms.every((term) => path.toLowerCase().includes(term))) : null
-  const openFile = (path: string): void => onView({ kind: 'file', path })
+  const showSource = (path: string): void => onView({ kind: 'file', path })
+  // A screen in prototypes/ opens in the same simulator as the Design tab; its code is one button away.
+  const openFile = (path: string): void => {
+    if (!prototypePath(path)) return showSource(path)
+    setLaunchError(null)
+    api.project.openPrototype(threadId, path).catch((error: unknown) => setLaunchError(remoteErrorMessage(error)))
+  }
 
   return (
     <>
@@ -1197,7 +1221,7 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
             <p className="panel-empty">Nenhum arquivo com “{filter}”.</p>
           ) : (
             matches.map((path) => (
-              <FileTreeRow key={path} path={path} depth={0} code={codes.get(path)} filtered onFile={openFile} launching={launching} onRunScript={(path) => void runScript(path)} />
+              <FileTreeRow key={path} path={path} depth={0} code={codes.get(path)} filtered onFile={openFile} launching={launching} onRunScript={(path) => void runScript(path)} onSource={showSource} />
             ))
           )
         ) : (
@@ -1210,6 +1234,7 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
             onFile={openFile}
             launching={launching}
             onRunScript={(path) => void runScript(path)}
+            onSource={showSource}
             onToggle={(path) => {
               if (!directories[path]) void api.project.directory(threadId, path)
                 .then((entries) => setDirectories((current) => ({ ...current, [path]: entries })))
