@@ -50,12 +50,29 @@ interface HastNode {
   type: string
   tagName?: string
   value?: string
-  properties?: { href?: unknown; dataFileCard?: unknown }
+  properties?: { href?: unknown; dataFileCard?: unknown; dataFilePath?: unknown }
   children?: HastNode[]
 }
 
 function isFileLink(node: HastNode): boolean {
   return node.tagName === 'a' && typeof node.properties?.href === 'string' && localPath(node.properties.href) !== null
+}
+
+// One path with a file extension and no spaces, maybe absolute: `docs/report.pdf`, `C:\proj\a.ts`.
+const PATH_LIKE = /^(?:[A-Za-z]:[\\/]|\.{0,2}[\\/])?(?:[^\s\\/:*?"<>|`]+[\\/])*[^\s\\/:*?"<>|`]+\.[A-Za-z0-9]{1,10}$/
+
+/**
+ * Inline code that may name a project file. Models often write a file as `code` instead of a link;
+ * whether it really is a file is only known once the main process looks (CodePath).
+ */
+function codePath(node: HastNode): string | null {
+  if (node.tagName !== 'code' || node.children?.length !== 1 || node.children[0].type !== 'text') return null
+  const text = node.children[0].value?.trim() ?? ''
+  return text.length <= 500 && PATH_LIKE.test(text) ? text : null
+}
+
+function isPathCode(node: HastNode): boolean {
+  return typeof node.properties?.dataFilePath === 'string'
 }
 
 function linksToFile(node: HastNode): boolean {
@@ -70,7 +87,7 @@ function loneFileLink(paragraph: HastNode): HastNode | null {
   let found: HastNode | null = null
   const visit = (node: HastNode): boolean => {
     if (node.type === 'text') return ONLY_DECORATION.test(node.value ?? '')
-    if (isFileLink(node)) {
+    if (isFileLink(node) || isPathCode(node)) {
       if (found) return false
       found = node
       return true
@@ -86,6 +103,13 @@ function loneFileLink(paragraph: HastNode): HastNode | null {
  * Models often put an emoji like 📄 before a file link, and both already show the file's icon.
  */
 function markFileLinks() {
+  // Code blocks and code already inside a link stay as they are.
+  const markPaths = (node: HastNode): void => {
+    if (node.tagName === 'pre' || node.tagName === 'a') return
+    const path = codePath(node)
+    if (path) node.properties = { ...node.properties, dataFilePath: path }
+    node.children?.forEach(markPaths)
+  }
   const visit = (node: HastNode): void => {
     if (node.tagName === 'p') {
       const lone = loneFileLink(node)
@@ -97,7 +121,10 @@ function markFileLinks() {
       visit(child)
     })
   }
-  return (tree: HastNode): void => visit(tree)
+  return (tree: HastNode): void => {
+    markPaths(tree)
+    visit(tree)
+  }
 }
 
 const fileLinkPlugins = [markFileLinks]
