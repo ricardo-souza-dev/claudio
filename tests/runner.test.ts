@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { ApprovalDecision, ApprovalRequest, ModelInfo, ModelRef, PermissionMode, Thread, UniEvent } from '../src/shared/types'
-import { MAX_CHECK_ROUNDS, Runner, type RunnerDeps } from '../src/main/agent/runner'
+import { errorSignature, MAX_CHECK_ROUNDS, REPEATED_ERROR_LIMIT, repeatedErrorNote, Runner, type RunnerDeps } from '../src/main/agent/runner'
 import { createAdapter } from '../src/main/providers/catalog'
 import { textOf } from '../src/main/providers/history'
-import type { ProviderConnection } from '../src/main/providers/types'
+import type { ProviderAdapter, ProviderConnection } from '../src/main/providers/types'
 import { runCommand, workspaceTools } from '../src/main/tools/builtin'
 import { startMockLlm, type MockLlm } from './fixtures/mock-llm'
 
@@ -680,3 +680,37 @@ describe('interrupções e falhas', () => {
   })
 })
 
+
+describe('erros repetidos', () => {
+  const parseError = (command: string, column: number) =>
+    `No linha:2 caractere:${column}\n+ ${command}\n+   ~~\nO token '&&' não é um separador de instruções válido nesta versão.\n    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException\n    + FullyQualifiedErrorId : InvalidEndOfLine\nCódigo de saída: 1`
+
+  it('sees the same PowerShell error in different commands as one, and different errors apart', () => {
+    const first = errorSignature('run_command', parseError('cd C:\\proj && ls', 47))
+    const second = errorSignature('run_command', parseError('cd C:\\proj\\dist && node main.js', 68))
+    expect(first).toBe(second)
+    expect(errorSignature('run_command', "tail : O termo 'tail' não é reconhecido como nome de cmdlet")).not.toBe(first)
+    expect(errorSignature('read_file', parseError('x', 1))).not.toBe(first)
+  })
+
+  it('tells the model to change course from the third time the same error comes back', async () => {
+    let turn = 0
+    const adapter: ProviderAdapter = {
+      listModels: async () => [],
+      stream: async () => {
+        turn++
+        return turn <= 3
+          ? { parts: [{ type: 'tool_call', id: `c${turn}`, name: 'read_file', input: { path: `falta-${turn}.txt` } }], stop: 'tool_use' }
+          : { parts: [{ type: 'text', text: 'Desisti.' }], stop: 'end' }
+      }
+    }
+    const h = harness('allow', true, { resolveModel: async (ref) => ({ adapter, info: info(ref) }) })
+    const thread = newThread()
+    await h.runner.send(thread, agent(thread, 'leia os arquivos', COMPAT))
+    const results = thread.messages.flatMap((message) => message.parts).filter((part) => part.type === 'tool_result')
+    expect(results).toHaveLength(3)
+    expect(results.every((part) => part.isError)).toBe(true)
+    expect(results.slice(0, 2).some((part) => part.content.includes('[Claudio:'))).toBe(false)
+    expect(results[2].content).toContain(repeatedErrorNote(REPEATED_ERROR_LIMIT))
+  })
+})

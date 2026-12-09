@@ -77,6 +77,10 @@ function plan(lastUserText: string, hasToolResult: boolean, label: string, conte
       text: 'Texto em **negrito** com `código`.\n\n<img src=x onerror="window.__injetado=1">\n\n![rastreador](http://127.0.0.1:9/pixel.png)\n\n[um link](https://example.com)\n\n```ts\nconst a = 1\n```\n\n| Coluna | Valor |\n|---|---|\n| a | 1 |'
     }
   }
+  if (lastUserText.includes('caminhos-em-codigo')) {
+    // Files written as code, as models often do instead of a link: only the one that exists opens.
+    return { kind: 'text', text: 'Gerei `docs/relatorio.pdf`, mas `nao-existe.pdf` ficou de fora.\n\n`docs/relatorio.pdf`' }
+  }
   if (lastUserText.includes('pergunta-sim-nao')) return { kind: 'text', text: 'Revisei o deploy de ontem e está tudo no ar. Quer que eu olhe os logs da task também?' }
   if (lastUserText.includes('falhe')) return { kind: 'fail', text: '' }
   if (lastUserText.includes('recuse')) return { kind: 'refuse', text: '' }

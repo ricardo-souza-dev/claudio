@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ModelInfo } from '../src/shared/types'
-import { buildSystemPrompt, instructionText, MAX_INSTRUCTION_CHARS } from '../src/main/agent/context'
-import { describeProject, resolveProjectRoot, withoutCredentials } from '../src/main/project'
+import { buildSystemPrompt, FILE_LINK_GUIDE, instructionText, MAX_INSTRUCTION_CHARS } from '../src/main/agent/context'
+import { describeProject, existingFiles, resolveProjectRoot, withoutCredentials } from '../src/main/project'
 import { buildAnthropicRequest } from '../src/main/providers/anthropic'
 import { buildResponsesRequest, usageOf } from '../src/main/providers/openai-responses'
 import { createAdapter } from '../src/main/providers/catalog'
@@ -192,6 +192,18 @@ describe('projeto', () => {
     expect(system).toContain(`<project name="${path.basename(root)}">`)
     // Independent calls in one turn save a round trip each.
     expect(system).toContain('make them together in one turn')
+    // Files the user should open come as links, which the screen turns into cards.
+    expect(system).toContain(FILE_LINK_GUIDE)
+    expect((await buildSystemPrompt(null, '')).system).not.toContain(FILE_LINK_GUIDE)
+  })
+
+  it('tells which named paths are files inside the project', async () => {
+    await mkdir(path.join(root, 'docs'), { recursive: true })
+    await writeFile(path.join(root, 'docs', 'relatorio.pdf'), '%PDF-1.4')
+    const outside = path.join(path.dirname(root), 'fora.txt')
+    const found = await existingFiles(root, ['docs/relatorio.pdf', path.join(root, 'docs', 'relatorio.pdf'), 'docs', 'nao-existe.pdf', '../fora.txt', outside, 42, ''])
+    expect(found).toEqual(['docs/relatorio.pdf', path.join(root, 'docs', 'relatorio.pdf')])
+    expect(await existingFiles(root, 'docs/relatorio.pdf')).toEqual([])
   })
 
   it('sends the same instructions once when two files hold them', async () => {

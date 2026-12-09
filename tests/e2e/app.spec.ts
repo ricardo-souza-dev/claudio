@@ -641,6 +641,27 @@ test('one thread through four providers, with markdown rendered safely', async (
   await again.app.close()
 })
 
+test('a project file written as code opens like a link, and alone in its paragraph becomes a card', async () => {
+  await seedProviders()
+  await mkdir(path.join(workspace, 'docs'), { recursive: true })
+  await writeFile(path.join(workspace, 'docs', 'relatorio.pdf'), '%PDF-1.4')
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'chat-mock')
+  await send(page, 'Mostre caminhos-em-codigo.')
+  await idle(page)
+
+  const answer = page.locator('.markdown').last()
+  await expect(answer.locator('.file-inline', { hasText: 'docs/relatorio.pdf' })).toHaveCount(1, { timeout: 15_000 })
+  await expect(answer.locator('.file-link .file-link-name')).toHaveText('relatorio.pdf')
+  // A path that isn't a file in the project stays plain code.
+  await expect(answer.locator('code', { hasText: 'nao-existe.pdf' })).toHaveCount(1)
+  await expect(answer.locator('.file-inline', { hasText: 'nao-existe.pdf' })).toHaveCount(0)
+
+  expect(problems).toEqual([])
+  await app.close()
+})
+
 test('agent: asks before acting, edits files, runs commands, and can be interrupted', async () => {
   await seedProviders()
   await writeFile(path.join(workspace, 'AGENTS.md'), 'Sempre escreva testes.')
