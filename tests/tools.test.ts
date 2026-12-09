@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ModelInfo } from '../src/shared/types'
-import { buildSystemPrompt, FILE_LINK_GUIDE, instructionText, MAX_INSTRUCTION_CHARS } from '../src/main/agent/context'
+import { buildSystemPrompt, FILE_LINK_GUIDE, instructionText, LANGUAGE_GUIDE, MAX_INSTRUCTION_CHARS } from '../src/main/agent/context'
 import { describeProject, existingFiles, resolveProjectRoot, withoutCredentials } from '../src/main/project'
 import { buildAnthropicRequest } from '../src/main/providers/anthropic'
 import { buildResponsesRequest, usageOf } from '../src/main/providers/openai-responses'
@@ -195,6 +195,15 @@ describe('projeto', () => {
     // Files the user should open come as links, which the screen turns into cards.
     expect(system).toContain(FILE_LINK_GUIDE)
     expect((await buildSystemPrompt(null, '')).system).not.toContain(FILE_LINK_GUIDE)
+  })
+
+  it('keeps every reply in the user’s language, with or without a project', async () => {
+    // English tool output and app notes must not pull a reply into English halfway through.
+    expect((await buildSystemPrompt(root, '')).system).toContain(LANGUAGE_GUIDE)
+    expect((await buildSystemPrompt(null, '')).system).toContain(LANGUAGE_GUIDE)
+    expect(LANGUAGE_GUIDE).toContain('headings, tables and lists included')
+    expect(LANGUAGE_GUIDE).toContain('[Claudio: …], [Claudio mode: …]')
+    expect(LANGUAGE_GUIDE).toContain('Brazilian Portuguese')
   })
 
   it('tells which named paths are files inside the project', async () => {
