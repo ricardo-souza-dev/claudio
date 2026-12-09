@@ -1,6 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { PROTOTYPES_DIR, type PrototypeListing } from '../shared/prototypes'
+import type { RepoRef } from '../shared/types'
 import { resolveInside } from './tools/builtin'
 
 /** Served only to the preview window, which only ever loads prototypes. */
@@ -49,22 +50,41 @@ export function previewType(file: string): string | null {
   return TYPES[path.extname(file).toLowerCase()] ?? null
 }
 
-/** The screens in `prototypes/`, newest first, and whether the project has a DESIGN.md. */
-export async function listPrototypes(workspace: string): Promise<PrototypeListing> {
-  const folder = path.join(workspace, PROTOTYPES_DIR)
-  const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
-  const screens = await Promise.all(
-    entries
-      // A link could point anywhere; the window would refuse to serve it anyway.
-      .filter((entry) => entry.isFile() && /\.html?$/i.test(entry.name))
-      .map(async (entry) => {
-        const info = await stat(path.join(folder, entry.name)).catch(() => null)
-        return info ? { path: `${PROTOTYPES_DIR}/${entry.name}`, modified: Math.floor(info.mtimeMs / 1000) } : null
-      })
+const isFile = async (file: string): Promise<boolean> => (await stat(file).catch(() => null))?.isFile() ?? false
+
+/**
+ * The folders whose `prototypes/` hold screens: the project, and each repository inside it
+ * (submodules and nested clones, as `discoverRepositories` finds them). Worktrees stay out:
+ * they are another copy of a repository already listed.
+ */
+export function prototypeRoots(repos: RepoRef[]): string[] {
+  return ['', ...repos.filter((repo) => repo.path && !repo.worktree).map((repo) => repo.path)]
+}
+
+/** The screens in each root's `prototypes/`, newest first, and whether the project has a DESIGN.md. */
+export async function listPrototypes(workspace: string, roots: string[] = ['']): Promise<PrototypeListing> {
+  const designMd = await isFile(path.join(workspace, 'DESIGN.md'))
+  const lists = await Promise.all(
+    [...new Set(roots)].map(async (root) => {
+      const folder = path.join(workspace, root, PROTOTYPES_DIR)
+      const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
+      const screens = entries
+        // A link could point anywhere; the window would refuse to serve it anyway.
+        .filter((entry) => entry.isFile() && /\.html?$/i.test(entry.name))
+      if (screens.length === 0) return []
+      const own = root ? `${root}/DESIGN.md` : 'DESIGN.md'
+      const design = root && (await isFile(path.join(workspace, root, 'DESIGN.md'))) ? own : designMd ? 'DESIGN.md' : null
+      return Promise.all(
+        screens.map(async (entry) => {
+          const info = await stat(path.join(folder, entry.name)).catch(() => null)
+          const prefix = root ? `${root}/${PROTOTYPES_DIR}` : PROTOTYPES_DIR
+          return info ? { path: `${prefix}/${entry.name}`, modified: Math.floor(info.mtimeMs / 1000), design } : null
+        })
+      )
+    })
   )
-  const designMd = (await stat(path.join(workspace, 'DESIGN.md')).catch(() => null))?.isFile() ?? false
   return {
-    screens: screens.filter((entry) => entry !== null).sort((a, b) => b.modified - a.modified || a.path.localeCompare(b.path)),
+    screens: lists.flat().filter((entry) => entry !== null).sort((a, b) => b.modified - a.modified || a.path.localeCompare(b.path)),
     designMd
   }
 }

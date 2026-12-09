@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildSystemPrompt, PROTOTYPE_GUIDE } from '../src/main/agent/context'
-import { allowedPreviewUrl, listPrototypes, PREVIEW_SCHEME, previewType, resolvePreviewRequest } from '../src/main/prototypes'
-import { implementRequest, prototypeName, prototypePath } from '../src/shared/prototypes'
+import { allowedPreviewUrl, listPrototypes, PREVIEW_SCHEME, previewType, prototypeRoots, resolvePreviewRequest } from '../src/main/prototypes'
+import { implementRequest, prototypeName, prototypePath, prototypeRoot } from '../src/shared/prototypes'
 
 describe('prototypePath', () => {
   it('accepts the shapes models write for a screen in prototypes/', () => {
@@ -13,21 +13,30 @@ describe('prototypePath', () => {
     expect(prototypePath('prototypes\\Painel.HTM')).toBe('prototypes/Painel.HTM')
   })
 
+  it('accepts prototypes/ of a repository inside the project, and says which folder holds it', () => {
+    expect(prototypePath('web/prototypes/login.html')).toBe('web/prototypes/login.html')
+    expect(prototypePath('.\\apps\\web\\prototypes\\login.html')).toBe('apps/web/prototypes/login.html')
+    expect(prototypeRoot('apps/web/prototypes/login.html')).toBe('apps/web')
+    expect(prototypeRoot('prototypes/login.html')).toBe('')
+  })
+
   it('refuses anything else', () => {
-    for (const value of ['login.html', 'prototypes/login.css', 'prototypes/sub/login.html', 'prototypes/../x.html', 'src/prototypes/a.html', '/prototypes/../../a.html', 42, null]) {
+    for (const value of ['login.html', 'prototypes/login.css', 'prototypes/sub/login.html', 'prototypes/../x.html', 'web/../prototypes/a.html', '/prototypes/../../a.html', 42, null]) {
       expect(prototypePath(value)).toBeNull()
     }
   })
 
   it('names the screen without folder and extension', () => {
     expect(prototypeName('prototypes/tela-login.html')).toBe('tela-login')
+    expect(prototypeName('web/prototypes/tela-login.html')).toBe('tela-login')
   })
 })
 
 describe('implementRequest', () => {
-  it('mentions DESIGN.md only when the project has it', () => {
-    expect(implementRequest('prototypes/a.html', true)).toContain('prototypes/a.html e o DESIGN.md')
-    expect(implementRequest('prototypes/a.html', false)).not.toContain('DESIGN.md')
+  it('mentions the DESIGN.md that applies, only when there is one', () => {
+    expect(implementRequest('prototypes/a.html', 'DESIGN.md')).toContain('prototypes/a.html e o DESIGN.md')
+    expect(implementRequest('web/prototypes/a.html', 'web/DESIGN.md')).toContain('web/prototypes/a.html e o web/DESIGN.md')
+    expect(implementRequest('prototypes/a.html', null)).not.toContain('DESIGN.md')
   })
 })
 
@@ -70,10 +79,37 @@ describe('prototype files', () => {
     await writeFile(path.join(workspace, 'DESIGN.md'), '# Design')
     expect(await listPrototypes(workspace)).toEqual({
       screens: [
-        { path: 'prototypes/nova.html', modified: 2_000_000 },
-        { path: 'prototypes/antiga.html', modified: 1_000_000 }
+        { path: 'prototypes/nova.html', modified: 2_000_000, design: 'DESIGN.md' },
+        { path: 'prototypes/antiga.html', modified: 1_000_000, design: 'DESIGN.md' }
       ],
       designMd: true
+    })
+  })
+
+  it('lists the screens of repositories inside the project, each with the DESIGN.md that applies', async () => {
+    for (const folder of ['prototypes', 'web/prototypes', 'api/prototypes', 'web-wt/prototypes']) await mkdir(path.join(workspace, folder), { recursive: true })
+    await writeFile(path.join(workspace, 'prototypes', 'raiz.html'), '<p>raiz</p>')
+    await writeFile(path.join(workspace, 'web', 'prototypes', 'caixa.html'), '<p>web</p>')
+    await writeFile(path.join(workspace, 'api', 'prototypes', 'painel.html'), '<p>api</p>')
+    await writeFile(path.join(workspace, 'web-wt', 'prototypes', 'caixa.html'), '<p>cópia</p>')
+    await writeFile(path.join(workspace, 'web', 'DESIGN.md'), '# Web')
+    await utimes(path.join(workspace, 'prototypes', 'raiz.html'), 3_000_000, 3_000_000)
+    await utimes(path.join(workspace, 'web', 'prototypes', 'caixa.html'), 2_000_000, 2_000_000)
+    await utimes(path.join(workspace, 'api', 'prototypes', 'painel.html'), 1_000_000, 1_000_000)
+    const roots = prototypeRoots([
+      { path: '', name: 'raiz', kind: 'root' },
+      { path: 'web', name: 'web', kind: 'submodule' },
+      { path: 'api', name: 'api', kind: 'nested' },
+      { path: 'web-wt', name: 'web-wt', kind: 'nested', worktree: true, worktreeOf: 'web' }
+    ])
+    expect(roots).toEqual(['', 'web', 'api'])
+    expect(await listPrototypes(workspace, roots)).toEqual({
+      screens: [
+        { path: 'prototypes/raiz.html', modified: 3_000_000, design: null },
+        { path: 'web/prototypes/caixa.html', modified: 2_000_000, design: 'web/DESIGN.md' },
+        { path: 'api/prototypes/painel.html', modified: 1_000_000, design: null }
+      ],
+      designMd: false
     })
   })
 

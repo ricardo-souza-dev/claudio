@@ -497,6 +497,16 @@ button:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The repository the screen belongs to, like the folder beside a changed file. */
+.design-repo {
+  flex: 0 10 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 11.5px var(--mono);
+  color: var(--ink-3);
+}
 .design-time {
   flex: none;
   margin-left: auto;

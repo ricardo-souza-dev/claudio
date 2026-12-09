@@ -3,7 +3,7 @@ import { watch, type FSWatcher } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { BrowserWindow, ipcMain, protocol, screen, session, WebContentsView, type Session, type WebContents } from 'electron'
-import { PROTOTYPE_WIDTHS, PROTOTYPES_DIR, prototypePath } from '../shared/prototypes'
+import { PROTOTYPE_WIDTHS, PROTOTYPES_DIR, prototypePath, prototypeRoot } from '../shared/prototypes'
 import { BAR_HEIGHT, barHtml } from './prototype-bar'
 import { allowedPreviewUrl, PREVIEW_CSP, PREVIEW_SCHEME, previewType, resolvePreviewRequest } from './prototypes'
 import { resolveInside } from './tools/builtin'
@@ -140,8 +140,10 @@ function lockDown(contents: WebContents): void {
 export async function openPrototype(threadId: string, workspace: string, requested: string, options: PreviewOptions): Promise<void> {
   const project = prototypePath(requested)
   if (!project) throw new Error('Só arquivos .html dentro de prototypes/ abrem como protótipo.')
-  const folder = await resolveInside(workspace, PROTOTYPES_DIR).then((dir) => realpath(dir)).catch(() => null)
-  if (!folder) throw new Error('Este projeto não tem a pasta prototypes/.')
+  const root = prototypeRoot(project)
+  const where = root ? `${root}/${PROTOTYPES_DIR}` : PROTOTYPES_DIR
+  const folder = await resolveInside(workspace, where).then((dir) => realpath(dir)).catch(() => null)
+  if (!folder) throw new Error(`Este projeto não tem a pasta ${where}/.`)
   const name = path.basename(project)
   const file = await resolvePreviewRequest(folder, `/${encodeURIComponent(name)}`)
   if (!file) throw new Error('O protótipo não existe mais.')

@@ -967,6 +967,15 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
 
     const panel = page.getByRole('complementary', { name: /^Projeto/ })
     await panel.getByRole('tab', { name: 'Design' }).click()
+    await page.waitForTimeout(4000)
+    console.log('DEBUG main', await Promise.race([app.evaluate(() => 'responde'), new Promise((r) => setTimeout(() => r('travado'), 3000))]))
+    console.log('DEBUG ipc', await page.evaluate(async () => {
+      const uni = (window as unknown as { uni: any }).uni
+      const threads = await uni.threads.list()
+      const id = threads[0]?.id
+      const timed = (p: Promise<unknown>) => Promise.race([p.then((v) => JSON.stringify(v).slice(0, 300), (e) => `erro: ${e}`), new Promise((r) => setTimeout(() => r('pendente'), 3000))])
+      return JSON.stringify({ id, workspace: threads[0]?.workspace, repos: await timed(uni.project.repos(id)), prototypes: await timed(uni.project.prototypes(id)) })
+    }))
     await expect(panel.getByText(/Nenhuma tela em/)).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Criar design system' })).toBeVisible()
 
@@ -1843,6 +1852,19 @@ test('a project with several repositories: each one with its own branch and comm
   expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Muda o web')
   expect(inRepo(api, 'log', '-1', '--format=%s')).toBe('Início de principal-api')
   await shot(page, '28-varios-repositorios')
+
+  // A repository's own prototypes/ shows in the Design tab, and the Git tab comes back as it was left.
+  await mkdir(path.join(web, 'prototypes'), { recursive: true })
+  await writeFile(path.join(web, 'prototypes', 'caixa.html'), '<p>caixa</p>')
+  await panel.getByRole('tab', { name: 'Design' }).click()
+  const screen = panel.getByRole('region', { name: 'Protótipos de tela' }).locator('.design-row')
+  await expect(screen).toHaveCount(1)
+  await expect(screen.locator('.design-name')).toHaveText('caixa')
+  await expect(screen.locator('.design-repo')).toHaveText('web')
+  await panel.getByRole('tab', { name: /Git/ }).click()
+  await expect(webBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'true')
+  await expect(apiBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+  await rm(path.join(web, 'prototypes'), { recursive: true, force: true })
 
   // Next to the branch, one click syncs. Here it sends the new commit.
   await expect(apiBlock.locator('.sync-button')).toHaveCount(0)

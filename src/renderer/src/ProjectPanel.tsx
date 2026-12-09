@@ -1333,6 +1333,8 @@ function RepoBlock({
   agentRunning,
   hidden = false,
   jump,
+  open,
+  onOpenChange,
   onStatus,
   onView,
   onAskAgent
@@ -1340,6 +1342,9 @@ function RepoBlock({
   threadId: string
   repo: RepoRef
   alone: boolean
+  /** Kept by the panel, so a repository stays open across a visit to another tab. */
+  open: boolean
+  onOpenChange(path: string, open: boolean): void
   refreshKey: number
   status: GitStatus | undefined
   commitModel: CommitModel | null
@@ -1352,13 +1357,13 @@ function RepoBlock({
   onView(viewing: Viewing): void
   onAskAgent?(text: string): void
 }) {
-  const [open, setOpen] = useState(repo.kind === 'root')
+  const setOpen = (next: boolean): void => onOpenChange(repo.path, next)
   const section = useRef<HTMLElement>(null)
   useEffect(() => {
     if (jump?.path !== repo.path) return
-    setOpen(true)
+    onOpenChange(repo.path, true)
     requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
-  }, [jump, repo.path])
+  }, [jump, repo.path, onOpenChange])
   const revision = useRef(0)
   const invalidate = useCallback(() => { revision.current++ }, [])
   const report = useCallback((next: GitStatus) => {
@@ -1561,6 +1566,11 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   // Once a repository showed up with work, or was opened from a submodule, it stays in place:
   // committing there must not fold it away from under the person.
   const pinned = useRef(new Set<string>())
+  // Which repositories are open lives here, not in each block: the Git tab unmounts on another tab.
+  const [openRepos, setOpenRepos] = useState<Record<string, boolean>>({})
+  const setRepoOpen = useCallback((path: string, open: boolean) => {
+    setOpenRepos((current) => (current[path] === open ? current : { ...current, [path]: open }))
+  }, [])
   const [pullingAll, setPullingAll] = useState(false)
   const [pullReport, setPullReport] = useState<PullAllReport | null>(null)
   // A pull that finishes after the project changed reports to nobody.
@@ -1570,6 +1580,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
     setShowClean(false)
     setFilter('')
     setJump(null)
+    setOpenRepos({})
     pullRound.current++
     setPullingAll(false)
     setPullReport(null)
@@ -1604,6 +1615,22 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   }
   const firstClean = folding ? orderedGroups.find(groupClean)?.repo : undefined
   const activeTab = hasGit || tab !== 'git' ? tab : 'files'
+  // Each tab comes back where it was left, scrolled as it was.
+  const body = useRef<HTMLDivElement>(null)
+  const scrolls = useRef<Partial<Record<typeof tab, number>>>({})
+  const switchTab = (next: typeof tab): void => {
+    if (next === activeTab) return
+    scrolls.current[activeTab] = body.current?.scrollTop ?? 0
+    // A jump already happened: coming back must not scroll to it again.
+    setJump(null)
+    setTab(next)
+  }
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = scrolls.current[activeTab] ?? 0
+  }, [activeTab])
+  useEffect(() => {
+    scrolls.current = {}
+  }, [threadId, workspace])
   const changes = repos.reduce((sum, repo) => sum + (statuses[repo.path]?.files.length ?? 0), 0)
   const missing = found?.uninitializedSubmodules ?? []
   const pullable = repos.filter((repo) => canPull(statuses[repo.path]))
@@ -1693,22 +1720,22 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
       {/* Own row: beside the window controls the header has no room for the tabs. */}
       <div className="panel-tabs" role="tablist">
         {hasGit && (
-          <button role="tab" aria-selected={activeTab === 'git'} className={activeTab === 'git' ? 'on' : ''} onClick={() => setTab('git')}>
+          <button role="tab" aria-selected={activeTab === 'git'} className={activeTab === 'git' ? 'on' : ''} onClick={() => switchTab('git')}>
             Git
             {changes > 0 && <span className="panel-count">{changes}</span>}
           </button>
         )}
-        <button role="tab" aria-selected={activeTab === 'files'} className={activeTab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
+        <button role="tab" aria-selected={activeTab === 'files'} className={activeTab === 'files' ? 'on' : ''} onClick={() => switchTab('files')}>
           Arquivos
         </button>
-        <button role="tab" aria-selected={activeTab === 'activity'} className={activeTab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>
+        <button role="tab" aria-selected={activeTab === 'activity'} className={activeTab === 'activity' ? 'on' : ''} onClick={() => switchTab('activity')}>
           Atividade
         </button>
-        <button role="tab" aria-selected={activeTab === 'design'} className={activeTab === 'design' ? 'on' : ''} onClick={() => setTab('design')}>
+        <button role="tab" aria-selected={activeTab === 'design'} className={activeTab === 'design' ? 'on' : ''} onClick={() => switchTab('design')}>
           Design
         </button>
       </div>
-      <div className="panel-body">
+      <div className="panel-body" ref={body}>
         {found && !hasGit && (
           <div className="no-git">
             <p>Este projeto não usa Git.</p>
@@ -1765,7 +1792,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           <RepoJumpContext.Provider value={jumpTo}>
             {ordered.flatMap((repo) => {
               const block = (
-                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} agentRunning={running} hidden={hiddenRepo(repo)} jump={jump} onStatus={reportStatus} onView={setViewing} onAskAgent={onAskAgent} />
+                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} agentRunning={running} hidden={hiddenRepo(repo)} jump={jump} open={openRepos[repo.path] ?? repo.kind === 'root'} onOpenChange={setRepoOpen} onStatus={reportStatus} onView={setViewing} onAskAgent={onAskAgent} />
               )
               if (repo !== firstClean) return [block]
               return [
