@@ -108,9 +108,13 @@ test('COM4 is a built-in provider and connects with the OpenAI-compatible protoc
   await app.close()
 })
 
-test('provider pickers curate OpenAI and Anthropic without restricting custom providers', async () => {
+test('provider pickers curate OpenAI, Anthropic and NVIDIA without restricting custom providers, and explain each model', async () => {
   await seedProviders()
   const allowed = ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.6']
+  const nvidia = [
+    'moonshotai/kimi-k3.1-pro', 'nvidia/nemotron-3-ultra-550b-a55b', 'mistralai/mistral-large-4-1t-a52b',
+    'nvidia/nemotron-3.5-super-vl-120b-a12b', 'thinkingmachines/inkling-2-small', 'z-ai/glm-5.3-flash', 'poolside/laguna-xs-2.1'
+  ]
   const anthropic = ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-haiku-4-5-20261001', 'claude-sonnet-4-6']
   const server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -119,6 +123,9 @@ test('provider pickers curate OpenAI and Anthropic without restricting custom pr
         data: [...anthropic, 'claude-opus-5', 'claude-sonnet-5-5-preview'].map((id) => ({ id, type: 'model', display_name: id, created_at: '2026-10-01T00:00:00Z' })),
         has_more: false
       }))
+    } else if (req.url?.startsWith('/nvidia/')) {
+      const others = ['google/gemma-3-4b-it', 'bigcode/starcoder2-15b', 'nvidia/cosmos-reason2-8b', 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/embed-qa-4']
+      res.end(JSON.stringify({ object: 'list', data: [...others, ...nvidia].map((id) => ({ id, object: 'model' })) }))
     } else {
       res.end(JSON.stringify({ data: [...allowed, 'gpt-6-sol', 'gpt-other', 'gpt-6-luna-preview'].map((id) => ({ id })) }))
     }
@@ -134,12 +141,14 @@ test('provider pickers curate OpenAI and Anthropic without restricting custom pr
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     settings.baseUrls.openai = `${url}/v1`
     settings.baseUrls.anthropic = `${url}/anthropic`
+    settings.baseUrls.nvidia = `${url}/nvidia/v1`
     await writeFile(settingsPath, JSON.stringify(settings))
     const { app, page } = await launch()
-    // Save only fake credentials; both providers point at the local test server.
+    // Save only fake credentials; the three providers point at the local test server.
     await page.evaluate(async () => {
       await window.uni.providers.setKey('openai', 'fake')
       await window.uni.providers.setKey('anthropic', 'fake')
+      await window.uni.providers.setKey('nvidia', 'fake')
     })
     await page.keyboard.press('Control+k')
     const dialog = page.getByRole('dialog')
@@ -160,6 +169,42 @@ test('provider pickers curate OpenAI and Anthropic without restricting custom pr
     }
     await expect(page.locator('.picker-row').filter({ hasText: 'preview' })).toHaveCount(0)
     await expect(dialog.getByText('claude-opus-5', { exact: true })).toHaveCount(0)
+
+    // NVIDIA: only the curated development models, with readable names, sorted by them.
+    await dialog.getByRole('textbox').fill('NVIDIA')
+    const rows = page.locator('.picker-row')
+    await expect(rows).toHaveCount(7)
+    await expect(rows.locator('.picker-label')).toHaveText([
+      'GLM-5.3 Flash', 'Inkling 2 Small', 'Kimi K3.1 Pro', 'Laguna XS 2.1', 'Mistral Large 4', 'Nemotron 3 Ultra', 'Nemotron 3.5 Super VL'
+    ])
+    for (const id of nvidia) await expect(rows.filter({ hasText: id })).toHaveCount(1)
+    for (const id of ['gemma', 'starcoder', 'cosmos', 'bolt', 'embed']) await expect(rows.filter({ hasText: id })).toHaveCount(0)
+
+    // Each row says what the model is best at; the one under the cursor is described below the list.
+    const laguna = rows.filter({ hasText: 'Laguna XS 2.1' })
+    await expect(laguna.locator('.picker-best')).toHaveText('Edições e consertos rápidos de código, com respostas ágeis.')
+    const detail = dialog.locator('.picker-detail')
+    await expect(detail.locator('.picker-detail-name')).toHaveText('GLM-5.3 Flash')
+    await laguna.hover()
+    await expect(detail.locator('.picker-detail-name')).toHaveText('Laguna XS 2.1')
+    await expect(detail).toContainText('Modelo de programação compacto da Poolside')
+    await expect(detail).toContainText('Melhor para Edições e consertos rápidos de código')
+    await shot(page, 'seletor-nvidia')
+    await dialog.getByRole('textbox').press('ArrowUp')
+    await expect(detail.locator('.picker-detail-name')).toHaveText('Kimi K3.1 Pro')
+    await expect(detail).toContainText('Moonshot AI')
+
+    // The official OpenAI ids get names and descriptions too.
+    await dialog.getByRole('textbox').fill('gpt-6-luna')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.locator('.picker-label')).toHaveText('GPT-6 Luna')
+    await expect(detail).toContainText('O modelo mais barato da família GPT-6 da OpenAI.')
+
+    // A model Claudio has no description of shows what the catalog knows instead.
+    await dialog.getByRole('textbox').fill('chat-mock')
+    await expect(rows.first().locator('.picker-best')).toHaveText('usa ferramentas · não lê imagens · lançado em mar. de 2026')
+    await expect(detail).toContainText('O Claudio ainda não tem uma descrição deste modelo.')
+    await shot(page, 'seletor-com-descricoes')
     await app.close()
   } finally {
     server.closeAllConnections()

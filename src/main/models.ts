@@ -1,4 +1,5 @@
 import { modelKey, type ModelInfo, type ModelListing, type ModelRef, type ProviderTest } from '../shared/types'
+import { displayName } from '../shared/model-guide'
 import { defaultEfforts, type ModelFactsStore } from './model-facts'
 import { createAdapter } from './providers/catalog'
 import type { ProviderAdapter } from './providers/types'
@@ -39,7 +40,9 @@ export class ModelDirectory {
   /** A provider's own API wins; the public catalog fills in what it doesn't report. */
   private async enrich(listed: ModelInfo): Promise<ModelInfo> {
     const speed = this.settings.speedOf(listed)
-    const model = speed ? { ...listed, speed } : listed
+    // Providers that list bare ids (NVIDIA, OpenAI) get a readable name where Claudio knows one.
+    const label = displayName(listed.id, listed.label)
+    const model = { ...listed, label, ...(speed ? { speed } : {}) }
     // A price typed by hand wins over the catalog, which doesn't know every provider's models.
     const typed = this.settings.prefs().priceOverrides?.[modelKey(model)]
     const facts = this.facts.lookup(model.provider, model.id)

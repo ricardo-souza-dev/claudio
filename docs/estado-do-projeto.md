@@ -10,6 +10,8 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Troca de modelo no meio da conversa, com histórico, instruções e ferramentas preservados
 - Modelo automático ou manual, e força do modelo de Baixa a Máxima
 - Seletor que recomenda um modelo e mostra custo, força e tempo aproximados, com velocidade medida
+- Seletor que explica cada modelo: o que é e para que serve melhor, numa linha por modelo e num painel para o que está sob o cursor, com nomes legíveis para IDs crus (2026-12-09)
+- Lista curada da NVIDIA: 7 dos 33 modelos que a API lista, os mais fortes para programação (2026-12-09)
 - Perfis econômico, equilibrado e desempenho no modelo automático, e avisos antes de o contexto acabar
 - Modelos sem suporte a ferramentas continuam só com texto, com aviso
 
@@ -95,6 +97,24 @@ As execuções de v1.2.0, v1.2.1 e v1.2.2 das 20:59 de 2026-12-08 foram cancelad
 **Release 1.3.0, segunda e terceira tentativas (2026-12-09):** a segunda usou "Re-run jobs", que repete o commit antigo, e falhou igual. A terceira, no commit `bc1852d`, passou typecheck e testes de unidade no Windows e parou no e2e: o teste da prévia passou, mas fechar o app travou até o limite de 90 s, e o encerramento do worker também. O Playwright no Windows abre o Electron por `cmd.exe`, e os canais extras que ele passa ficam herdáveis no Electron, então todo processo que o app inicia os herda. O `npm run dev` deixado rodando ainda estava vivo quando o Electron saiu, porque o encerramento no Windows é feito por um processo auxiliar e a saída não o esperava, e segurava esses canais. Agora a saída do app espera os processos terminarem (com o limite de 5 s de cada um), com a janela já escondida, e o teste confere que o servidor caiu depois de fechar o app. No Linux o `SIGKILL` é imediato, por isso o problema não aparecia. A explicação dos canais é dedução pelo código do Playwright e do libuv, sem um Windows aqui para reproduzir.
 
 **Release 1.3.0 publicada (2026-12-09, execução 48320094739, commit `af140f9`):** no Windows, typecheck, testes de unidade, e2e (inclusive a prévia do app, os processos por `powershell.exe` e a nova checagem de que fechar o app derruba o servidor) e build passaram; o workflow criou a tag `v1.3.0` e publicou como versão normal. A release tem `Claudio-Setup-1.3.0-x64.exe` (140.465.073 bytes), o `.blockmap` e o `latest.yml` com versão 1.3.0 e o mesmo tamanho. A espera na saída resolveu o travamento no Windows; o mecanismo dos canais continua sendo dedução. Não verificado: instalar esse instalador e a atualização de uma 1.2.2 instalada para a 1.3.0.
+
+**Release 1.3.1 (2026-12-09, execução 48355911597, commit `1ed4a47`):** no Windows, typecheck, testes de unidade, e2e e build passaram. O workflow criou a tag v1.3.1 e o release com `Claudio-Setup-1.3.1-x64.exe`, o `.blockmap` e o `latest.yml` (versão 1.3.1), mas **como rascunho**, porque o campo **Publicar como** ficou no padrão `rascunho`. Até alguém publicá-lo, o app instalado não oferece a 1.3.1.
+
+**Verificado em Linux (container de nuvem, 2026-12-09, versão 1.3.1 mais a curadoria da NVIDIA e o guia de modelos):** `npm run typecheck` sem erros. `npm test`: 424 passaram e 22 foram pulados (PowerShell). `npm run test:e2e` com `xvfb-run`: 49 passaram e 1 foi pulado (só roda no Windows). O e2e do seletor confere a lista da NVIDIA, os nomes, a linha "melhor para" e o painel de detalhes com mouse e teclado.
+
+**Curadoria da NVIDIA (2026-12-09):** dos 33 modelos de `integrate.api.nvidia.com/v1/models`, 19 são de texto e 7 ficaram, pelas descrições dos próprios fabricantes:
+
+- Kimi K3.1 Pro (Moonshot AI): agente de programação para tarefas longas, 1M de contexto; a Moonshot informa 65,7% no Terminal-Bench 4.0.
+- Nemotron 3 Ultra (NVIDIA): topo da família, 550B com 55B ativos, para raciocínio de agentes longos. Foi o modelo real que editou arquivos no Claudio.
+- Mistral Large 4: pesos abertos, cerca de 1T de parâmetros, que a Mistral apresenta como o melhor modelo aberto para programação.
+- Nemotron 3.5 Super VL (NVIDIA): 120B com 12B ativos, lê imagem e vídeo, derivado do Ultra; a NVIDIA o indica para testar e corrigir código.
+- Inkling 2 Small (Thinking Machines): 594B com 17B ativos, lê imagens, voltado a trabalho autônomo longo.
+- GLM-5.3 Flash (Z.ai): 320B com 18B ativos, 1M de contexto, rápido e barato.
+- Laguna XS 2.1 (Poolside): 33B com 3B ativos, agente de programação compacto; a Poolside informa 63,1% no SWE-bench Multilingual.
+
+Ficaram de fora modelos antigos ou pequenos (StarCoder2, Gemma 3, Nemotron 3 Nano Omni, Nemotron 3.5 Bolt e Lightning, Inkling 2 Mini), modelos para outro trabalho (Cosmos Reason2, de robótica; Ising Calibration, sem ferramentas; o roteador pplx-decider), além de MiniMax M3.1 Flash e Step 5 Preview, que são versões rápidas ou de prévia de concorrentes já cobertos. Os números são dos fabricantes, não medidos aqui. Se a NVIDIA renomear todos os sete, a lista inteira volta.
+
+**Atalhos de MCP, de onde vieram (não testados):** os de Chrome baixariam pacotes via `npx`; nomes e opções vêm de pesquisa, e `--autoConnect` do Chrome DevTools só tem fontes de terceiros. Os de Claude Code e Codex (`claude mcp serve` e `codex mcp-server`) vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
 
 ## Falhas intermitentes em aberto
 

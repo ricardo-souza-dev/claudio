@@ -59,13 +59,14 @@ Estas decisões não são óbvias lendo o código, e quebrá-las causa falhas s�
 
 ### Provedores
 
-- **A lista vem da API de cada provedor.** Exceção de curadoria: a integração `openai` só oferece os IDs `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol` e `gpt-5.6` que a API retornar (`OPENAI_SELECTION`). O Luna aparece uma vez e usa o controle separado de força. A integração `anthropic` só oferece Sonnet 5.5, Haiku 5.5, Opus 5.5, Fable 5.1, Haiku 4.5 e Sonnet 4.6: IDs-base e sufixos de data com oito dígitos (`SELECTABLE_MODELS`). Os filtros não afetam provedores personalizados e não impedem a resolução de referências antigas de conversas. O que a API não informa vem do models.dev, com a API sempre tendo prioridade. Sem o catálogo (offline, por exemplo), tudo continua funcionando, só sem limites, preços e escolha automática.
+- **A lista vem da API de cada provedor.** Exceção de curadoria: a integração `openai` só oferece os IDs `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol` e `gpt-5.6` que a API retornar (`OPENAI_SELECTION`). O Luna aparece uma vez e usa o controle separado de força. A integração `anthropic` só oferece Sonnet 5.5, Haiku 5.5, Opus 5.5, Fable 5.1, Haiku 4.5 e Sonnet 4.6: IDs-base e sufixos de data com oito dígitos (`SELECTABLE_MODELS`). A integração `nvidia` só oferece os sete de `NVIDIA_SELECTION` (os mais fortes para programação), ou a lista inteira se nenhum aparecer. Os filtros não afetam provedores personalizados e não impedem a resolução de referências antigas de conversas. O que a API não informa vem do models.dev, com a API sempre tendo prioridade. Sem o catálogo (offline, por exemplo), tudo continua funcionando, só sem limites, preços e escolha automática.
 - **Use os SDKs oficiais** dos três fornecedores. Os construtores fixam `authToken`, `organization` e `vertexai` para que variáveis de ambiente não mudem a conexão nem vazem dados para outro endereço.
 - **Anthropic:** usa `client.beta.messages.stream`, raciocínio adaptativo com `display: "summarized"`, `prefix_mismatch_behavior: "drop_block"` e esforço padrão `high`. O fallback de recusa (`fallbacks: "default"`) só é ligado no endpoint oficial, nos modelos listados em `MODELS_WITH_SERVER_FALLBACK`.
 - **OpenAI oficial:** usa Responses com `store: false`, reenviando os itens de raciocínio criptografados. O prompt de sistema vai como primeira mensagem `developer`, porque a partir do GPT-6.2 `instructions` é cobrado sem cache. Outros servidores do protocolo recebem `instructions` (`buildResponsesRequest`).
 - **Gemini:** aceita só um subconjunto de JSON Schema (`toGeminiSchema`). Chamadas vindas de outro modelo levam a assinatura `context_engineering_is_the_way_to_go`, documentada pelo Google.
 - **Força do modelo:** um único ajuste vira `output_config.effort`, `reasoning.effort`, `reasoning_effort` ou `thinkingConfig`, conforme o protocolo. `clampEffort` usa o nível mais próximo aceito. Se o provedor rejeitar, o turno segue sem o ajuste, com aviso, porque o catálogo pode errar.
 - **NVIDIA** (`integrate.api.nvidia.com`): ajustes em `ChatQuirks`. Força só `medium` e `high`, os níveis documentados, e `max_tokens: 32768` limitado pelo `maxOutput`, porque sem ele a resposta para em 16 mil tokens, raciocínio incluído. Se o limite for recusado, o pedido sai de novo sem ele.
+- **Guia de modelos** (`shared/model-guide.ts`): no seletor, o que cada modelo é e para que serve melhor, tirado dos anúncios dos fabricantes, e nomes para IDs crus (`displayName`). Sem entrada, aparece o que o catálogo sabe. Preços ficam fora do texto, porque mudam.
 - **Ids e nomes de ferramenta:** `safeToolId` é determinístico, para o mesmo histórico gerar sempre os mesmos bytes, e a Mistral exige 9 caracteres. `mcpToolName` respeita o limite de 64 caracteres. Na tela, resultados são associados pela posição, porque há servidores que podem repetir ids.
 - **Ao interromper,** o SDK da OpenAI encerra a iteração sem lançar erro, então o adaptador de chat confere `signal.aborted` depois do laço.
 
@@ -178,11 +179,10 @@ Desenho em `docs/adr-0005-previa-do-app.md`.
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - O tempo da execução para enquanto uma aprovação ou pergunta espera a pessoa (`RunStatus` em `LivePanel.tsx`). As respostas não mostram mais a linha de tempo, tokens e custo: isso fica no medidor de contexto e em Gastos.
 - **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output`. É só para a tela: não fica na conversa nem vai para modelos ou para o registro; o modelo recebe o resultado compactado no fim. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, sem abrir o grupo. `readableOutput` (`format.ts`) tira cores e aplica `\r` como um terminal.
-- Durante uma etapa, os tokens são estimados em 4 caracteres por token; os exatos chegam no fim dela.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
 - **Botões Sim e Não** (`asksYesOrNo`, `yes-no.ts`): só sob a última mensagem, uma resposta terminada bem (`stop: 'end'`) cuja última frase pede sim ou não; frases que abrem com palavra interrogativa ("Qual…?") ficam de fora. É um palpite pelo texto, de propósito. O clique envia a palavra como mensagem digitada. Somem enquanto algo roda, depois de erro e com mensagem na fila, e não recebem foco, como o cartão de aprovação.
 - **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você, trabalhando ou, se terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções, não na compactação. `Notifier` só avisa com a janela **fora** de foco e `prefs.notifications` diferente de `false`. **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica; o clique emite `open-thread`. **Não verificado:** o aviso nativo de cada sistema operacional.
-- O painel do projeto tem 360 px e abas numa linha própria (ao lado dos controles da janela do Windows não cabem). Abaixo de 1100 px só abre quando pedido; até 980 px flutua sobre a conversa, com botão de fechar próprio.
+- O painel do projeto tem 360 px e abas numa linha própria, que não cabem ao lado dos controles da janela do Windows. Abaixo de 1100 px só abre quando pedido; até 980 px flutua sobre a conversa.
 
 ## Convenções
 
@@ -201,14 +201,13 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **Anexos em APIs reais:** o envio foi provado até o pedido ao servidor simulado. A resposta real de um modelo a uma imagem ou PDF ainda falta.
 - **Mensagem de commit com um modelo real.**
 - **Força do modelo nas APIs reais:** em especial os níveis do Gemini.
-- **Atalhos de Chrome:** não testados (baixariam pacotes via `npx`). Nomes e opções vêm de pesquisa; `--autoConnect` do Chrome DevTools só tem fontes de terceiros.
-- **Atalhos de Claude Code e Codex** (`claude mcp serve` e `codex mcp-server`): vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
+- **Atalhos de MCP (Chrome, Claude Code e Codex):** não testados; vêm de pesquisa (detalhes em `docs/estado-do-projeto.md`).
 - **GitHub CLI real:** só a CI (`run list`, `run view --log-failed`), `pr diff` e a API de comentários rodaram contra o GitHub. Issues, `pr view`, criar PR e publicar revisão, só com o substituto. Nenhum modelo real revisou PR nem consertou a CI.
 - **Fetch, pull e push em um remoto de verdade:** os testes usam um repositório local como remoto, inclusive "Guardar, trazer e reaplicar".
 - **MCP por HTTP e SSE:** só o transporte stdio foi exercitado contra um servidor real.
 - **Fallback de recusa:** só o formato do pedido foi testado, não a resposta real da API.
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
-- **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (histórico e causas das falhas em `docs/estado-do-projeto.md`), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
+- **Workflow de site, e atualizador entre versões instaladas:** nunca conferidos; o de release já rodou no GitHub (histórico e falhas em `docs/estado-do-projeto.md`). O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
 - **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. No Windows, só os testes da CI, sem uso manual.
 - **Cache com APIs reais:** `cache_write_tokens` da OpenAI, o sistema como mensagem `developer` e as medições de cache da aba Atividade só rodaram contra o servidor simulado, que não informa cache.

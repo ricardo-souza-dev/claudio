@@ -37,6 +37,12 @@ const NOT_CHAT = [
 
 const ULTRA = 'nvidia/nemotron-3-ultra-550b-a55b'
 
+// The strongest for development work, from their makers' own descriptions.
+const CURATED = [
+  'moonshotai/kimi-k3.1-pro', ULTRA, 'mistralai/mistral-large-4-1t-a52b', 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'thinkingmachines/inkling-2-small', 'z-ai/glm-5.3-flash', 'poolside/laguna-xs-2.1'
+]
+
 // The models.dev entries in use, as the catalog had them on 2026-12-09.
 const CATALOG = {
   nvidia: {
@@ -54,6 +60,8 @@ describe('provedor NVIDIA', () => {
   let baseUrl: string
   let dir: string
   let bodies: Record<string, any>[]
+  /** What the local /models answers. */
+  let listed: string[]
   /** Answers a chat request with an error instead of a stream, when set. */
   let refuse: ((body: Record<string, any>) => { status: number; body: unknown } | null) | null
 
@@ -67,11 +75,12 @@ describe('provedor NVIDIA', () => {
   beforeEach(async () => {
     bodies = []
     refuse = null
+    listed = LISTED
     dir = await mkdtemp(path.join(tmpdir(), 'claudio-nvidia-'))
     server = createServer(async (request, response) => {
       if (request.url?.endsWith('/models')) {
         response.writeHead(200, { 'content-type': 'application/json' })
-        response.end(JSON.stringify({ object: 'list', data: LISTED.map((id) => ({ id, object: 'model', owned_by: id.split('/')[0] })) }))
+        response.end(JSON.stringify({ object: 'list', data: listed.map((id) => ({ id, object: 'model', owned_by: id.split('/')[0] })) }))
         return
       }
       const body = JSON.parse(await read(request))
@@ -146,20 +155,42 @@ describe('provedor NVIDIA', () => {
     expect((await store.connection('nvidia'))?.apiKey).toBeNull()
   })
 
-  it('lists the chat models and leaves out embeddings, safety classifiers, CLIP, detectors and the translator', async () => {
+  it('lists only the curated development models, out of the 33 NVIDIA answers', async () => {
     const connection = (await (await settings()).connection('nvidia')) as ProviderConnection
     const ids = (await createAdapter(connection).listModels()).map((model) => model.id)
+    expect(ids.sort()).toEqual([...CURATED].sort())
+    expect(CURATED.every((id) => LISTED.includes(id))).toBe(true)
+  })
+
+  it('keeps the curated models NVIDIA still lists, and the whole chat list when it lists none of them', async () => {
+    const connection = (await (await settings()).connection('nvidia')) as ProviderConnection
+    listed = [ULTRA, 'google/gemma-3-4b-it', 'nvidia/embed-qa-4']
+    expect((await createAdapter(connection).listModels()).map((model) => model.id)).toEqual([ULTRA])
+    // Renamed models leave the provider usable rather than empty, still without embeddings and classifiers.
+    listed = LISTED.filter((id) => !CURATED.includes(id))
+    const ids = (await createAdapter(connection).listModels()).map((model) => model.id)
+    expect(ids.sort()).toEqual(listed.filter((id) => !NOT_CHAT.includes(id)).sort())
+  })
+
+  it('leaves custom providers on NVIDIA\'s endpoint uncurated', async () => {
+    const custom: ProviderConnection = { id: 'custom-nvidia', name: 'Meu NVIDIA', protocol: 'openai-chat', baseUrl, official: false, apiKey: 'x' }
+    const ids = (await createAdapter(custom).listModels()).map((model) => model.id)
     expect(ids.sort()).toEqual(LISTED.filter((id) => !NOT_CHAT.includes(id)).sort())
-    expect(ids).toContain(ULTRA)
   })
 
   it('fills in context, free price and only the effort levels NVIDIA accepts, from the catalog', async () => {
-    const directory = new ModelDirectory(await settings(), await facts())
+    // The catalog answers once per folder, so both directories share it.
+    const catalog = await facts()
+    const directory = new ModelDirectory(await settings(), catalog)
     const { models } = await directory.list()
     const ultra = models.find((model) => model.provider === 'nvidia' && model.id === ULTRA)!
-    expect(ultra).toMatchObject({ contextWindow: 1000000, maxOutput: 65536, pricing: { input: 0, output: 0 }, reasoning: true, supportsTools: true, efforts: ['medium', 'high'] })
-    // No reasoning, no effort control: nothing to send.
-    expect(models.find((model) => model.id === 'nvidia/ising-calibration-1.5-31b')?.efforts).toBeUndefined()
+    // NVIDIA lists bare ids; the readable name comes from Claudio's model guide.
+    expect(ultra).toMatchObject({ label: 'Nemotron 3 Ultra', contextWindow: 1000000, maxOutput: 65536, pricing: { input: 0, output: 0 }, reasoning: true, supportsTools: true, efforts: ['medium', 'high'] })
+    // No reasoning, no effort control: nothing to send. Listed alone, it comes back through the fallback.
+    listed = ['nvidia/ising-calibration-1.5-31b']
+    const alone = (await new ModelDirectory(await settings(), catalog).list()).models
+    expect(alone.map((model) => model.id)).toEqual(['nvidia/ising-calibration-1.5-31b'])
+    expect(alone[0].efforts).toBeUndefined()
   })
 
   it('sends the closest accepted effort and asks for 32k output tokens, or less when the model writes less', async () => {

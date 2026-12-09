@@ -4716,6 +4716,19 @@ button.chip:hover {
   gap: 7px;
   min-width: 0;
 }
+/* A second line under the name, as wide as the row. */
+.picker-best {
+  grid-column: 2 / -1;
+  margin-top: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.picker-best:empty {
+  display: none;
+}
 .picker-figure {
   overflow: hidden;
   white-space: nowrap;
@@ -4780,6 +4793,39 @@ button.chip:hover {
 }
 .picker-empty p {
   margin: 0 0 10px;
+}
+.picker-detail {
+  flex: none;
+  padding: 8px 12px 9px 30px;
+  border-top: 1px solid var(--rule);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.picker-detail p {
+  margin: 3px 0 0;
+}
+.picker-detail-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.picker-detail-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.picker-detail-provider,
+.picker-detail-traits {
+  font: 400 11px var(--mono);
+  color: var(--ink-3);
+}
+.picker-detail-key {
+  font-weight: 500;
+  color: var(--ink);
+}
+.picker-detail-none {
+  color: var(--ink-3);
 }
 .picker-footer {
   flex: none;

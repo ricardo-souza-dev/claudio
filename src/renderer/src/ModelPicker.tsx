@@ -1,6 +1,7 @@
 import { Check, RefreshCw, Search, Sparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, contextFit, estimateTurn, unfitReason, type TaskInfo } from '../../shared/auto-model'
+import { modelGuide } from '../../shared/model-guide'
 import { modelKey, type ModelInfo, type ModelListing, type ModelRef } from '../../shared/types'
 import { EFFORT_LABELS, formatEstimatedSeconds, formatEstimatedUsd, formatTokens } from './format'
 
@@ -37,6 +38,51 @@ function effortRange(model: ModelInfo): string {
 }
 
 const NEAR_LIMIT_FRACTION = 0.75
+
+const MONTH = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+/** What the provider and the catalog say about a model, for models Claudio has no description of. */
+function modelTraits(model: ModelInfo): string[] {
+  const traits: string[] = []
+  if (model.supportsTools === false) traits.push('não usa ferramentas: não lê nem altera o projeto')
+  else if (model.supportsTools) traits.push('usa ferramentas')
+  if (model.reasoning) traits.push('raciocina antes de responder')
+  if (model.imageInput) traits.push('lê imagens')
+  else if (model.imageInput === false) traits.push('não lê imagens')
+  const released = model.released ? Date.parse(model.released) : NaN
+  if (!Number.isNaN(released)) traits.push(`lançado em ${MONTH.format(released)}`)
+  return traits
+}
+
+/** The one line under a model's name: what it is best at, or what is known about it. */
+function bestFor(model: ModelInfo): string {
+  return modelGuide(model.id)?.bestFor ?? modelTraits(model).join(' · ')
+}
+
+/** The model under the cursor, described in full below the list. */
+function ModelDetail({ model }: { model: ModelInfo }) {
+  const guide = modelGuide(model.id)
+  const traits = modelTraits(model)
+  return (
+    <div className="picker-detail" aria-live="polite">
+      <div className="picker-detail-head">
+        <span className="picker-detail-name">{model.label}</span>
+        <span className="picker-detail-provider">{model.providerName}</span>
+      </div>
+      {guide ? (
+        <>
+          <p>{guide.summary}</p>
+          <p>
+            <span className="picker-detail-key">Melhor para</span> {guide.bestFor}
+          </p>
+        </>
+      ) : (
+        <p className="picker-detail-none">O Claudio ainda não tem uma descrição deste modelo.</p>
+      )}
+      {traits.length > 0 && <p className="picker-detail-traits">{traits.join(' · ')}</p>}
+    </div>
+  )
+}
 
 function FitWarning({ model, task }: { model: ModelInfo; task: TaskInfo }) {
   const fit = contextFit(model, task)
@@ -173,7 +219,7 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
             <span className="picker-name">
               <span className="picker-label">{recommendation.model.label}</span>
               <span className="picker-id">recomendado: {recommendation.reason}</span>
-            <FitWarning model={recommendation.model} task={task} />
+              <FitWarning model={recommendation.model} task={task} />
             </span>
             <Figures model={recommendation.model} task={task} />
           </button>
@@ -214,6 +260,7 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
                       <FitWarning model={model} task={task} />
                     </span>
                     <Figures model={model} task={task} />
+                    <span className="picker-best">{bestFor(model)}</span>
                   </button>
                 )
               })}
@@ -237,6 +284,8 @@ export function ModelPicker({ listing, loading, title, current, inConversation, 
             </div>
           )}
         </div>
+
+        {ordered[cursor] && <ModelDetail model={ordered[cursor]} />}
 
         <div className="picker-footer">
           <span>Custo e tempo são estimativas para a próxima mensagem. O tempo vem das respostas já dadas aqui.</span>
