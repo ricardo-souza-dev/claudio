@@ -4,7 +4,7 @@ App desktop em Electron para desenvolvedores que reúne vários provedores de IA
 
 **Meta do produto:** ser a ferramenta preferida dos desenvolvedores. Na hora de priorizar, pese o que faz um dev confiar e adotar: instalação, poder desfazer, sessões longas e custo visível.
 
-**Situação em 2026-12-09:** versão publicada 1.3.0 (2026-12-09). Quase tudo foi testado só contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, modelos da OpenAI lendo o projeto e rodando comandos, e o Nemotron 3 Ultra (NVIDIA) editando um projeto mínimo, o primeiro modelo real a editar arquivos.
+**Situação em 2026-12-09:** versão publicada 1.3.2 (2026-12-09). Quase tudo foi testado só contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, modelos da OpenAI lendo o projeto e rodando comandos, e o Nemotron 3 Ultra (NVIDIA) editando um projeto mínimo, o primeiro modelo real a editar arquivos.
 
 ## Comandos
 
