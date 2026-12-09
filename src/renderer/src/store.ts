@@ -187,6 +187,12 @@ function applyEvent(state: AppState, event: UniEvent): AppState {
     case 'terminal-data':
     case 'terminal-changed':
     case 'terminal-closed':
+    case 'process-changed':
+    case 'process-removed':
+    case 'process-output':
+    case 'preview-state':
+    case 'preview-log':
+    case 'preview-show':
     case 'models-changed':
       return state
     case 'delta':

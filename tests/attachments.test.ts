@@ -7,6 +7,7 @@ import { Runner } from '../src/main/agent/runner'
 import { AttachmentStore } from '../src/main/attachments'
 import { createAdapter } from '../src/main/providers/catalog'
 import type { ProviderConnection } from '../src/main/providers/types'
+import type { Tool } from '../src/main/tools/types'
 import { SettingsStore, type Vault } from '../src/main/store'
 import { startMockLlm, type MockLlm } from './fixtures/mock-llm'
 
@@ -52,10 +53,20 @@ function connection(ref: ModelRef): ProviderConnection {
   return { id: ref.provider, official: false, apiKey: 'k', ...table[ref.provider] }
 }
 
+/** A tool that answers with a picture, as the preview capture does. */
+const photoTool: Tool = {
+  name: 'foto',
+  description: 'Returns a picture.',
+  schema: { type: 'object', properties: {} },
+  risk: () => 'read',
+  preview: () => ({ kind: 'json', json: '{}' }),
+  run: async () => ({ content: 'Captura da prévia (1×1 px).', images: [{ name: 'captura.png', mediaType: 'image/png', data: Buffer.from(PNG, 'base64') }] })
+}
+
 function runner(): Runner {
   return new Runner({
     resolveModel: async (ref) => ({ adapter: createAdapter(connection(ref)), info: { ...ref, label: ref.id, providerName: ref.provider, imageInput } as ModelInfo }),
-    toolsFor: () => [],
+    toolsFor: () => [photoTool],
     memory: () => '',
     emit: (event) => events.push(event),
     save: async () => undefined,
@@ -126,6 +137,51 @@ describe('anexos em cada protocolo', () => {
     const thread = newThread()
     await send(runner(), thread, COMPAT, 'veja', [code])
     expect(typeof llm.last('openai-chat')!.body.messages.at(-1).content).toBe('string')
+  })
+})
+
+describe('imagens devolvidas por ferramentas', () => {
+  const lastText = (thread: Thread) => thread.messages.at(-1)!.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('')
+
+  it('reach every protocol in the place it reads them, and stay out of the conversation file', async () => {
+    for (const model of [CLAUDE, GPT, GEMINI, COMPAT]) {
+      const thread = newThread()
+      await send(runner(), thread, model, 'ferramenta: foto {}')
+      expect(errors(), model.provider).toEqual([])
+      expect(lastText(thread), model.provider).toContain('Vi 1 imagem.')
+      const result = thread.messages.find((message) => message.role === 'tool')!.parts[0]
+      expect(result.type === 'tool_result' && result.images?.[0]).toMatchObject({ type: 'attachment', name: 'captura.png', mediaType: 'image/png' })
+      expect(JSON.stringify(thread)).not.toContain(PNG)
+    }
+    const anthropic = llm.requests.findLast((request) => request.protocol === 'anthropic')!.body.messages.at(-1).content[0]
+    expect(anthropic.content).toEqual([{ type: 'text', text: 'Captura da prévia (1×1 px).' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }])
+    const responses = llm.requests.findLast((request) => request.protocol === 'openai-responses')!.body.input.at(-1)
+    expect(responses.output).toEqual([{ type: 'input_text', text: 'Captura da prévia (1×1 px).' }, { type: 'input_image', image_url: `data:image/png;base64,${PNG}`, detail: 'auto' }])
+    const gemini = llm.requests.findLast((request) => request.protocol === 'gemini')!.body.contents.at(-1).parts[0].functionResponse
+    expect(gemini.parts).toEqual([{ inlineData: { mimeType: 'image/png', data: PNG } }])
+    // This protocol has text-only tool messages: the image follows them in a user message.
+    const chat = llm.requests.findLast((request) => request.protocol === 'openai-chat')!.body.messages
+    expect(chat.at(-2)).toMatchObject({ role: 'tool', content: 'Captura da prévia (1×1 px).' })
+    expect(chat.at(-1).content[1]).toEqual({ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } })
+  })
+
+  it('becomes a note for a model that does not read images', async () => {
+    imageInput = false
+    const thread = newThread()
+    await send(runner(), thread, CLAUDE, 'ferramenta: foto {}')
+    expect(lastText(thread)).not.toContain('Vi 1 imagem')
+    const result = llm.last('anthropic')!.body.messages.at(-1).content[0]
+    expect(result.content).toBe('Captura da prévia (1×1 px).\n[Uma imagem foi omitida: este modelo não lê imagens.]')
+  })
+
+  it('go along as attachments when the history becomes text', async () => {
+    const { flattenHistory } = await import('../src/main/providers/history')
+    const thread = newThread()
+    await send(runner(), thread, CLAUDE, 'ferramenta: foto {}')
+    const flat = flattenHistory(thread.messages)
+    const fromTool = flat.find((message) => message.parts.some((part) => part.type === 'attachment'))!
+    expect(fromTool.role).toBe('user')
+    expect(fromTool.parts[0]).toMatchObject({ type: 'attachment', name: 'captura.png' })
   })
 })
 

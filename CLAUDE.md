@@ -4,7 +4,7 @@ App desktop em Electron para desenvolvedores que reúne vários provedores de IA
 
 **Meta do produto:** ser a ferramenta preferida dos desenvolvedores. Na hora de priorizar, pese o que faz um dev confiar e adotar: instalação, poder desfazer, sessões longas e custo visível.
 
-**Situação em 2026-12-07:** versão publicada 1.0.18 (2026-11-09). A 1.1.0 está preparada (pull request aberto, ainda não publicada) e traz pontos de restauração, registro de atividade, compactação, abas Atividade e Gastos, preço por faixa e notificações. Esses recursos só foram testados contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. O agente foi testado de ponta a ponta contra um servidor simulado. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático e avisos de contexto.
+**Situação em 2026-12-07:** versão publicada 1.0.18 (2026-11-09). A 1.1.0 está preparada (pull request aberto, ainda não publicada) e traz pontos de restauração, registro de atividade, compactação, abas Atividade e Gastos, preço por faixa e notificações. Esses recursos só foram testados contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. O agente foi testado de ponta a ponta contra um servidor simulado. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático, avisos de contexto e a prévia do app com processos.
 
 ## Comandos
 
@@ -152,7 +152,16 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 
 - **Terminais são só da pessoa:** `TerminalService` não é ferramenta do agente. Blocos de comando de uma resposta terminada têm um botão que, **só no clique**, abre um terminal novo na pasta do projeto e executa o bloco (`isCommand` em `Markdown.tsx`; blocos com caracteres de controle não ganham botão). O ambiente do shell perde `*_API_KEY`, `*_AUTH_TOKEN`, `*_SECRET`, `ELECTRON_*` e `CLAUDIO_*`. O diretório inicial passa por `resolveInside`, o limite é de 16 sessões e elas acompanham a conversa: fecham quando o projeto muda.
 - **Atualização é por clique:** `autoDownload` e `autoInstallOnAppQuit` ficam desligados, pré-lançamentos e rascunhos não entram no canal, e a instalação é recusada enquanto qualquer agente trabalha, inclusive durante a gravação final da conversa.
-- **Release:** a tag precisa ser `v` + a versão estável do `package.json`. O workflow também pode ser iniciado à mão (Actions → Instalador Windows → Run workflow, no `main`): ele cria a tag **só depois** de typecheck, testes e build passarem, e para se a tag já existir em outro commit. O campo **Publicar como** (`rascunho` por padrão, `pre-lancamento` ou `versao-normal`) publica o rascunho no fim, por `scripts/publish-release.ps1`; a tag enviada à mão nunca publica. O histórico das execuções está em `docs/estado-do-projeto.md`. **Não verificado:** os destinos que publicam, que nunca rodaram, e o script de publicação não tem teste de execução (só checagens de texto), porque os testes de PowerShell rodam apenas no Windows. O upload cria ou reaproveita um único rascunho e nunca sobrescreve assets.
+- **Release:** a tag precisa ser `v` + a versão estável do `package.json`. Iniciado à mão, o workflow cria a tag **só depois** de typecheck, testes e build passarem, e só ele publica (campo **Publicar como**); a tag enviada à mão cria só o rascunho, e nenhum asset é sobrescrito. Detalhes e o que não foi verificado em `docs/distribuicao.md`.
+
+### Processos e prévia do app
+
+Desenho em `docs/adr-0005-previa-do-app.md`.
+
+- `ProcessService` (`processes.ts`) roda comandos que não terminam, como `npm run dev`, iniciados pela pessoa ou pelo agente (`start_process`, que pergunta), com o ambiente dos terminais e `BROWSER=none`. A porta vem da saída (`detectLocalUrl`), nunca de varredura. Processos não pertencem à conversa e param quando o app fecha.
+- A prévia é um `WebContentsView` por projeto (`PreviewService`, `app-preview.ts`): sessão própria, sandbox, sem preload, permissões, janelas novas e downloads negados, só `http(s)`. A tela informa o retângulo (`preview.place`) e envia `null` sob diálogos modais, que a camada nativa cobriria.
+- `open_preview` abre endereço local sem perguntar; outro é `external`. `read_process`, `read_preview_logs` e `screenshot_preview` entram em `READ_ONLY_TOOLS`. O console mostra só a página atual, e o agente pode pedir as anteriores.
+- **Imagens em resultados de ferramenta** (`ToolResultPart.images`, inclusive de MCP) ficam em `attachments/`. No Chat Completions vão numa mensagem `user` logo depois dos resultados. Modelo que não lê imagem recebe uma nota.
 
 ### Execução na tela
 
@@ -191,6 +200,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
 - **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (releases v1.0.2, v1.0.5, v1.0.11 e v1.0.18 publicadas, com várias tags intermediárias que falharam, causa não investigada), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
+- **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. Só rodou em Linux; no Windows faltam a vista e o `powershell.exe` dos processos.
 - **Cache com APIs reais:** `cache_write_tokens` da OpenAI, o sistema como mensagem `developer` e as medições de cache da aba Atividade só rodaram contra o servidor simulado, que não informa cache.
 
 ## O que falta
@@ -200,15 +210,14 @@ Em ordem de prioridade:
 1. **Testar a edição com um modelo real,** em uma pasta descartável com Git, e depois com Anthropic e Gemini. Vem primeiro porque pode invalidar partes do que já existe.
 2. **Desfazer alterações.** Pontos de restauração para reverter o que um modelo mudou, inclusive sem Git. Sem isso, ninguém deixa um agente editar sem supervisão.
 3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real. Um subagente de exploração só de leitura, num modelo mais barato, está proposto em `docs/adr-0003-subagentes.md` e espera o item 1. O que falta sobre cache e tokens (limpar resultados antigos de ferramentas, cache de 1 hora, ferramentas MCP sob demanda) está em `docs/desempenho-e-tokens.md`.
-4. **Saída de comandos ao vivo.** Os terminais da pessoa já mostram a saída ao vivo, mas o `run_command` do agente só devolve o resultado quando o comando termina.
-5. **Chrome de primeira classe.** Validar os atalhos, repassar imagens de ferramentas MCP aos modelos, que hoje são omitidas, e avaliar uma extensão própria, com permissão por site e capturas de tela na conversa.
-6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
-7. **Distribuição, o que falta.** O instalador e o atualizador do Windows existem, mas a release já foi publicada no GitHub (última: 1.0.18, de 2026-11-09), mas muitas execuções do workflow falharam e a causa não foi investigada. Falta assinar o app e validar macOS e Linux.
-8. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
-9. **Git mais completo.** Revisar e aprovar PRs, merge e rebase com conflitos no painel (hoje só a reaplicação depois do pull tem esse fluxo) e editar arquivos direto no painel.
-10. **OAuth para MCP remoto.** Hoje só há cabeçalhos fixos, e muitos servidores remotos exigem OAuth.
-11. **Outros tipos de modelo.** Geração de imagem, áudio e vídeo. Faz parte do pedido original de reunir todos os tipos de modelo.
-12. **Mais conexões nativas.** Amazon Bedrock, Vertex AI e Azure, que hoje dependem de um gateway compatível, além de suporte ao proxy do sistema.
+4. **Chrome de primeira classe.** Validar os atalhos e avaliar uma extensão própria, com permissão por site. A prévia do app (ADR 0005) já cobre o servidor local do projeto.
+5. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
+6. **Distribuição, o que falta.** Investigar as execuções do workflow que falharam, assinar o app e validar macOS e Linux.
+7. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
+8. **Git mais completo.** Revisar e aprovar PRs, merge e rebase com conflitos no painel (hoje só a reaplicação depois do pull tem esse fluxo) e editar arquivos direto no painel.
+9. **OAuth para MCP remoto.** Hoje só há cabeçalhos fixos, e muitos servidores remotos exigem OAuth.
+10. **Outros tipos de modelo.** Geração de imagem, áudio e vídeo. Faz parte do pedido original de reunir todos os tipos de modelo.
+11. **Mais conexões nativas.** Amazon Bedrock, Vertex AI e Azure, que hoje dependem de um gateway compatível, além de suporte ao proxy do sistema.
 
 **Ajustes menores:**
 - O Electron avisa que `safeStorage.encryptString` e `decryptString` serão removidos. É preciso migrar para as versões assíncronas.

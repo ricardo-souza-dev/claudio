@@ -1,4 +1,4 @@
-import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, Moon, PanelLeftOpen, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, MonitorPlay, Moon, PanelLeftOpen, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
 import { isAppMessage, modelKey, NEW_THREAD_TITLE, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
@@ -18,6 +18,7 @@ import { api, useAppStore } from './store'
 import { Transcript } from './Transcript'
 import { Updates } from './Updates'
 import { TerminalPanel } from './TerminalPanel'
+import { PreviewPanel } from './PreviewPanel'
 import { Welcome, WelcomeLayout } from './Welcome'
 
 /** Below this width the panel stays closed until asked for, leaving the conversation room to breathe. */
@@ -146,9 +147,20 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme
   }, [prefs.theme])
-  const [terminalOpen, setTerminalOpen] = useState(false)
+  // The column on the right holds the terminals or the app preview, one at a time.
+  const [dock, setDock] = useState<'terminal' | 'preview' | null>(null)
+  const terminalOpen = dock === 'terminal'
+  const previewOpen = dock === 'preview'
+  const setTerminalOpen = (open: boolean): void => setDock((current) => (open ? 'terminal' : current === 'terminal' ? null : current))
+  const setPreviewOpen = (open: boolean): void => setDock((current) => (open ? 'preview' : current === 'preview' ? null : current))
   const activeThreadId = useRef(thread?.id)
   activeThreadId.current = thread?.id
+  const activeWorkspace = useRef(thread?.workspace)
+  activeWorkspace.current = thread?.workspace
+  // The agent opened the preview of the project on screen: show it.
+  useEffect(() => api.on((event) => {
+    if (event.type === 'preview-show' && event.workspace === activeWorkspace.current) setDock('preview')
+  }), [])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [toolCount, setToolCount] = useState(0)
@@ -223,7 +235,7 @@ export function App() {
   const compactSidebar = prefs.sidebarCompact === true
   const setCompactSidebar = (sidebarCompact: boolean): void => void store.setPrefs({ sidebarCompact })
   const hasProject = (thread?.workspace ?? null) !== null
-  const columnsLayout = `${thread ? 'app' : 'splash'} ${panelOpen && hasProject} ${terminalOpen && hasProject}`
+  const columnsLayout = `${thread ? 'app' : 'splash'} ${panelOpen && hasProject} ${hasProject ? dock : null}`
   // Before paint, so a column that has to give way for the conversation never shows at the saved width first.
   useLayoutEffect(() => {
     const app = appRef.current
@@ -385,6 +397,7 @@ export function App() {
   const withoutProject = thread.workspace === null && !needsProject
   const empty = thread.messages.length === 0 && !running
   const showTerminals = terminalOpen && thread.workspace !== null
+  const showPreview = previewOpen && thread.workspace !== null
   const showPanel = panelOpen && thread.workspace !== null
   // The person's messages, oldest first: what the agent changed until the next one is that task.
   const tasks = thread.messages.flatMap((message) =>
@@ -397,7 +410,7 @@ export function App() {
     summary.id !== thread.id && ((state.approvals[summary.id]?.length ?? 0) + (state.questions[summary.id]?.length ?? 0) > 0 || state.unseen[summary.id] !== undefined))
 
   return (
-    <div ref={appRef} className={`app${showPanel ? ' with-panel' : ''}${showTerminals ? ' with-terminal' : ''}${compactSidebar ? ' sidebar-compact' : ''}`}>
+    <div ref={appRef} className={`app${showPanel ? ' with-panel' : ''}${showTerminals || showPreview ? ' with-terminal' : ''}${compactSidebar ? ' sidebar-compact' : ''}`}>
       <aside className={`sidebar${compactSidebar ? ' compact' : ''}`} aria-label="Navegação principal">
         {/* The full sidebar stays mounted underneath, hidden, so a title being renamed or a folded project survive. */}
         {compactSidebar && (
@@ -550,6 +563,7 @@ export function App() {
               >
                 <Folder size={12} aria-hidden /> {thread.workspace ? folderName(thread.workspace) : 'Sem projeto'}
               </button>
+              {thread.workspace && <button className={`panel-toggle${showPreview ? ' on' : ''}`} aria-label={showPreview ? 'Ocultar a prévia do app' : 'Abrir a prévia do app'} aria-pressed={showPreview} title="Prévia do app" onClick={() => setPreviewOpen(!previewOpen)}><MonitorPlay size={15} /></button>}
               {thread.workspace && <button className={`panel-toggle${showTerminals ? ' on' : ''}`} aria-label={showTerminals ? 'Ocultar painel de terminais' : 'Abrir painel de terminais'} aria-pressed={showTerminals} title="Terminal" onClick={() => setTerminalOpen(!terminalOpen)}><TerminalIcon size={15} /></button>}
               {thread.workspace && (
                 <button className={`panel-toggle${showPanel ? ' on' : ''}`} aria-label={showPanel ? 'Fechar painel do projeto' : 'Abrir painel do projeto'} aria-pressed={showPanel} title="Painel do projeto" onClick={() => setPanelOpen(!showPanel)}>
@@ -686,6 +700,11 @@ export function App() {
 
       <TerminalPanel threadId={thread.id} open={showTerminals} projectOpen={showPanel} onToggleProject={() => setPanelOpen(!showPanel)} onClose={() => setTerminalOpen(false)}
         resizer={<ColumnResizer column="terminal" widths={columnWidths} onChange={saveColumnWidths} onClose={() => setTerminalOpen(false)} />} />
+      {thread.workspace && (
+        <PreviewPanel threadId={thread.id} workspace={thread.workspace} open={showPreview} projectOpen={showPanel} onToggleProject={() => setPanelOpen(!showPanel)}
+          onShowTerminal={() => setTerminalOpen(true)} onClose={() => setPreviewOpen(false)}
+          resizer={<ColumnResizer column="terminal" label="Largura da prévia" widths={columnWidths} onChange={saveColumnWidths} onClose={() => setPreviewOpen(false)} />} />
+      )}
 
       {pickerOpen && (
         <ModelPicker

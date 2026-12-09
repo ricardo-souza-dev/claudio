@@ -121,6 +121,12 @@ export function toolActivity(name: string, input: unknown): string {
     case 'list_dir': return `Arquivos de ${path ? folderName(path) : 'projeto'}`
     case 'search': return `Busca${value('pattern') ? ` por “${brief(value('pattern'))}”` : ' no projeto'}`
     case 'ask_user': return 'Perguntas para você'
+    case 'start_process': return `Processo${value('command') ? `: ${brief(value('command'))}` : ''}`
+    case 'read_process': return record.id ? 'Saída de processo' : 'Processos do projeto'
+    case 'stop_process': return 'Parada de processo'
+    case 'open_preview': return value('url') ? `Prévia: ${brief(value('url').replace(/^https?:\/\//, ''))}` : 'Recarga da prévia'
+    case 'read_preview_logs': return 'Console da prévia'
+    case 'screenshot_preview': return 'Captura da prévia'
     case 'run_command': {
       const command = value('command')
       const tasks: string[] = []

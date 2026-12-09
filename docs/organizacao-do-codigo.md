@@ -16,6 +16,9 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/main/git.ts` | Tudo que o painel faz com `git` e `gh`, inclusive achar submódulos e outros repositórios |
 | `src/main/commit-message.ts` | Mensagem de commit escrita por um modelo |
 | `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
+| `src/main/environment.ts` | Ambiente dos terminais e dos processos, sem chaves e sem variáveis do Electron e do Claudio |
+| `src/main/processes.ts`, `src/shared/processes.ts` | Processos que ficam rodando (`ProcessService`) e, em `shared`, a detecção do endereço local pela saída (`detectLocalUrl`) |
+| `src/main/app-preview.ts`, `src/shared/app-preview.ts` | Prévia do app (`PreviewService`): vista nativa isolada, posição, larguras, console, rede e captura; em `shared`, o estado e os endereços aceitos (`previewAddress`) |
 | `src/main/notifications.ts` | Notificações do sistema: quando avisar e o que dizer (`Notifier`) |
 | `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
@@ -32,7 +35,8 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/main/agent/runner.ts` | Ciclo do agente e permissões em ação |
 | `src/main/agent/context.ts` | Prompt de sistema e arquivos de instrução do projeto |
 | `src/main/tools/builtin.ts` | Ferramentas de arquivo, busca, comando e lista de tarefas |
-| `src/main/tools/mcp.ts` | Cliente MCP |
+| `src/main/tools/app-tools.ts` | Ferramentas do agente para processos e prévia (ADR 0005) |
+| `src/main/tools/mcp.ts` | Cliente MCP, inclusive as imagens dos resultados (`mcpResult`) |
 | `src/main/tools/types.ts` | Interface das ferramentas e regra de permissão |
 | `src/preload/index.ts` | Ponte estreita entre a interface e o processo principal |
 | `src/renderer/src/App.tsx` | Estrutura da tela, projetos, fila e modelo automático |
@@ -47,6 +51,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |
 | `src/renderer/src/ProfilePicker.tsx`, `EffortPicker.tsx` | Perfil (econômico, equilibrado, desempenho) e força do modelo |
 | `src/renderer/src/TerminalPanel.tsx` | Painel de terminais, ao lado do painel do projeto |
+| `src/renderer/src/PreviewPanel.tsx` | Painel Prévia: processos, barra de endereço, larguras e console; a página é a vista nativa que o processo principal põe sobre a área reservada |
 | `src/renderer/src/columns.ts`, `ColumnResizer.tsx` | Largura das colunas laterais arrastando a borda (`prefs.columnWidths`): limites por coluna, conversa com no mínimo 400 px (as colunas alargadas cedem sem mudar o que foi salvo) e, abaixo de metade do mínimo, a barra lateral compacta (`prefs.sidebarCompact`) e os painéis fecham. Painéis flutuantes não têm borda |
 | `src/renderer/src/Settings.tsx`, `Updates.tsx` | Ajustes, MCP e atualizações |
 | `resources/` | Ícones, gerados por `scripts/make-icons.mjs` |

@@ -12,7 +12,7 @@ import { createAdapter } from '../src/main/providers/catalog'
 import { toGeminiSchema } from '../src/main/providers/gemini'
 import { contextOf, flattenHistory, safeToolId } from '../src/main/providers/history'
 import { isSensitivePath, resolveInside, workspaceTools } from '../src/main/tools/builtin'
-import { mcpToolName, McpManager, parseMcpJson } from '../src/main/tools/mcp'
+import { mcpResult, mcpToolName, McpManager, parseMcpJson } from '../src/main/tools/mcp'
 import { permissionFor, type Tool } from '../src/main/tools/types'
 import { SettingsStore, ThreadStore, type Vault } from '../src/main/store'
 import { startMockLlm } from './fixtures/mock-llm'
@@ -487,6 +487,19 @@ describe('MCP', () => {
     const long = mcpToolName('s'.repeat(40), 't'.repeat(40))
     expect(long.length).toBeLessThanOrEqual(64)
     expect(long).not.toBe(mcpToolName('s'.repeat(40), `${'t'.repeat(39)}u`))
+  })
+
+  it('passes the images a model can read on, and says what became of the others', () => {
+    const png = Buffer.from('89504e470d0a1a0a', 'hex')
+    const block = (mimeType: string, data = png.toString('base64')) => ({ type: 'image', mimeType, data })
+    const result = mcpResult({ content: [{ type: 'text', text: 'Captura da aba' }, block('image/png'), block('image/gif'), { type: 'audio', mimeType: 'audio/wav', data: 'AA==' }] })
+    expect(result.content).toBe('Captura da aba\n[imagem 1]\n[imagem image/gif omitida: formato não suportado]\n[conteúdo audio omitido]')
+    expect(result.images).toEqual([{ name: 'imagem-1.png', mediaType: 'image/png', data: png }])
+    expect(mcpResult({ content: [block('image/jpeg', Buffer.alloc(5 * 1024 * 1024 + 1).toString('base64'))] }).content).toBe('[imagem omitida: passa de 5 MB]')
+    const many = mcpResult({ content: Array.from({ length: 5 }, () => block('image/webp')) })
+    expect(many.images).toHaveLength(4)
+    expect(many.content.split('\n').at(-1)).toBe('[imagem omitida: limite de 4 por resultado]')
+    expect(mcpResult({ content: [{ type: 'text', text: 'só texto' }] })).toEqual({ content: 'só texto', isError: false })
   })
 
   it('connects to a real server over stdio, lists and calls its tools', async () => {

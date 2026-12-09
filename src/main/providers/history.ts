@@ -105,7 +105,9 @@ export function flattenHistory(messages: Message[]): Message[] {
           return `(Resultado de ${part.name}${part.isError ? ', com erro' : ''}: ${content})`
         })
         .join('\n')
-      flat.push({ id: message.id, role: 'user', parts: [{ type: 'text', text }], createdAt: message.createdAt })
+      // Images a tool returned ride along as attachments, which any model that reads images can see.
+      const images = toolResultsOf(message).flatMap((part) => part.images ?? [])
+      flat.push({ id: message.id, role: 'user', parts: [...images, { type: 'text', text }], createdAt: message.createdAt })
       continue
     }
     // What the user wrote and attached stays as it is: only tool activity becomes text.

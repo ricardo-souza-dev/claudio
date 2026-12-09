@@ -14,13 +14,17 @@ import { cloneRepository, discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
 import { Notifier, titleOf } from './notifications'
-import { resolveProjectRoot, suggestChecks } from './project'
+import { resolveProjectRoot, suggestChecks, suggestProcesses } from './project'
 import { SettingsStore, ThreadStore, type Vault } from './store'
 import { resolveInside, runCommand, workspaceTools } from './tools/builtin'
 import { McpManager, parseMcpJson } from './tools/mcp'
 import electronUpdater from 'electron-updater'
 import { UpdateService } from './updates'
 import { TerminalService } from './terminals'
+import { ProcessService } from './processes'
+import { PreviewService } from './app-preview'
+import { appTools } from './tools/app-tools'
+import { isPreviewWidth, previewAddress } from '../shared/app-preview'
 import { loadWindowState, trackWindowState } from './window-state'
 
 const DARK = { background: '#1e1e1e', symbols: '#ececec' }
@@ -43,6 +47,8 @@ const vault: Vault = {
 }
 
 let window: BrowserWindow | null = null
+/** Run when the main window closes: what lives inside it goes with it. */
+const windowClosed: (() => void)[] = []
 
 function palette() {
   return nativeTheme.shouldUseDarkColors ? DARK : LIGHT
@@ -86,6 +92,7 @@ function createWindow(): void {
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.on('closed', () => {
     window = null
+    for (const hook of windowClosed) hook()
   })
 
   if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -172,11 +179,25 @@ async function start(): Promise<void> {
     for (const terminal of terminals.list()) terminals.close(terminal.id)
   })
 
+  const processes = new ProcessService(emit)
+  const previews = new PreviewService(() => window, emit)
+  windowClosed.push(() => previews.dispose())
+  app.on('before-quit', () => processes.dispose())
+  const previewControl = {
+    show: (workspace: string) => emit({ type: 'preview-show', workspace }),
+    navigate: (workspace: string, url: string) => previews.navigate(workspace, url),
+    reload: (workspace: string) => previews.reload(workspace),
+    state: (workspace: string) => previews.state(workspace),
+    logs: (workspace: string, all?: boolean) => previews.logs(workspace, all),
+    setWidth: (workspace: string, width: number | null) => previews.setWidth(workspace, width),
+    capture: (workspace: string) => previews.capture(workspace)
+  }
+
   // Kept with their conversation and request, so a reloaded window can show them again.
   const pendingApprovals = new Map<string, { threadId: string; request: ApprovalRequest; finish: (decision: ApprovalDecision) => void }>()
   const pendingQuestions = new Map<string, { threadId: string; request: QuestionRequest; finish: (answers: QuestionAnswer[] | null) => void }>()
 
-  const toolsFor = (workspace: string | null) => [...(workspace ? workspaceTools(workspace, restore) : []), ...mcp.tools()]
+  const toolsFor = (workspace: string | null) => [...(workspace ? [...workspaceTools(workspace, restore), ...appTools(workspace, processes, previewControl)] : []), ...mcp.tools()]
 
   const runner = new Runner({
     resolveModel: (ref) => models.resolve(ref),
@@ -411,6 +432,39 @@ async function start(): Promise<void> {
         })()
       }
     })
+  })
+
+  // Processes and the preview belong to the project: the folder comes from the conversation.
+  handle('processes.list', async (threadId: string) => processes.list(await workspaceOf(threadId)))
+  handle('processes.start', async (threadId: string, command: string) => processes.start(await workspaceOf(threadId), String(command ?? ''), 'user'))
+  handle('processes.stop', (id: string) => processes.stop(id))
+  handle('processes.restart', (id: string) => processes.restart(id))
+  handle('processes.remove', (id: string) => processes.remove(id))
+  handle('processes.read', (id: string) => processes.read(id))
+  handle('processes.suggestions', async (threadId: string) => suggestProcesses(await workspaceOf(threadId)))
+  handle('preview.state', async (threadId: string) => previews.state(await workspaceOf(threadId)))
+  handle('preview.open', async (threadId: string, typed: string) => {
+    const url = typeof typed === 'string' ? previewAddress(typed) : null
+    if (!url) throw new Error('Digite um endereço http ou https, como localhost:5173.')
+    return previews.navigate(await workspaceOf(threadId), url)
+  })
+  handle('preview.reload', async (threadId: string) => previews.reload(await workspaceOf(threadId)))
+  handle('preview.back', async (threadId: string) => previews.back(await workspaceOf(threadId)))
+  handle('preview.forward', async (threadId: string) => previews.forward(await workspaceOf(threadId)))
+  handle('preview.setWidth', async (threadId: string, width: unknown) => {
+    if (!isPreviewWidth(width)) throw new Error('Largura inválida.')
+    return previews.setWidth(await workspaceOf(threadId), width)
+  })
+  handle('preview.place', async (threadId: string, area: unknown) => {
+    const valid = area && typeof area === 'object' && ['x', 'y', 'width', 'height'].every((key) => Number.isFinite((area as Record<string, unknown>)[key]))
+    const workspace = await workspaceOf(threadId).catch(() => null)
+    if (workspace) previews.place(workspace, valid ? (area as Electron.Rectangle) : null)
+  })
+  handle('preview.logs', async (threadId: string) => previews.logs(await workspaceOf(threadId), true))
+  handle('preview.clearLogs', async (threadId: string) => previews.clearLogs(await workspaceOf(threadId)))
+  handle('preview.openExternal', async (threadId: string) => {
+    const url = previews.state(await workspaceOf(threadId)).url
+    if (url && /^https?:\/\//i.test(url)) await shell.openExternal(url)
   })
 
   handle('mcp.list', () => mcp.status())

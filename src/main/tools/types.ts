@@ -12,10 +12,18 @@ export interface FileChange {
   restorable: boolean
 }
 
+/** An image a tool returns to the model, such as a capture of the app preview. */
+export interface ToolImage {
+  name: string
+  mediaType: 'image/png' | 'image/jpeg' | 'image/webp'
+  data: Buffer
+}
+
 export interface ToolResult {
   content: string
   isError?: boolean
   changes?: FileChange[]
+  images?: ToolImage[]
 }
 
 export interface Tool extends ToolSpec {

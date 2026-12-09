@@ -53,13 +53,13 @@ interface Plan {
   tool?: { name: string; input: unknown }
 }
 
-function plan(lastUserText: string, hasToolResult: boolean, label: string, contextChars: number): Plan {
+function plan(lastUserText: string, hasToolResult: boolean, label: string, contextChars: number, images = 0): Plan {
   if (lastUserText.includes('<conversation>')) return { kind: 'text', text: 'RESUMO-SIMULADO: pediu os pontos A e B.' }
   if (lastUserText.includes('plano-aprovavel')) return { kind: 'text', text: 'Plano: criar plano.txt com o conteúdo aprovado.' }
   if (lastUserText.startsWith('Plano aprovado.') && !hasToolResult) return { kind: 'tool', text: '', tool: { name: 'write_file', input: { path: 'plano.txt', content: 'aprovado' } } }
   if (hasToolResult) {
     if (lastUserText.includes('plano-interrompivel')) return { kind: 'slow', text: 'Continuando o trabalho planejado. '.repeat(20) }
-    return { kind: 'text', text: `[${label}] ferramenta concluída.` }
+    return { kind: 'text', text: `[${label}] ferramenta concluída.${images ? ` Vi ${images} ${images === 1 ? 'imagem' : 'imagens'}.` : ''}` }
   }
   if (lastUserText.includes('Changes to describe')) {
     return { kind: 'text', text: 'feat(painel): adiciona a segunda linha\n\nMostra o que mudou no README.' }
@@ -87,8 +87,8 @@ function chunks(text: string): string[] {
   return text.match(/.{1,12}/gs) ?? []
 }
 
-/** Text of the last user turn, and whether a tool result came after it, for any protocol. */
-function inspect(protocol: RecordedRequest['protocol'], body: any): { text: string; hasToolResult: boolean } {
+/** Text of the last user turn, whether a tool result came after it, and how many images the results carried, for any protocol. */
+function inspect(protocol: RecordedRequest['protocol'], body: any): { text: string; hasToolResult: boolean; images: number } {
   if (protocol === 'anthropic') {
     const last = body.messages.at(-1)
     const blocks = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content
@@ -96,21 +96,32 @@ function inspect(protocol: RecordedRequest['protocol'], body: any): { text: stri
     const userBlocks = typeof user?.content === 'string' ? [{ type: 'text', text: user.content }] : user?.content ?? []
     return {
       text: userBlocks.filter((b: any) => b.type === 'text').map((b: any) => b.text).join(' '),
-      hasToolResult: blocks.some((b: any) => b.type === 'tool_result')
+      hasToolResult: blocks.some((b: any) => b.type === 'tool_result'),
+      images: blocks.filter((b: any) => b.type === 'tool_result' && Array.isArray(b.content)).flatMap((b: any) => b.content).filter((c: any) => c.type === 'image').length
     }
   }
   if (protocol === 'openai-chat') {
     const last = body.messages.at(-1)
-    return { text: String(last.content ?? ''), hasToolResult: last.role === 'tool' }
+    // Images returned by tools arrive in a user message right after the tool messages.
+    if (last.role === 'user' && Array.isArray(last.content) && String(last.content[0]?.text ?? '').startsWith('[Imagens devolvidas por')) {
+      return { text: '', hasToolResult: true, images: last.content.filter((part: any) => part.type === 'image_url').length }
+    }
+    return { text: String(last.content ?? ''), hasToolResult: last.role === 'tool', images: 0 }
   }
   if (protocol === 'openai-responses') {
     const last = body.input.at(-1)
-    return { text: typeof last.content === 'string' ? last.content : '', hasToolResult: last.type === 'function_call_output' }
+    let images = 0
+    for (let index = body.input.length - 1; index >= 0 && body.input[index].type === 'function_call_output'; index--) {
+      const output = body.input[index].output
+      if (Array.isArray(output)) images += output.filter((part: any) => part.type === 'input_image').length
+    }
+    return { text: typeof last.content === 'string' ? last.content : '', hasToolResult: last.type === 'function_call_output', images }
   }
   const last = body.contents.at(-1)
   return {
     text: last.parts.filter((p: any) => p.text).map((p: any) => p.text).join(' '),
-    hasToolResult: last.parts.some((p: any) => p.functionResponse)
+    hasToolResult: last.parts.some((p: any) => p.functionResponse),
+    images: last.parts.flatMap((p: any) => p.functionResponse?.parts ?? []).filter((p: any) => p.inlineData).length
   }
 }
 
@@ -312,8 +323,8 @@ export async function startMockLlm(): Promise<MockLlm> {
         return
       }
       requests.push({ protocol, body, headers: req.headers })
-      const { text, hasToolResult } = inspect(protocol, body)
-      const step = plan(text, hasToolResult, protocol, JSON.stringify(body).length)
+      const { text, hasToolResult, images } = inspect(protocol, body)
+      const step = plan(text, hasToolResult, protocol, JSON.stringify(body).length, images)
       if (protocol === 'anthropic') await anthropic(res, body, step, abort.signal)
       else if (protocol === 'openai-responses') await responses(res, body, step, abort.signal)
       else if (protocol === 'openai-chat') await chat(res, body, step, abort.signal)

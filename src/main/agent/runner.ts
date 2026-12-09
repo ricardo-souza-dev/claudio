@@ -24,12 +24,15 @@ import {
 import { flattenHistory, newId, textOf, toolCallsOf } from '../providers/history'
 import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
 import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
+import { APP_READ_TOOLS } from '../tools/app-tools'
 import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
 import { buildSystemPrompt, MAX_INSTRUCTION_CHARS } from './context'
 import { chooseCut, compactionOf } from '../../shared/compaction'
 import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcriptOf, viewOf } from './compaction'
 
 const MAX_AGENT_STEPS = 40
+/** What may run in the Plan and read-only modes: nothing that changes files, runs commands or reaches out. */
+const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, ...APP_READ_TOOLS]
 const TITLE_LENGTH = 60
 const COMPACT_RESPONSE_CONTEXT =
   '\n[Claudio mode: Compact response. Answer like a terse technical agent: no greetings, no courtesy, no obvious narration, no recap unless needed. Prefer bullets and short sentences. Preserve code, commands, API names, file paths and error messages exactly.]'
@@ -561,7 +564,7 @@ export class Runner {
 
     // Sensitive writes share a risk category with sensitive reads. Planning must
     // block the operation itself, not just rely on its risk or earlier grants.
-    if ((mode === 'plan' || mode === 'read-only') && !['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL].includes(tool.name)) {
+    if ((mode === 'plan' || mode === 'read-only') && !READ_ONLY_TOOLS.includes(tool.name)) {
       trace.decision = 'blocked'
       return { ...this.errorResult(call, mode === 'plan'
         ? 'Bloqueado: apresente um plano e aguarde a aprovação antes de executar ações.'
@@ -627,7 +630,15 @@ export class Runner {
     clearTimeout(timer)
     flush()
     if (output.changes?.length) trace.changes = output.changes
-    return { type: 'tool_result', callId: call.id, name: call.name, content: output.content, ...(output.isError ? { isError: true } : {}) }
+    // Images go where attachments go, out of the conversation file; the result keeps their reference.
+    const images = output.images?.length && this.deps.saveAttachments
+      ? await this.deps.saveAttachments(output.images.map((image) => ({ name: image.name, mediaType: image.mediaType, data: image.data.toString('base64') }))).catch(() => [])
+      : []
+    return {
+      type: 'tool_result', callId: call.id, name: call.name, content: output.content,
+      ...(output.isError ? { isError: true } : {}),
+      ...(images.length ? { images } : {})
+    }
   }
 
 }

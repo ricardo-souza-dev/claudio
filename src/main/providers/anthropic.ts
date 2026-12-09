@@ -43,12 +43,21 @@ export function toAnthropicMessages(messages: Message[], target: ModelInfo, repl
     if (message.role === 'tool') {
       push(
         'user',
-        toolResultsOf(message).map((part) => ({
-          type: 'tool_result' as const,
-          tool_use_id: safeToolId(part.callId),
-          content: part.content,
-          ...(part.isError ? { is_error: true } : {})
-        }))
+        toolResultsOf(message).map((part) => {
+          const images = (part.images ?? []).filter((image) => image.data)
+          return {
+            type: 'tool_result' as const,
+            tool_use_id: safeToolId(part.callId),
+            // Plain text stays a string, so histories without images keep their bytes.
+            content: images.length
+              ? [
+                  { type: 'text' as const, text: part.content },
+                  ...images.map((image) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: image.mediaType as 'image/png', data: image.data! } }))
+                ]
+              : part.content,
+            ...(part.isError ? { is_error: true } : {})
+          }
+        })
       )
       continue
     }

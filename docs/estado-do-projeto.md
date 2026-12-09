@@ -39,6 +39,9 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Árvore de arquivos com filtro e visualizador
 - Iniciar Git em uma pasta sem repositório
 - Terminais interativos com saída ao vivo, várias abas, ao lado do painel do projeto
+- Painel Prévia (2026-12-09): processos do projeto (`npm run dev` e afins) com estado, saída ao vivo e porta detectada pela saída, sugestões lidas dos manifestos, e a página do app dentro da janela, com larguras de celular, tablet e desktop e console de erros do console, da rede e do carregamento (ADR 0005)
+- Ferramentas do agente para ver o app rodando: `start_process`, `read_process`, `stop_process`, `open_preview`, `read_preview_logs` e `screenshot_preview`
+- Imagens em resultados de ferramenta nos quatro protocolos, inclusive as de servidores MCP, que antes eram omitidas
 
 **Distribuição**
 - Instalador NSIS para Windows x64, por usuário, e atualizador com verificação 20 s após abrir e a cada 6 h
@@ -60,6 +63,8 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 **Verificado no Windows (até 2026-11-07):** 144 testes de unidade e integração e 14 de ponta a ponta no Electron real, passando pelos SDKs oficiais contra o servidor simulado, com `git` real em repositórios temporários. Também foram confirmados `npm ci` em pasta vazia e `npm run dev`.
 
 **Verificado em Linux (container de nuvem, 2026-11-22, versão 1.0.18):** `npm run typecheck` sem erros. `npm test`: 193 passaram e 22 foram pulados (os do script de release e do upload, que exigem Windows PowerShell). `npm run test:e2e` com `xvfb-run`: 27 passaram, 1 foi pulado (scripts PowerShell) e 1 falhou, o de MCP (veja abaixo). Os testes e2e do Linux provam a interface no Electron real, não o uso do app por uma pessoa.
+
+**Verificado em Linux (container de nuvem, 2026-12-09, versão 1.2.2 mais a prévia do app):** `npm run typecheck` sem erros. `npm test`: 358 passaram e 22 foram pulados (PowerShell). `npm run test:e2e` com `xvfb-run`: 48 passaram e 1 foi pulado (PowerShell). O teste novo da prévia inicia o servidor de um projeto pelo painel, confere que a página abre sozinha dentro da janela com a largura certa, que o erro de console e o 404 aparecem com contador, que a largura de 390 px chega à página, que um diálogo esconde a vista, e que o agente (Anthropic simulado) recebe a captura como imagem, lê o console, inicia um processo com aprovação e reabre o painel. Uma captura da tela do `xvfb` confirmou a página desenhada sobre o painel. Nada disso rodou com modelo real, no Windows ou no macOS.
 
 **Com APIs reais, feito pelo usuário:** listagem de modelos da Anthropic (13) e da OpenAI (50). O gpt-4o e o gpt-6.1-sol, pelo protocolo Responses, chamaram `list_dir`, `read_file`, `search`, `run_command` e `update_plan` (64 chamadas, todas com resultado gravado), contadas nas conversas salvas.
 

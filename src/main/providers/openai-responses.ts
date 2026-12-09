@@ -26,7 +26,14 @@ export function toResponsesInput(messages: Message[], target: ModelInfo, replayR
   for (const message of contextOf(messages)) {
     if (message.role === 'tool') {
       for (const part of toolResultsOf(message)) {
-        input.push({ type: 'function_call_output', call_id: safeToolId(part.callId), output: part.content })
+        const images = (part.images ?? []).filter((image) => image.data)
+        input.push({
+          type: 'function_call_output',
+          call_id: safeToolId(part.callId),
+          output: images.length
+            ? [{ type: 'input_text', text: part.content }, ...images.map((image) => ({ type: 'input_image' as const, image_url: `data:${image.mediaType};base64,${image.data}`, detail: 'auto' as const }))]
+            : part.content
+        })
       }
       continue
     }

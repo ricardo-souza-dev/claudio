@@ -986,6 +986,116 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
   }
 })
 
+test('app preview: a project server runs in the panel, the page shows inside the app, and the agent sees it', async () => {
+  // The project's own server: it says where it listens, logs an error and asks for an API that does not exist.
+  await writeFile(path.join(workspace, 'package.json'), JSON.stringify({ name: 'loja', scripts: { dev: 'node server.js' } }))
+  await writeFile(path.join(workspace, 'server.js'), [
+    "const http = require('http')",
+    "const page = '<!doctype html><title>Loja Simulada</title><h1 id=\"t\">Loja</h1><script>console.error(\"Falha ao montar o carrinho\"); fetch(\"/api/produtos\")</script>'",
+    "const server = http.createServer((req, res) => {",
+    "  if (req.url === '/api/produtos') { res.writeHead(404); return res.end('não') }",
+    "  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page)",
+    "})",
+    "server.listen(0, '127.0.0.1', () => console.log('  ➜  Local:   http://127.0.0.1:' + server.address().port + '/'))"
+  ].join('\n'))
+  await writeFile(path.join(workspace, 'outro.js'), "console.log('outro no ar'); setInterval(() => {}, 1000)")
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+
+  await page.getByRole('button', { name: 'Abrir a prévia do app' }).click()
+  const panel = page.getByRole('complementary', { name: 'Prévia do app' })
+  await expect(panel.getByText('Inicie o servidor do projeto acima')).toBeVisible()
+  // The project's own scripts are offered; one click starts it.
+  await panel.getByRole('button', { name: 'npm run dev' }).click()
+  const processes = panel.getByRole('list', { name: 'Processos do projeto' })
+  const address = processes.getByRole('button', { name: /^127\.0\.0\.1:\d+$/ })
+  await expect(address).toBeVisible({ timeout: 20_000 })
+  const url = `http://${await address.textContent()}/`
+
+  // The page it serves opens by itself, in a view of its own inside the window, over the viewport.
+  await expect.poll(() => app.windows().some((entry) => entry.url() === url), { timeout: 15_000 }).toBe(true)
+  const site = app.windows().find((entry) => entry.url() === url)!
+  await expect(site.locator('#t')).toHaveText('Loja')
+  // Its output shows while it starts and gives the room back once its page opens; one click brings it back.
+  await expect(panel.getByLabel('Saída do processo')).toBeHidden()
+  await processes.getByRole('button', { name: 'Ver a saída de npm run dev' }).click()
+  await expect(panel.getByLabel('Saída do processo')).toContainText('Local:')
+  await processes.getByRole('button', { name: 'Ocultar a saída de npm run dev' }).click()
+  await expect(panel.getByLabel('Saída do processo')).toBeHidden()
+  await expect(panel.getByLabel('Endereço da página')).toHaveValue(url)
+  await expect(panel.getByText('Loja Simulada')).toBeVisible()
+  const viewport = await panel.locator('.preview-viewport').boundingBox()
+  await expect.poll(() => site.evaluate(() => window.innerWidth)).toBeGreaterThan(viewport!.width - 4)
+  expect(await site.evaluate(() => window.innerWidth)).toBeLessThan(viewport!.width + 4)
+
+  // What the page reported: the console error and the failed request.
+  const consoleToggle = panel.getByRole('button', { name: /^Console/ })
+  await expect(consoleToggle.getByLabel('2 erros')).toBeVisible()
+  await consoleToggle.click()
+  const logs = panel.getByRole('list', { name: 'Registros da página' })
+  await expect(logs).toContainText('Falha ao montar o carrinho')
+  await expect(logs).toContainText(`GET ${url}api/produtos → 404`)
+
+  // A phone's width, as the page sees it.
+  await panel.getByRole('button', { name: 'Celular, 390 px' }).click()
+  await expect.poll(() => site.evaluate(() => window.innerWidth)).toBe(390)
+  if (SHOTS) {
+    // The window as drawn: the app with the page laid over the panel.
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'))
+    await writeFile(path.join(SHOTS, '50-previa-do-app.png'), Buffer.from(png, 'base64'))
+  }
+  // A dialog opened over the panel hides the page, which would cover it, and brings it back when it closes.
+  const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.map((view) => view.getVisible()))
+  await expect.poll(shown).toEqual([true])
+  await page.keyboard.press('Control+k')
+  await expect.poll(shown).toEqual([false])
+  await page.keyboard.press('Escape')
+  await expect.poll(shown).toEqual([true])
+
+  // The agent looks at it: a capture reaches the model as an image, and the console as text.
+  await send(page, 'ferramenta: screenshot_preview {}')
+  await idle(page)
+  await expect(page.getByText('[anthropic] ferramenta concluída. Vi 1 imagem.')).toBeVisible()
+  const result = llm.last('anthropic')!.body.messages.at(-1).content.find((block: any) => block.type === 'tool_result')
+  expect(result.content[0].text).toMatch(/^Captura da prévia de http:\/\/127\.0\.0\.1:\d+\/ \(\d+×\d+ px, página com 390 px de largura( desenhada a \d+%)?\)\.$/)
+  expect(result.content[1]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/png' } })
+  // The person sees the same capture in the call's details.
+  await page.locator('.tool-group-toggle', { hasText: 'Captura da prévia' }).click()
+  await page.locator('.tool-row', { hasText: 'screenshot_preview' }).click()
+  await expect(page.locator('.tool-detail img.sent-image')).toBeVisible()
+
+  await send(page, 'ferramenta: read_preview_logs {}')
+  await idle(page)
+  expect(llm.last('anthropic')!.body.messages.at(-1).content.find((block: any) => block.type === 'tool_result').content).toContain('[erro] console: Falha ao montar o carrinho')
+
+  // Starting a process asks first, and it shows up in the panel, where the person can stop it.
+  await send(page, 'ferramenta: start_process {"command":"node outro.js","wait_seconds":2}')
+  await expect(page.getByText('Iniciar este processo?')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click()
+  await idle(page)
+  await expect(processes.getByText('node outro.js')).toBeVisible()
+  await processes.getByRole('button', { name: 'Parar node outro.js' }).click()
+  await expect(processes.getByRole('button', { name: 'Tirar node outro.js da lista' })).toBeVisible()
+
+  // With the panel closed, the agent still captures the page, and opening it brings the panel back.
+  await panel.getByRole('button', { name: 'Ocultar a prévia' }).click()
+  await expect(panel).toBeHidden()
+  await send(page, 'ferramenta: screenshot_preview {}')
+  await idle(page)
+  await expect(page.getByText('[anthropic] ferramenta concluída. Vi 1 imagem.')).toHaveCount(2)
+  await send(page, 'ferramenta: open_preview {}')
+  await idle(page)
+  await expect(panel).toBeVisible()
+  // The page was reloaded: like a browser's console, the drawer only counts what this load reported.
+  await expect(consoleToggle.getByLabel('2 erros')).toBeVisible()
+  await expect(logs.getByText('Falha ao montar o carrinho')).toHaveCount(1)
+  expect(llm.last('anthropic')!.body.messages.at(-1).content.find((block: any) => block.type === 'tool_result').content).toMatch(/^Prévia aberta: Loja Simulada — http:\/\/127\.0\.0\.1:\d+\/\n2 erros \(1 de console, 1 de rede\)/)
+  await shot(page, '51-previa-agente')
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+})
+
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()

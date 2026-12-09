@@ -4,13 +4,12 @@ import path from 'node:path'
 import { spawn, type IPty } from 'node-pty'
 import type { TerminalSession, TerminalSnapshot, UniEvent } from '../shared/types'
 import { resolveInside } from './tools/builtin'
+import { terminalEnvironment } from './environment'
 
 const MAX_SESSIONS = 16
 const BUFFER_LIMIT = 200_000
 
-export function terminalEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && !/(_API_KEY|_AUTH_TOKEN|_SECRET)$|^ELECTRON_|^CLAUDIO_/i.test(name)))
-}
+export { terminalEnvironment }
 
 interface Session {
   info: TerminalSession
