@@ -101,14 +101,23 @@ const CHECK_SCRIPTS = ['typecheck', 'type-check', 'check', 'lint', 'test:unit', 
  * Commands that look like a project check, from the project's own manifest files. Only offered to
  * the person, who picks one: nothing here runs by itself.
  */
+/** The project's npm scripts and how to run them, or null without a package.json. */
+async function npmScripts(root: string): Promise<{ scripts: Record<string, unknown>; runner: string } | null> {
+  const exists = async (name: string): Promise<boolean> => !!(await stat(path.join(root, name)).catch(() => null))
+  const manifest = await readFile(path.join(root, 'package.json'), 'utf8').catch(() => null)
+  if (manifest === null) return null
+  let scripts: Record<string, unknown> = {}
+  try { scripts = (JSON.parse(manifest) as { scripts?: Record<string, unknown> }).scripts ?? {} } catch { /* Not valid JSON: no npm suggestions. */ }
+  const runner = (await exists('pnpm-lock.yaml')) ? 'pnpm' : (await exists('yarn.lock')) ? 'yarn' : (await exists('bun.lockb')) || (await exists('bun.lock')) ? 'bun run' : 'npm run'
+  return { scripts, runner }
+}
+
 export async function suggestChecks(root: string): Promise<string[]> {
   const suggestions: string[] = []
   const exists = async (name: string): Promise<boolean> => !!(await stat(path.join(root, name)).catch(() => null))
-  const manifest = await readFile(path.join(root, 'package.json'), 'utf8').catch(() => null)
-  if (manifest) {
-    let scripts: Record<string, unknown> = {}
-    try { scripts = (JSON.parse(manifest) as { scripts?: Record<string, unknown> }).scripts ?? {} } catch { /* Not valid JSON: no npm suggestions. */ }
-    const runner = (await exists('pnpm-lock.yaml')) ? 'pnpm' : (await exists('yarn.lock')) ? 'yarn' : (await exists('bun.lockb')) || (await exists('bun.lock')) ? 'bun run' : 'npm run'
+  const npm = await npmScripts(root)
+  if (npm) {
+    const { scripts, runner } = npm
     for (const name of CHECK_SCRIPTS) {
       if (typeof scripts[name] !== 'string') continue
       // `npm test` watches in some setups; plain `test` is offered only when it is not a watcher.
@@ -122,4 +131,26 @@ export async function suggestChecks(root: string): Promise<string[]> {
   if ((await exists('pyproject.toml')) || (await exists('setup.py'))) suggestions.push('python -m compileall -q .')
   if (await exists('pom.xml')) suggestions.push('mvn -q compile')
   return [...new Set(suggestions)].slice(0, 5)
+}
+
+/** Scripts that usually start something to look at, in the order they are offered. */
+const SERVE_SCRIPTS = ['dev', 'start', 'serve', 'preview', 'storybook', 'watch']
+
+/**
+ * Commands that usually start the project's server, for the processes in the Prévia panel. Read from
+ * the project's own files, never run: the person (or the agent, with approval) chooses what starts.
+ */
+export async function suggestProcesses(root: string): Promise<string[]> {
+  const suggestions: string[] = []
+  const exists = async (name: string): Promise<boolean> => !!(await stat(path.join(root, name)).catch(() => null))
+  const npm = await npmScripts(root)
+  if (npm) {
+    for (const name of SERVE_SCRIPTS) if (typeof npm.scripts[name] === 'string') suggestions.push(name === 'start' && npm.runner === 'npm run' ? 'npm start' : `${npm.runner} ${name}`)
+  }
+  if (await exists('manage.py')) suggestions.push('python manage.py runserver')
+  if (await exists('bin/dev')) suggestions.push('bin/dev')
+  else if (await exists('bin/rails')) suggestions.push('bin/rails server')
+  if (await exists('artisan')) suggestions.push('php artisan serve')
+  if ((await exists('index.html')) && !npm) suggestions.push('python -m http.server 8000')
+  return [...new Set(suggestions)].slice(0, 6)
 }

@@ -29,6 +29,8 @@ interface Props {
   compact?: { on: boolean; onChange(on: boolean): void }
   /** A panel closes instead. That waits for the release, because closing takes its edge away. */
   onClose?(): void
+  /** Names the edge when the column holds something other than its usual content (the preview, in the terminal's column). */
+  label?: string
 }
 
 /**
@@ -36,7 +38,7 @@ interface Props {
  * conversation column; the panels have theirs on their own left side. Dragging writes the layout directly and
  * saves once, on release, so a long drag neither re-renders the app nor writes the settings file at every step.
  */
-export function ColumnResizer({ column, widths, onChange, compact, onClose }: Props) {
+export function ColumnResizer({ column, widths, onChange, compact, onClose, label }: Props) {
   const self = useRef<HTMLDivElement>(null)
   const drag = useRef<(Layout & { pointerX: number; width: number; collapsed: boolean; wasCompact: boolean }) | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -153,7 +155,7 @@ export function ColumnResizer({ column, widths, onChange, compact, onClose }: Pr
       data-column={column}
       role="separator"
       aria-orientation="vertical"
-      aria-label={LABELS[column]}
+      aria-label={label ?? LABELS[column]}
       aria-valuemin={compact ? RAIL_WIDTH : min}
       aria-valuemax={max}
       aria-valuenow={compact?.on ? RAIL_WIDTH : now}

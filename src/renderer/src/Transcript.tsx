@@ -52,6 +52,13 @@ const RISK_TITLE: Record<ApprovalRequest['risk'], string> = {
   external: 'Usar esta ferramenta externa?'
 }
 
+/** Where the risk alone would ask the wrong question. */
+const TOOL_TITLE: Record<string, string> = {
+  start_process: 'Iniciar este processo?',
+  stop_process: 'Parar este processo?',
+  open_preview: 'Abrir este endereço na prévia?'
+}
+
 function SentAttachment({ part }: { part: AttachmentPart }) {
   const [preview, setPreview] = useState<string | null>(null)
   const image = part.mediaType.startsWith('image/')
@@ -181,7 +188,7 @@ function ToolCallPreview({ tool, json }: { tool: string; json: string }) {
 function ApprovalCard({ threadId, approval }: { threadId: string; approval: ApprovalRequest }) {
   const { preview } = approval
   const isPlan = preview.kind === 'plan'
-  const title = isPlan ? 'Aprovar este plano?' : RISK_TITLE[approval.risk]
+  const title = isPlan ? 'Aprovar este plano?' : TOOL_TITLE[approval.tool] ?? RISK_TITLE[approval.risk]
   const server = /^mcp__(.+?)__/.exec(approval.tool)?.[1]
   const head = isPlan
     ? { label: 'Plano', Icon: ListChecks }
@@ -528,6 +535,7 @@ function ToolRow({
         <div className="tool-detail">
           <pre>{JSON.stringify(call.input, null, 2)}</pre>
           {result && <pre className={result.isError ? 'tool-output failed' : 'tool-output'}>{result.content}</pre>}
+          {result?.images?.map((image) => <SentAttachment key={image.ref} part={image} />)}
         </div>
       )}
     </div>

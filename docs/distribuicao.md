@@ -165,6 +165,8 @@ Para cada versão:
 
 O pipeline usa o token temporário do Actions com permissão de escrita em releases. Não coloque token no código, no site nem no aplicativo. A configuração pública de download não requer token, pois o repositório é público.
 
+**Não verificado:** os destinos que publicam (`pre-lancamento` e `versao-normal`) nunca rodaram, e o script de publicação não tem teste de execução, só checagens de texto, porque os testes de PowerShell rodam apenas no Windows. O histórico das execuções está em `docs/estado-do-projeto.md`.
+
 Não substitua arquivos de uma versão já publicada: publique uma nova versão. Uma versão ruim deve ser corrigida com número maior; não foi implementado downgrade automático.
 
 ## Assinatura de código

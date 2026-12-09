@@ -14,13 +14,21 @@ import { cloneRepository, discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
 import { Notifier, titleOf } from './notifications'
-import { resolveProjectRoot, suggestChecks } from './project'
+import { resolveProjectRoot, suggestChecks, suggestProcesses } from './project'
 import { SettingsStore, ThreadStore, type Vault } from './store'
 import { resolveInside, runCommand, workspaceTools } from './tools/builtin'
 import { McpManager, parseMcpJson } from './tools/mcp'
 import electronUpdater from 'electron-updater'
 import { UpdateService } from './updates'
 import { TerminalService } from './terminals'
+import { ProcessService } from './processes'
+import { PreviewService } from './app-preview'
+import { appTools } from './tools/app-tools'
+import { githubTools } from './tools/github-tools'
+import { GitHubService } from './github'
+import { ReviewDrafts } from './review-drafts'
+import { ciFixRequest, commentable, issueBranchName, issueRequest, type ReviewEvent, type ReviewSide } from '../shared/github'
+import { isPreviewWidth, previewAddress } from '../shared/app-preview'
 import { loadWindowState, trackWindowState } from './window-state'
 
 const DARK = { background: '#1e1e1e', symbols: '#ececec' }
@@ -43,6 +51,8 @@ const vault: Vault = {
 }
 
 let window: BrowserWindow | null = null
+/** Run when the main window closes: what lives inside it goes with it. */
+const windowClosed: (() => void)[] = []
 
 function palette() {
   return nativeTheme.shouldUseDarkColors ? DARK : LIGHT
@@ -86,6 +96,7 @@ function createWindow(): void {
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.on('closed', () => {
     window = null
+    for (const hook of windowClosed) hook()
   })
 
   if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -172,11 +183,32 @@ async function start(): Promise<void> {
     for (const terminal of terminals.list()) terminals.close(terminal.id)
   })
 
+  const processes = new ProcessService(emit)
+  const previews = new PreviewService(() => window, emit)
+  windowClosed.push(() => previews.dispose())
+  app.on('before-quit', () => processes.dispose())
+  const previewControl = {
+    show: (workspace: string) => emit({ type: 'preview-show', workspace }),
+    navigate: (workspace: string, url: string) => previews.navigate(workspace, url),
+    reload: (workspace: string) => previews.reload(workspace),
+    state: (workspace: string) => previews.state(workspace),
+    logs: (workspace: string, all?: boolean) => previews.logs(workspace, all),
+    setWidth: (workspace: string, width: number | null) => previews.setWidth(workspace, width),
+    capture: (workspace: string) => previews.capture(workspace)
+  }
+
   // Kept with their conversation and request, so a reloaded window can show them again.
   const pendingApprovals = new Map<string, { threadId: string; request: ApprovalRequest; finish: (decision: ApprovalDecision) => void }>()
   const pendingQuestions = new Map<string, { threadId: string; request: QuestionRequest; finish: (answers: QuestionAnswer[] | null) => void }>()
 
-  const toolsFor = (workspace: string | null) => [...(workspace ? workspaceTools(workspace, restore) : []), ...mcp.tools()]
+  // Tests stand in for the GitHub CLI with a script of their own.
+  const ghCommand = process.env.CLAUDIO_GH_COMMAND ? (JSON.parse(process.env.CLAUDIO_GH_COMMAND) as string[]) : undefined
+  const drafts = new ReviewDrafts(join(dataDir, 'review-drafts.json'), emit)
+
+  const toolsFor = (workspace: string | null) => [
+    ...(workspace ? [...workspaceTools(workspace, restore), ...appTools(workspace, processes, previewControl), ...githubTools(workspace, new GitHubService(workspace, ghCommand), drafts)] : []),
+    ...mcp.tools()
+  ]
 
   const runner = new Runner({
     resolveModel: (ref) => models.resolve(ref),
@@ -354,9 +386,13 @@ async function start(): Promise<void> {
   }
   const gitFor = async (threadId: string, repo = ''): Promise<GitService> => {
     const workspace = await workspaceOf(threadId)
-    const gh = process.env.CLAUDIO_GH_COMMAND ? (JSON.parse(process.env.CLAUDIO_GH_COMMAND) as string[]) : undefined
-    return new GitService(repo ? await resolveInside(workspace, repo) : workspace, gh)
+    return new GitService(repo ? await resolveInside(workspace, repo) : workspace, ghCommand)
   }
+  const rootFor = async (threadId: string, repo = ''): Promise<string> => {
+    const workspace = await workspaceOf(threadId)
+    return repo ? resolveInside(workspace, repo) : workspace
+  }
+  const githubFor = async (threadId: string, repo = ''): Promise<GitHubService> => new GitHubService(await rootFor(threadId, repo), ghCommand)
   handle('attachments.preview', (ref: string) => attachments.preview(ref))
   handle('project.repos', async (threadId: string) => discoverRepositories(await workspaceOf(threadId)))
   handle('project.git', async (threadId: string, repo: string) => (await gitFor(threadId, repo)).status())
@@ -376,6 +412,72 @@ async function start(): Promise<void> {
     const git = await gitFor(threadId, repo)
     await git.checkoutPullRequest(number)
     return git.status()
+  })
+  // GitHub through the person's own CLI login. Drafts only leave this computer through publishReview,
+  // which runs on the person's click: the agent reads and drafts, never publishes.
+  const busyIn = async (workspace: string): Promise<boolean> => {
+    for (const id of runner.runningIds) if ((await threads.get(id))?.workspace === workspace) return true
+    return false
+  }
+  const prNumberOf = (value: unknown): number => {
+    const number = Number(value)
+    if (!Number.isSafeInteger(number) || number <= 0) throw new Error('Pedido inválido.')
+    return number
+  }
+  handle('github.ci', async (threadId: string, repo: string) => (await githubFor(threadId, repo)).ci())
+  handle('github.ciFix', async (threadId: string, repo: string, runId: number) => {
+    const github = await githubFor(threadId, repo)
+    const id = prNumberOf(runId)
+    const [run, log, head] = await Promise.all([github.run(id), github.failedLog(id), github.head()])
+    return ciFixRequest(run, log, head.sha)
+  })
+  handle('github.issues', async (threadId: string, repo: string) => (await githubFor(threadId, repo)).issues())
+  handle('github.startIssue', async (threadId: string, repo: string, number: number) => {
+    // Switching branches under an agent that is editing would put its work on the wrong branch.
+    if (await busyIn(await workspaceOf(threadId))) throw new Error('Espere o agente terminar, ou interrompa a execução, antes de trocar de branch.')
+    const issue = await (await githubFor(threadId, repo)).issue(prNumberOf(number))
+    const branch = issueBranchName(issue.number, issue.title)
+    const git = await gitFor(threadId, repo)
+    const exists = (await git.status()).branches.some((entry) => entry.name === branch && !entry.remote)
+    await git.act(exists ? { type: 'switch', branch } : { type: 'create-branch', branch })
+    return { branch, created: !exists, text: issueRequest(issue, branch, !exists, repo), status: await git.status() }
+  })
+  handle('github.review', async (threadId: string, repo: string, number: number) => {
+    const root = await rootFor(threadId, repo)
+    const review = await new GitHubService(root, ghCommand).review(prNumberOf(number))
+    return { ...review, drafts: await drafts.list(root, review.number) }
+  })
+  handle('github.draftCounts', async (threadId: string, repo: string) => drafts.counts(await rootFor(threadId, repo)))
+  handle('github.drafts', async (threadId: string, repo: string, number: number) => drafts.list(await rootFor(threadId, repo), prNumberOf(number)))
+  handle('github.addDraft', async (threadId: string, repo: string, number: number, input: { path: string; line: number; side: ReviewSide; body: string }) => {
+    if (!input || typeof input.path !== 'string') throw new Error('Pedido inválido.')
+    await drafts.add(await rootFor(threadId, repo), prNumberOf(number), input, 'person', 'você')
+  })
+  handle('github.updateDraft', async (threadId: string, repo: string, number: number, id: string, body: string) => drafts.update(await rootFor(threadId, repo), prNumberOf(number), String(id), String(body ?? '')))
+  handle('github.removeDraft', async (threadId: string, repo: string, number: number, id: string) => drafts.remove(await rootFor(threadId, repo), prNumberOf(number), String(id)))
+  handle('github.publishReview', async (threadId: string, repo: string, number: number, input: { body: string; event: ReviewEvent }) => {
+    if (!input || !['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(input.event)) throw new Error('Pedido inválido.')
+    const root = await rootFor(threadId, repo)
+    const github = new GitHubService(root, ghCommand)
+    const pr = prNumberOf(number)
+    // Read again: the comments have to land on lines of the PR as it is now.
+    const [review, pending] = await Promise.all([github.review(pr), drafts.list(root, pr)])
+    const stale = pending.filter((draft) => {
+      const file = review.files.find((entry) => entry.path === draft.path)
+      return !file || draft.line === null || !commentable(file, draft.line, draft.side)
+    })
+    if (stale.length > 0) {
+      const where = stale.map((draft) => `${draft.path}:${draft.line}`).join(', ')
+      throw new Error(`O PR mudou e ${stale.length === 1 ? 'um comentário está numa linha' : `${stale.length} comentários estão em linhas`} que não ${stale.length === 1 ? 'faz' : 'fazem'} mais parte dele (${where}). Remova ${stale.length === 1 ? 'esse comentário' : 'esses comentários'} antes de publicar.`)
+    }
+    const url = await github.publishReview(pr, {
+      body: String(input.body ?? ''),
+      event: input.event,
+      commitId: review.headSha,
+      comments: pending.map((draft) => ({ path: draft.path, line: draft.line!, side: draft.side, body: draft.body }))
+    })
+    await drafts.clear(root, pr, pending.map((draft) => draft.id))
+    return url
   })
   handle('project.commitMessage', async (threadId: string, repo: string, ref: ModelRef) => {
     const changes = await (await gitFor(threadId, repo)).changesForMessage()
@@ -411,6 +513,39 @@ async function start(): Promise<void> {
         })()
       }
     })
+  })
+
+  // Processes and the preview belong to the project: the folder comes from the conversation.
+  handle('processes.list', async (threadId: string) => processes.list(await workspaceOf(threadId)))
+  handle('processes.start', async (threadId: string, command: string) => processes.start(await workspaceOf(threadId), String(command ?? ''), 'user'))
+  handle('processes.stop', (id: string) => processes.stop(id))
+  handle('processes.restart', (id: string) => processes.restart(id))
+  handle('processes.remove', (id: string) => processes.remove(id))
+  handle('processes.read', (id: string) => processes.read(id))
+  handle('processes.suggestions', async (threadId: string) => suggestProcesses(await workspaceOf(threadId)))
+  handle('preview.state', async (threadId: string) => previews.state(await workspaceOf(threadId)))
+  handle('preview.open', async (threadId: string, typed: string) => {
+    const url = typeof typed === 'string' ? previewAddress(typed) : null
+    if (!url) throw new Error('Digite um endereço http ou https, como localhost:5173.')
+    return previews.navigate(await workspaceOf(threadId), url)
+  })
+  handle('preview.reload', async (threadId: string) => previews.reload(await workspaceOf(threadId)))
+  handle('preview.back', async (threadId: string) => previews.back(await workspaceOf(threadId)))
+  handle('preview.forward', async (threadId: string) => previews.forward(await workspaceOf(threadId)))
+  handle('preview.setWidth', async (threadId: string, width: unknown) => {
+    if (!isPreviewWidth(width)) throw new Error('Largura inválida.')
+    return previews.setWidth(await workspaceOf(threadId), width)
+  })
+  handle('preview.place', async (threadId: string, area: unknown) => {
+    const valid = area && typeof area === 'object' && ['x', 'y', 'width', 'height'].every((key) => Number.isFinite((area as Record<string, unknown>)[key]))
+    const workspace = await workspaceOf(threadId).catch(() => null)
+    if (workspace) previews.place(workspace, valid ? (area as Electron.Rectangle) : null)
+  })
+  handle('preview.logs', async (threadId: string) => previews.logs(await workspaceOf(threadId), true))
+  handle('preview.clearLogs', async (threadId: string) => previews.clearLogs(await workspaceOf(threadId)))
+  handle('preview.openExternal', async (threadId: string) => {
+    const url = previews.state(await workspaceOf(threadId)).url
+    if (url && /^https?:\/\//i.test(url)) await shell.openExternal(url)
   })
 
   handle('mcp.list', () => mcp.status())

@@ -34,7 +34,8 @@ export function dragTarget(column: Column, start: number, growth: number, room: 
   return { collapsed: false, width: resizedWidth(column, start, growth, room) }
 }
 
-const ELEMENTS: Record<Column, string> = { sidebar: '.sidebar', panel: '.project-panel', terminal: '.terminal-panel' }
+// The terminal's column also holds the preview: whichever is on screen.
+const ELEMENTS: Record<Column, string> = { sidebar: '.sidebar', panel: '.project-panel', terminal: '.terminal-panel:not([hidden])' }
 
 const clamp = (value: number, min: number, max: number): number => Math.min(Math.max(value, min), max)
 

@@ -107,7 +107,8 @@ function commandEnvironment(): NodeJS.ProcessEnv {
   )
 }
 
-function killTree(pid: number | undefined): void {
+/** Ends a process and everything it started. */
+export function killTree(pid: number | undefined): void {
   if (!pid) return
   if (process.platform === 'win32') {
     // taskkill alone can miss a child created while it enumerates the tree.

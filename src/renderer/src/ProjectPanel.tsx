@@ -2,6 +2,9 @@ import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, Clo
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
+import { CHECK_TEXT, CheckIcon, CiSection, GitHubContext, IssuesSection } from './GitHubSections'
+import { Section } from './PanelSection'
+import { ReviewDialog } from './ReviewDialog'
 import { DesignTab } from './DesignTab'
 import { FileIcon, FolderIcon } from './FileIcon'
 import { describeGitProblem, folderName, remoteErrorMessage, timeAgo } from './format'
@@ -169,22 +172,6 @@ export function Viewer({ threadId, viewing: requested, onClose }: { threadId: st
 }
 
 /** `note` sits beside the title, for a section with nothing to list ("nenhum aberto"). */
-function Section({ title, count, note, actions, children }: { title: string; count?: number; note?: string; actions?: ReactNode; children?: ReactNode }) {
-  return (
-    <section className="panel-section">
-      <header className="panel-section-head">
-        <h3 aria-label={count === undefined ? undefined : `${title} (${count})`}>
-          {title}
-          {count !== undefined && count > 0 && <span className="section-count" aria-hidden>{count}</span>}
-          {note && <span className="section-note">· {note}</span>}
-        </h3>
-        {actions}
-      </header>
-      {children}
-    </section>
-  )
-}
-
 /** Opens the block of a repository in this project. False when it isn't one of them. */
 const RepoJumpContext = createContext<(path: string) => boolean>(() => false)
 
@@ -271,6 +258,8 @@ function DiscardAll({ files, onAct }: { files: GitFile[]; onAct(action: GitActio
 
 function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId: string; repo: string; status: GitStatus; onStatus(status: GitStatus): void; onError(message: string | null): void }) {
   const [listing, setListing] = useState<PrListing | null>(null)
+  const [drafts, setDrafts] = useState<Record<number, number>>({})
+  const [reviewing, setReviewing] = useState<number | null>(null)
   const [creating, setCreating] = useState(false)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -283,6 +272,15 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
   useEffect(() => {
     void load()
   }, [load])
+
+  // Drafts change from the review window and from the agent.
+  const loadDrafts = useCallback(() => void api.github.draftCounts(threadId, repo).then(setDrafts).catch(() => undefined), [threadId, repo])
+  useEffect(() => {
+    loadDrafts()
+    return api.on((event) => {
+      if (event.type === 'review-drafts') loadDrafts()
+    })
+  }, [loadDrafts])
 
   const create = async (): Promise<void> => {
     setBusy(true)
@@ -370,14 +368,17 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
       {!none && <ul className="pr-list">
         {listing?.prs.map((pr) => (
           <li key={pr.number} className={`pr${pr.branch === status.branch ? ' current' : ''}`}>
-            <button className="pr-open" title={`#${pr.number} ${pr.title}\nAbrir no navegador: ${pr.url}`} onClick={() => void api.system.openExternal(pr.url)}>
-              <GitPullRequest size={12} aria-hidden />
+            <button className="pr-open" aria-label={`Revisar o PR ${pr.number}: ${pr.title}`} title={`#${pr.number} ${pr.title}${pr.checks ? `\nCI: ${CHECK_TEXT[pr.checks]}` : ''}\nAbrir a revisão`} onClick={() => setReviewing(pr.number)}>
+              {pr.checks ? <CheckIcon state={pr.checks} /> : <GitPullRequest size={12} aria-hidden />}
               <span className="pr-number">#{pr.number}</span>
               <span className="pr-title">{pr.title}</span>
               {pr.draft && <span className="pr-tag">rascunho</span>}
               {pr.review === 'APPROVED' && <span className="pr-tag ok">aprovado</span>}
               {pr.review === 'CHANGES_REQUESTED' && <span className="pr-tag warn">ajustes</span>}
-              <ExternalLink size={11} aria-hidden className="pr-external" />
+              {drafts[pr.number] ? <span className="pr-tag pending" title="Comentários esperando você publicar a revisão">{drafts[pr.number]} pendente{drafts[pr.number] === 1 ? '' : 's'}</span> : null}
+            </button>
+            <button className="pr-checkout" aria-label={`Abrir o PR ${pr.number} no navegador`} title={`Abrir no navegador: ${pr.url}`} onClick={() => void api.system.openExternal(pr.url)}>
+              <ExternalLink size={12} />
             </button>
             {pr.branch !== status.branch && (
               <button className="pr-checkout" aria-label={`Trocar para a branch do PR ${pr.number}`} title={`Trocar para ${pr.branch}`} onClick={() => void checkout(pr.number)}>
@@ -387,6 +388,7 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
           </li>
         ))}
       </ul>}
+      {reviewing !== null && <ReviewDialog threadId={threadId} repo={repo} number={reviewing} onClose={() => { setReviewing(null); loadDrafts() }} />}
     </Section>
   )
 }
@@ -971,7 +973,9 @@ function GitTab({
         )}
       </Section>
 
+      <CiSection threadId={threadId} repo={repo} status={status} onError={setProblem} />
       <PullRequests threadId={threadId} repo={repo} status={status} onStatus={onStatus} onError={setProblem} />
+      <IssuesSection threadId={threadId} repo={repo} status={status} onStatus={onStatus} onError={setProblem} />
 
       {status.commits.length > 0 && (
         <Section title="Commits recentes">
@@ -1461,8 +1465,9 @@ function CheckSettings({ threadId, check, onCheck, onClose }: { threadId: string
   )
 }
 
-export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript, onAskAgent, resizer }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void>; /** Leaves a message in the box for the person to send. */ onAskAgent?(text: string): void; /** The edge that changes the panel's width. */ resizer?: ReactNode }) {
+export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript, onAskAgent, onStartConversation, resizer }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void>; /** Leaves a message in the box for the person to send. */ onAskAgent?(text: string): void; /** Opens a new conversation in this project with a message waiting in its box. */ onStartConversation?(text: string): void; /** The edge that changes the panel's width. */ resizer?: ReactNode }) {
   const [checkOpen, setCheckOpen] = useState(false)
+  const github = useMemo(() => ({ askAgent: onAskAgent, startConversation: onStartConversation }), [onAskAgent, onStartConversation])
   const [found, setFound] = useState<ProjectRepos | null>(null)
   const [statuses, setStatuses] = useState<Record<string, GitStatus>>({})
   const [tab, setTab] = useState<'git' | 'files' | 'activity' | 'design'>('git')
@@ -1559,6 +1564,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   }
 
   return (
+    <GitHubContext.Provider value={github}>
     <aside className="project-panel" aria-label={`Projeto ${folderName(workspace)}`}>
       <header className="panel-head">
         <strong className="panel-title">Projeto</strong>
@@ -1664,5 +1670,6 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
       {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} />}
       {resizer}
     </aside>
+    </GitHubContext.Provider>
   )
 }

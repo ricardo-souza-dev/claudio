@@ -5,7 +5,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | Caminho | O que tem |
 |---|---|
 | `src/shared/types.ts` | Formato canônico da conversa e contrato entre os processos (`UniApi`, `UniEvent`) |
-| `src/shared/spending.ts`, `src/renderer/src/SpendingTab.tsx` | Gastos por dia, semana, mês e projeto (Ajustes → Gastos) |
+| `src/shared/spending.ts`, `src/renderer/src/SpendingTab.tsx` | Gastos por dia, semana, mês, projeto e tarefa (Ajustes → Gastos; regras em `docs/gastos.md`) |
 | `src/shared/usage.ts` | Soma de tokens, contexto em uso e custo estimado (`effectivePrice` escolhe a faixa de preço pelo tamanho do prompt), o cache que a última resposta deixou (`promptCacheOf`) e o aviso de faixa de preço (`tierNotice`) |
 | `src/shared/auto-model.ts` | Escolha automática de modelo e estimativas de custo e tempo |
 | `src/main/index.ts` | Janela, segurança do Electron e canais IPC |
@@ -13,9 +13,14 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/main/models.ts` | Lista de modelos de todos os provedores conectados |
 | `src/main/model-facts.ts` | Limites, preços e capacidades vindos do models.dev |
 | `src/main/project.ts` | Raiz do projeto e contexto geral enviado aos modelos |
-| `src/main/git.ts` | Tudo que o painel faz com `git` e `gh`, inclusive achar submódulos e outros repositórios |
+| `src/main/git.ts` | Tudo que o painel faz com `git` e a criação de PR pelo `gh`, inclusive achar submódulos e outros repositórios |
+| `src/main/github.ts`, `src/shared/github.ts` | GitHub pelo `gh` (`GitHubService`): CI, issues, dados de PR e publicação da revisão; em `shared`, estado das verificações, leitura do diff com números de linha (`parsePrDiff`, `commentable`), limpeza do log da CI (`cleanFailedLog`) e os textos que vão para a caixa de mensagem |
+| `src/main/review-drafts.ts` | Rascunhos de comentários de revisão, da pessoa e do agente, até a publicação (`ReviewDrafts`) |
 | `src/main/commit-message.ts` | Mensagem de commit escrita por um modelo |
 | `src/main/terminals.ts` | Terminais interativos (node-pty) operados só pela pessoa |
+| `src/main/environment.ts` | Ambiente dos terminais e dos processos, sem chaves e sem variáveis do Electron e do Claudio |
+| `src/main/processes.ts`, `src/shared/processes.ts` | Processos que ficam rodando (`ProcessService`) e, em `shared`, a detecção do endereço local pela saída (`detectLocalUrl`) |
+| `src/main/app-preview.ts`, `src/shared/app-preview.ts` | Prévia do app (`PreviewService`): vista nativa isolada, posição, larguras, console, rede e captura; em `shared`, o estado e os endereços aceitos (`previewAddress`) |
 | `src/main/notifications.ts` | Notificações do sistema: quando avisar e o que dizer (`Notifier`) |
 | `src/main/updates.ts` | Política de atualização (`electron-updater`), testável sem o GitHub |
 | `src/main/attachments.ts` | Anexos guardados fora do arquivo da conversa |
@@ -32,7 +37,9 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/main/agent/runner.ts` | Ciclo do agente e permissões em ação |
 | `src/main/agent/context.ts` | Prompt de sistema e arquivos de instrução do projeto |
 | `src/main/tools/builtin.ts` | Ferramentas de arquivo, busca, comando e lista de tarefas |
-| `src/main/tools/mcp.ts` | Cliente MCP |
+| `src/main/tools/app-tools.ts` | Ferramentas do agente para processos e prévia (ADR 0005) |
+| `src/main/tools/github-tools.ts` | Ferramentas do agente para ler a CI e PRs e rascunhar comentários de revisão (ADR 0006) |
+| `src/main/tools/mcp.ts` | Cliente MCP, inclusive as imagens dos resultados (`mcpResult`) |
 | `src/main/tools/types.ts` | Interface das ferramentas e regra de permissão |
 | `src/preload/index.ts` | Ponte estreita entre a interface e o processo principal |
 | `src/renderer/src/App.tsx` | Estrutura da tela, projetos, fila e modelo automático |
@@ -45,8 +52,10 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |
 | `src/renderer/src/ContextMeter.tsx` | Medidor de contexto, tokens e custo |
 | `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |
+| `src/renderer/src/GitHubSections.tsx`, `ReviewDialog.tsx`, `PanelSection.tsx` | Seções de CI e issues do painel Git, a janela de revisão de PR com comentários na linha e a seção recolhível que os painéis usam |
 | `src/renderer/src/ProfilePicker.tsx`, `EffortPicker.tsx` | Perfil (econômico, equilibrado, desempenho) e força do modelo |
 | `src/renderer/src/TerminalPanel.tsx` | Painel de terminais, ao lado do painel do projeto |
+| `src/renderer/src/PreviewPanel.tsx` | Painel Prévia: processos, barra de endereço, larguras e console; a página é a vista nativa que o processo principal põe sobre a área reservada |
 | `src/renderer/src/columns.ts`, `ColumnResizer.tsx` | Largura das colunas laterais arrastando a borda (`prefs.columnWidths`): limites por coluna, conversa com no mínimo 400 px (as colunas alargadas cedem sem mudar o que foi salvo) e, abaixo de metade do mínimo, a barra lateral compacta (`prefs.sidebarCompact`) e os painéis fecham. Painéis flutuantes não têm borda |
 | `src/renderer/src/Settings.tsx`, `Updates.tsx` | Ajustes, MCP e atualizações |
 | `resources/` | Ícones, gerados por `scripts/make-icons.mjs` |

@@ -6,12 +6,16 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpStatus } from '../../shared/types'
 import { normalizeSchema } from '../providers/history'
-import type { Tool, ToolResult } from './types'
+import type { Tool, ToolImage, ToolResult } from './types'
 
 const CONNECT_TIMEOUT_MS = 60_000
 const CALL_TIMEOUT_MS = 300_000
 const MAX_RESULT_CHARS = 30_000
 const MAX_TOOL_NAME = 64
+// Images a model can read, within the attachment limits: a browser server's screenshot, say.
+const IMAGE_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_RESULT_IMAGES = 4
 
 export interface McpServerConfig {
   name: string
@@ -69,20 +73,37 @@ export function mcpToolName(server: string, tool: string): string {
   return `${name.slice(0, MAX_TOOL_NAME - 9)}_${hash}`
 }
 
-function resultText(result: { content?: unknown; structuredContent?: unknown; isError?: unknown }): ToolResult {
+/** An MCP tool result as the agent's: text, plus the images a model can read. */
+export function mcpResult(result: { content?: unknown; structuredContent?: unknown; isError?: unknown }): ToolResult {
   const blocks = Array.isArray(result.content) ? (result.content as Record<string, any>[]) : []
+  const images: ToolImage[] = []
   const pieces = blocks.map((block) => {
     if (block.type === 'text') return String(block.text)
     if (block.type === 'resource') return String(block.resource?.text ?? `[recurso: ${block.resource?.uri}]`)
     if (block.type === 'resource_link') return `[recurso: ${block.uri}]`
+    if (block.type === 'image') return imageOf(block, images)
     return `[conteúdo ${block.type} omitido]`
   })
   if (pieces.length === 0 && result.structuredContent !== undefined) pieces.push(JSON.stringify(result.structuredContent))
   const text = pieces.join('\n') || '(sem conteúdo)'
   return {
     content: text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[… resultado cortado]` : text,
-    isError: result.isError === true
+    isError: result.isError === true,
+    ...(images.length > 0 ? { images } : {})
   }
+}
+
+/** Keeps an image block in `images` when a model can read it, and says what became of it. */
+function imageOf(block: Record<string, any>, images: ToolImage[]): string {
+  const mediaType = String(block.mimeType ?? '').toLowerCase()
+  const extension = IMAGE_TYPES[mediaType]
+  if (!extension || typeof block.data !== 'string') return `[imagem ${mediaType || 'sem tipo'} omitida: formato não suportado]`
+  const data = Buffer.from(block.data, 'base64')
+  if (data.length === 0) return '[imagem vazia omitida]'
+  if (data.length > MAX_IMAGE_BYTES) return '[imagem omitida: passa de 5 MB]'
+  if (images.length >= MAX_RESULT_IMAGES) return `[imagem omitida: limite de ${MAX_RESULT_IMAGES} por resultado]`
+  images.push({ name: `imagem-${images.length + 1}.${extension}`, mediaType: mediaType as ToolImage['mediaType'], data })
+  return `[imagem ${images.length}]`
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -242,7 +263,7 @@ export class McpManager {
               signal,
               timeout: CALL_TIMEOUT_MS
             })
-            return resultText(result as Parameters<typeof resultText>[0])
+            return mcpResult(result as Parameters<typeof mcpResult>[0])
           } catch (error) {
             return { content: `Falha em ${tool.name}: ${(error as Error).message}`, isError: true }
           }

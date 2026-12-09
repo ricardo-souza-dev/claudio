@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { AttachmentPart, Message, ModelInfo, OutgoingAttachment } from '../shared/types'
+import type { AttachmentPart, Message, ModelInfo, OutgoingAttachment, ToolResultPart } from '../shared/types'
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const PDF_TYPE = 'application/pdf'
@@ -78,9 +78,10 @@ export class AttachmentStore {
   async load(messages: Message[], model: ModelInfo): Promise<Message[]> {
     return Promise.all(
       messages.map(async (message) => {
-        if (!message.parts.some((part) => part.type === 'attachment')) return message
+        if (!message.parts.some((part) => part.type === 'attachment' || (part.type === 'tool_result' && part.images?.length))) return message
         const parts = await Promise.all(
           message.parts.map(async (part) => {
+            if (part.type === 'tool_result' && part.images?.length) return this.loadToolImages(part, model)
             if (part.type !== 'attachment') return part
             if (part.mediaType.startsWith('image/') && model.imageInput === false) {
               return { type: 'text' as const, text: `[Imagem anexada: ${part.name}. Este modelo não lê imagens.]` }
@@ -93,5 +94,24 @@ export class AttachmentStore {
         return { ...message, parts }
       })
     )
+  }
+
+  /** A tool's images, like attached ones: the bytes for a model that reads them, a note for one that doesn't. */
+  private async loadToolImages(part: ToolResultPart, model: ModelInfo): Promise<ToolResultPart> {
+    const { images = [], ...rest } = part
+    if (model.imageInput === false) {
+      return { ...rest, content: `${part.content}\n[${images.length === 1 ? 'Uma imagem foi omitida' : `${images.length} imagens foram omitidas`}: este modelo não lê imagens.]` }
+    }
+    const loaded = await Promise.all(images.map(async (image) => {
+      const bytes = await readFile(this.fileFor(image.ref)).catch(() => null)
+      return bytes ? { ...image, data: bytes.toString('base64') } : null
+    }))
+    const kept = loaded.filter((image) => image !== null)
+    const missing = images.length - kept.length
+    return {
+      ...rest,
+      content: missing > 0 ? `${part.content}\n[${missing === 1 ? 'Uma imagem não está mais disponível' : `${missing} imagens não estão mais disponíveis`}.]` : part.content,
+      ...(kept.length ? { images: kept } : {})
+    }
   }
 }

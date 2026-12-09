@@ -12,6 +12,9 @@ import {
   type ProviderConnection
 } from './types'
 
+/** Opens the user message that carries images returned by tools, which this protocol can't put in a tool message. */
+export const TOOL_IMAGES_NOTE = '[Imagens devolvidas por'
+
 /** Plain text stays a plain string: some compatible servers only accept the array form with images. */
 function userContent(message: Message, text: string): string | ChatCompletionContentPart[] | null {
   const images: ChatCompletionContentPart[] = []
@@ -35,9 +38,16 @@ export function toChatMessages(
   const result: ChatCompletionMessageParam[] = [{ role: 'system', content: system }]
   for (const message of contextOf(messages)) {
     if (message.role === 'tool') {
+      const images: ChatCompletionContentPart[] = []
+      const sources: string[] = []
       for (const part of toolResultsOf(message)) {
         result.push({ role: 'tool', tool_call_id: safeToolId(part.callId, idStyle), content: part.content })
+        const own = (part.images ?? []).filter((image) => image.data)
+        if (own.length) sources.push(part.name)
+        for (const image of own) images.push({ type: 'image_url', image_url: { url: `data:${image.mediaType};base64,${image.data}` } })
       }
+      // Tool messages carry only text in this protocol, so the images follow in a user message.
+      if (images.length) result.push({ role: 'user', content: [{ type: 'text', text: `${TOOL_IMAGES_NOTE} ${[...new Set(sources)].join(', ')}]` }, ...images] })
       continue
     }
     const text = textOf(message.parts)

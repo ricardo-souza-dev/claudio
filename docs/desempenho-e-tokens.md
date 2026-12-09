@@ -27,6 +27,7 @@ A base já ajuda o cache: o prompt de sistema é congelado, o histórico só cre
 ## Depois
 
 - **Limpar resultados antigos de ferramentas.** Um marcador como o da compactação faria `viewOf` trocar o conteúdo de resultados antigos por uma nota curta ("leia de novo se precisar"), sem chamar modelo e sem mudar `thread.messages`. Ao contrário do resumo, funciona dentro de uma execução longa, porque cada chamada continua com sua resposta. Precisa ser feito em lotes grandes, porque cada limpeza perde o cache uma vez. Risco: o raciocínio assinado depois do trecho limpo é descartado (`drop_block`), o que precisa de teste com API real. Merece um ADR próprio.
+  - As capturas de `screenshot_preview` (ADR 0005) são o caso mais caro: cada imagem num resultado antigo é cobrada de novo em todos os pedidos seguintes.
 - **Ferramentas MCP sob demanda.** Com muitos servidores MCP, todas as definições vão em todo pedido e mudam quando um servidor conecta, o que perde o cache. Um conjunto fixo de ferramentas para buscar, carregar e chamar as do MCP evita as duas coisas. Só vale se a aba Atividade mostrar perdas por "outro motivo" logo depois de um servidor conectar.
 
 ## O que ficou de fora

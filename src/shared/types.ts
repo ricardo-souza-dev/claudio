@@ -2,6 +2,9 @@
 // and from these types, which is what lets one thread pass between models.
 
 import type { ActivityEntry } from './activity'
+import type { PreviewLog, PreviewState } from './app-preview'
+import type { ProcessInfo } from './processes'
+import type { CheckState, CiListing, IssueListing, PrReview, ReviewComment, ReviewEvent, ReviewSide } from './github'
 import type { PrototypeListing } from './prototypes'
 import type { SpendData } from './spending'
 
@@ -106,6 +109,8 @@ export interface ToolResultPart {
   isError?: boolean
   /** Stopped by the user or by the permission mode, rather than failing. */
   denied?: boolean
+  /** Images the tool returned (a capture of the preview), stored like attachments. */
+  images?: AttachmentPart[]
 }
 /** A file the user attached. The bytes live on disk under `ref`, and `data` is only filled in to send. */
 export interface AttachmentPart {
@@ -284,6 +289,16 @@ export type UniEvent =
   | { type: 'terminal-data'; id: string; sequence: number; data: string }
   | { type: 'terminal-changed'; terminal: TerminalSession }
   | { type: 'terminal-closed'; id: string }
+  | { type: 'process-changed'; process: ProcessInfo }
+  | { type: 'process-removed'; id: string }
+  /** More output from a process, to append. */
+  | { type: 'process-output'; id: string; text: string }
+  | { type: 'preview-state'; workspace: string; state: PreviewState }
+  | { type: 'preview-log'; workspace: string; entry: PreviewLog }
+  /** The agent opened the preview of this project: the screen shows it if the project is on screen. */
+  | { type: 'preview-show'; workspace: string }
+  /** Review drafts of a pull request changed, by the person or by the agent. */
+  | { type: 'review-drafts'; root: string; number: number; count: number }
   | { type: 'update'; status: UpdateStatus }
   | { type: 'thread'; thread: Thread }
   | { type: 'threads'; threads: ThreadSummary[] }
@@ -462,6 +477,8 @@ export interface PullRequest {
   author: string
   draft: boolean
   review: string | null
+  /** Its checks in one state; null when it has none. */
+  checks: CheckState | null
 }
 
 export interface PrListing {
@@ -626,6 +643,50 @@ export interface UniApi {
     write(id: string, data: string): Promise<void>
     resize(id: string, cols: number, rows: number): Promise<void>
     close(id: string): Promise<void>
+  }
+  github: {
+    /** The newest run of each workflow on the branch checked out. */
+    ci(threadId: string, repo: string): Promise<CiListing>
+    /** The text "Consertar com o agente" puts in the message box, with the failed steps' log. */
+    ciFix(threadId: string, repo: string, runId: number): Promise<string>
+    issues(threadId: string, repo: string): Promise<IssueListing>
+    /** Creates (or switches to) the issue's branch and returns the text for a new conversation. */
+    startIssue(threadId: string, repo: string, number: number): Promise<{ branch: string; created: boolean; text: string; status: GitStatus }>
+    review(threadId: string, repo: string, number: number): Promise<PrReview>
+    draftCounts(threadId: string, repo: string): Promise<Record<number, number>>
+    drafts(threadId: string, repo: string, number: number): Promise<ReviewComment[]>
+    addDraft(threadId: string, repo: string, number: number, input: { path: string; line: number; side: ReviewSide; body: string }): Promise<void>
+    updateDraft(threadId: string, repo: string, number: number, id: string, body: string): Promise<void>
+    removeDraft(threadId: string, repo: string, number: number, id: string): Promise<void>
+    /** Sends the drafts and the summary to GitHub as one review. Returns its address. */
+    publishReview(threadId: string, repo: string, number: number, input: { body: string; event: ReviewEvent }): Promise<string>
+  }
+  processes: {
+    /** The project's processes, running or recently ended. */
+    list(threadId: string): Promise<ProcessInfo[]>
+    start(threadId: string, command: string): Promise<ProcessInfo>
+    stop(id: string): Promise<ProcessInfo>
+    restart(id: string): Promise<ProcessInfo>
+    /** Takes an ended process off the list. */
+    remove(id: string): Promise<void>
+    read(id: string): Promise<{ process: ProcessInfo; output: string }>
+    /** Commands that usually start the project's server, from its own files. */
+    suggestions(threadId: string): Promise<string[]>
+  }
+  preview: {
+    state(threadId: string): Promise<PreviewState>
+    /** Opens what was typed in the address bar (`localhost:5173` works) and waits for the page. */
+    open(threadId: string, address: string): Promise<PreviewState & { failure?: string }>
+    reload(threadId: string): Promise<PreviewState & { failure?: string }>
+    back(threadId: string): Promise<void>
+    forward(threadId: string): Promise<void>
+    setWidth(threadId: string, width: number | null): Promise<PreviewState>
+    /** Where the panel's viewport is in the window, or null to hide the page. */
+    place(threadId: string, area: { x: number; y: number; width: number; height: number } | null): Promise<void>
+    logs(threadId: string): Promise<PreviewLog[]>
+    clearLogs(threadId: string): Promise<void>
+    /** Opens the page on screen in the system browser. */
+    openExternal(threadId: string): Promise<void>
   }
   attachments: {
     /** A data URL for showing a stored image. */

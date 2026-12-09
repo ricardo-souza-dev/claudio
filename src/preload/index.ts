@@ -40,6 +40,19 @@ const api: UniApi = {
     list: call('terminal.list'), create: call('terminal.create'), read: call('terminal.read'),
     write: call('terminal.write'), resize: call('terminal.resize'), close: call('terminal.close')
   },
+  github: {
+    ci: call('github.ci'), ciFix: call('github.ciFix'), issues: call('github.issues'), startIssue: call('github.startIssue'), review: call('github.review'),
+    draftCounts: call('github.draftCounts'), drafts: call('github.drafts'), addDraft: call('github.addDraft'), updateDraft: call('github.updateDraft'), removeDraft: call('github.removeDraft'),
+    publishReview: call('github.publishReview')
+  },
+  processes: {
+    list: call('processes.list'), start: call('processes.start'), stop: call('processes.stop'), restart: call('processes.restart'),
+    remove: call('processes.remove'), read: call('processes.read'), suggestions: call('processes.suggestions')
+  },
+  preview: {
+    state: call('preview.state'), open: call('preview.open'), reload: call('preview.reload'), back: call('preview.back'), forward: call('preview.forward'),
+    setWidth: call('preview.setWidth'), place: call('preview.place'), logs: call('preview.logs'), clearLogs: call('preview.clearLogs'), openExternal: call('preview.openExternal')
+  },
   attachments: { preview: call('attachments.preview') },
   project: {
     repos: call('project.repos'),

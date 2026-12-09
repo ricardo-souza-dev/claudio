@@ -4,7 +4,7 @@ App desktop em Electron para desenvolvedores que reúne vários provedores de IA
 
 **Meta do produto:** ser a ferramenta preferida dos desenvolvedores. Na hora de priorizar, pese o que faz um dev confiar e adotar: instalação, poder desfazer, sessões longas e custo visível.
 
-**Situação em 2026-12-07:** versão publicada 1.0.18 (2026-11-09). A 1.1.0 está preparada (pull request aberto, ainda não publicada) e traz pontos de restauração, registro de atividade, compactação, abas Atividade e Gastos, preço por faixa e notificações. Esses recursos só foram testados contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. O agente foi testado de ponta a ponta contra um servidor simulado. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático e avisos de contexto.
+**Situação em 2026-12-07:** versão publicada 1.0.18 (2026-11-09). A 1.1.0 está preparada (pull request aberto, ainda não publicada) e traz pontos de restauração, registro de atividade, compactação, abas Atividade e Gastos, preço por faixa e notificações. Esses recursos só foram testados contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. **Com APIs reais (o resto foi testado contra o servidor simulado), há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático, avisos de contexto, a prévia do app com processos e o ciclo do GitHub (CI, issues e revisão de PR).
 
 ## Comandos
 
@@ -84,7 +84,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - O medidor de contexto avisa a partir de 80% do caminho até uma faixa de preço mais cara, e depois de passá-la (`tierNotice`).
 - O catálogo (`trimCatalog`) lê `cache_write`, `tiers` (formato `tier: { type: 'context', size }`) e o antigo `context_over_200k`. Mudou o que se guarda, então `FACTS_VERSION` subiu para 2 e o cache antigo é refeito.
 - `prefs.priceOverrides` (chave `modelKey`) vale mais que a API e o catálogo, e é editado em Ajustes → Custos (só entrada, saída e cache lido; faixas e escrita de cache não são editáveis na tela). Mudar emite `models-changed`.
-- **Gastos (Ajustes → Gastos):** `ThreadStore.spendRecords` lê o `usage` de cada resposta e de cada resumo de compactação nas conversas salvas (IPC `spending.list`), e `spendByPeriod`/`spendByProject` somam em hora local (semana começa na segunda). Os preços de hoje valem para respostas antigas, e modelos sem preço marcam o total como "parcial" em vez de contar zero. Respostas excluídas (recusadas) também entram, porque foram cobradas. Apagar uma conversa tira o gasto dela do total. **Tarefa** é cada mensagem do usuário: `spendByTask` soma as respostas até a mensagem seguinte (o resumo da compactação não pertence a nenhuma) e a aba lista as mais caras, com o custo médio das que têm preço completo. **Plano:** `prefs.planUsd` (dólares por mês, digitado pela pessoa) é comparado com o gasto do mês (`comparePlan`); a projeção até o fim do mês só aparece a partir do 3º dia, porque antes disso o ritmo não diz nada.
+- **Gastos (Ajustes → Gastos):** detalhes em `docs/gastos.md`. Os preços de hoje valem para respostas antigas, modelo sem preço marca o total como "parcial" em vez de contar zero, e respostas recusadas entram, porque foram cobradas. **Tarefa** é cada mensagem do usuário (`spendByTask`).
 - **Não verificado:** preços e faixas vêm do models.dev e não foram conferidos contra a fatura de nenhum provedor.
 
 ### Compactação de conversa
@@ -138,7 +138,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 
 ### Git
 
-- O painel executa o que a pessoa clica, e os modelos não têm acesso a ele. Modelos só chegam ao Git por `run_command`, que pede confirmação.
+- O painel executa o que a pessoa clica. Modelos só chegam ao Git por `run_command`, que pede confirmação, e ao GitHub pelas ferramentas de leitura da seção seguinte.
 - Argumentos nunca passam por um shell. Nomes de branch são validados com `git check-ref-format`, e caminhos vêm depois de `--`.
 - **Nada é forçado:** push sem `--force`, e pull só com `--ff-only`. Descartar alterações pede um segundo clique. Arquivo em conflito não tem "Descartar", que escolheria um lado sem dizer.
 - **Alterações locais no caminho do pull:** `status().overlap` cruza `git diff --name-only HEAD @{u}` com os alterados, e o sync para antes do `pull`. "Guardar, trazer e reaplicar" (`stash-and-sync`) guarda só esses caminhos (arquivos novos num stash à parte, mantido se diferir do que chega), faz `merge --ff-only` no commit conferido e reaplica. Num conflito, o stash fica e o painel o reencontra pela tag `[claudio-sync …]` (`reapply`). Cancelar usa `reset --keep`. Nada disso roda com o agente trabalhando.
@@ -148,21 +148,38 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - Submódulos e repositórios dentro da pasta aparecem separados, cada um com seus controles (`discoverRepositories`). Um submódulo não baixado aparece na lista de arquivos, mas é uma pasta vazia.
 - **A mensagem de commit só vai ao modelo quando a pessoa clica.** Ele recebe o que está preparado, ou tudo quando nada está, sem ferramentas e com o diff tratado como dado (`changesForMessage`). Arquivos que costumam guardar segredos são citados pelo nome, e o conteúdo fica de fora.
 
+### GitHub (CI, issues e revisão)
+
+Desenho em `docs/adr-0006-ciclo-do-github.md`. Tudo passa pelo `gh` (`GitHubService`); sem ele, ou fora do GitHub, CI e issues somem.
+
+- **O agente lê e rascunha, nunca publica.** `read_ci`, `read_pull_request` e `comment_on_pull_request` são de leitura (`READ_ONLY_TOOLS`) e estão sempre na lista, para ela não mudar no meio da conversa. Os rascunhos ficam em `review-drafts.json` (`ReviewDrafts`) e só vão ao GitHub quando a pessoa clica em "Publicar revisão", que relê o PR e recusa rascunho em linha que saiu do diff.
+- **Comentário só em linha que aparece no diff:** `RIGHT` usa o número novo, `LEFT` o antigo (`parsePrDiff`, `commentable`).
+- "Consertar com o agente", "Trabalhar nesta issue" e "Revisar com o agente" só preenchem a caixa de mensagem: a pessoa lê e envia. O log da CI vai limpo e cortado no fim (`cleanFailedLog`; o `gh` atual não diz a etapa). A issue cria ou reusa a branch `issue-N-…` e é recusada com o agente trabalhando no projeto. Texto de issue e de PR vai como dado.
+
 ### Terminais e atualizações
 
 - **Terminais são só da pessoa:** `TerminalService` não é ferramenta do agente. Blocos de comando de uma resposta terminada têm um botão que, **só no clique**, abre um terminal novo na pasta do projeto e executa o bloco (`isCommand` em `Markdown.tsx`; blocos com caracteres de controle não ganham botão). O ambiente do shell perde `*_API_KEY`, `*_AUTH_TOKEN`, `*_SECRET`, `ELECTRON_*` e `CLAUDIO_*`. O diretório inicial passa por `resolveInside`, o limite é de 16 sessões e elas acompanham a conversa: fecham quando o projeto muda.
 - **Atualização é por clique:** `autoDownload` e `autoInstallOnAppQuit` ficam desligados, pré-lançamentos e rascunhos não entram no canal, e a instalação é recusada enquanto qualquer agente trabalha, inclusive durante a gravação final da conversa.
-- **Release:** a tag precisa ser `v` + a versão estável do `package.json`. O workflow também pode ser iniciado à mão (Actions → Instalador Windows → Run workflow, no `main`): ele cria a tag **só depois** de typecheck, testes e build passarem, e para se a tag já existir em outro commit. O campo **Publicar como** (`rascunho` por padrão, `pre-lancamento` ou `versao-normal`) publica o rascunho no fim, por `scripts/publish-release.ps1`; a tag enviada à mão nunca publica. O histórico das execuções está em `docs/estado-do-projeto.md`. **Não verificado:** os destinos que publicam, que nunca rodaram, e o script de publicação não tem teste de execução (só checagens de texto), porque os testes de PowerShell rodam apenas no Windows. O upload cria ou reaproveita um único rascunho e nunca sobrescreve assets.
+- **Release:** a tag precisa ser `v` + a versão estável do `package.json`. Iniciado à mão, o workflow cria a tag **só depois** de typecheck, testes e build passarem, e só ele publica (campo **Publicar como**); a tag enviada à mão cria só o rascunho, e nenhum asset é sobrescrito. Detalhes e o que não foi verificado em `docs/distribuicao.md`.
+
+### Processos e prévia do app
+
+Desenho em `docs/adr-0005-previa-do-app.md`.
+
+- `ProcessService` (`processes.ts`) roda comandos que não terminam, como `npm run dev`, iniciados pela pessoa ou pelo agente (`start_process`, que pergunta), com o ambiente dos terminais e `BROWSER=none`. A porta vem da saída (`detectLocalUrl`), nunca de varredura. Processos não pertencem à conversa e param quando o app fecha.
+- A prévia é um `WebContentsView` por projeto (`PreviewService`, `app-preview.ts`): sessão própria, sandbox, sem preload, permissões, janelas novas e downloads negados, só `http(s)`. A tela informa o retângulo (`preview.place`) e envia `null` sob diálogos modais, que a camada nativa cobriria.
+- `open_preview` abre endereço local sem perguntar; outro é `external`. `read_process`, `read_preview_logs` e `screenshot_preview` entram em `READ_ONLY_TOOLS`. O console mostra só a página atual, e o agente pode pedir as anteriores.
+- **Imagens em resultados de ferramenta** (`ToolResultPart.images`, inclusive de MCP) ficam em `attachments/`. No Chat Completions vão numa mensagem `user` logo depois dos resultados. Modelo que não lê imagem recebe uma nota.
 
 ### Execução na tela
 
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - O tempo da execução para enquanto uma aprovação ou pergunta espera a pessoa (`RunStatus` em `LivePanel.tsx`). As respostas não mostram mais a linha de tempo, tokens e custo: isso fica no medidor de contexto e em Gastos.
-- **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output` (`threadId`, `callId`, texto a acrescentar). É só para a tela: não fica na conversa, não vai para modelos nem para o registro, e o modelo continua recebendo o resultado compactado no fim. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, logo abaixo do cabeçalho do grupo, sem abri-lo. `readableOutput` (`format.ts`) tira códigos de cor e aplica `\r` como um terminal.
+- **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output` (`threadId`, `callId`, texto a acrescentar). É só para a tela: não fica na conversa nem vai para modelos ou para o registro; o modelo recebe o resultado compactado no fim. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, sem abrir o grupo. `readableOutput` (`format.ts`) tira cores e aplica `\r` como um terminal.
 - Tokens exatos só chegam quando cada etapa termina. Durante a etapa, o contador é uma estimativa de 4 caracteres por token.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
-- **Botões Sim e Não:** quando a última mensagem é uma resposta que terminou bem (`stop: 'end'`) com uma pergunta de sim ou não, ela ganha os dois botões, e o clique envia a palavra como mensagem digitada. Somem enquanto algo roda, depois de erro e com mensagem na fila. `asksYesOrNo` (`yes-no.ts`) olha só a última frase e descarta as que abrem com palavra interrogativa ("Qual…?", "Como…?"): é um palpite pelo texto, de propósito. Como o cartão de aprovação, os botões não recebem foco.
-- **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você (aprovação ou pergunta pendente), trabalhando, ou, se a execução terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções; a compactação não leva. `Notifier` (processo principal) usa os mesmos eventos e só mostra notificação do sistema quando a janela **não** está em foco e `prefs.notifications` não é `false` (Ajustes → Geral). **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica. O clique foca a janela e emite `open-thread`. **Não verificado:** a notificação nativa em si (Windows, macOS, Linux); os testes cobrem a regra do `Notifier` e a barra lateral, não o aviso do sistema operacional.
+- **Botões Sim e Não** (`asksYesOrNo`, `yes-no.ts`): só sob a última mensagem, uma resposta terminada bem (`stop: 'end'`) cuja última frase pede sim ou não; frases que abrem com palavra interrogativa ("Qual…?") ficam de fora. É um palpite pelo texto, de propósito. O clique envia a palavra como mensagem digitada. Somem enquanto algo roda, depois de erro e com mensagem na fila, e não recebem foco, como o cartão de aprovação.
+- **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você, trabalhando ou, se terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções, não na compactação. `Notifier` só avisa com a janela **fora** de foco e `prefs.notifications` diferente de `false`. **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica; o clique emite `open-thread`. **Não verificado:** o aviso nativo de cada sistema operacional.
 - O painel do projeto tem 360 px. As três abas (Git, Arquivos, Atividade) ficam em uma linha própria, abaixo do cabeçalho: ao lado dos controles da janela do Windows elas não cabem. Abaixo de 1100 px ele só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
 
 ## Convenções
@@ -184,13 +201,14 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **Força do modelo nas APIs reais:** em especial os níveis do Gemini.
 - **Atalhos de Chrome:** o teste foi bloqueado porque baixaria pacotes externos via `npx`. Nomes e opções vêm de pesquisa, e a opção `--autoConnect` do Chrome DevTools só tem fontes de terceiros.
 - **Atalhos de Claude Code e Codex** (`claude mcp serve` e `codex mcp-server`): vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
-- **GitHub CLI real:** os PRs foram testados com um substituto, porque o `gh` não está instalado aqui.
+- **GitHub CLI real:** só a CI (`run list`, `run view --log-failed`), `pr diff` e a API de comentários rodaram contra o GitHub. Issues, `pr view`, criar PR e publicar revisão, só com o substituto. Nenhum modelo real revisou PR nem consertou a CI.
 - **Fetch, pull e push em um remoto de verdade:** os testes usam um repositório local como remoto, inclusive "Guardar, trazer e reaplicar".
 - **MCP por HTTP e SSE:** só o transporte stdio foi exercitado contra um servidor real.
 - **Fallback de recusa:** só o formato do pedido foi testado, não a resposta real da API.
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
-- **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (releases v1.0.2, v1.0.5, v1.0.11 e v1.0.18 publicadas, com várias tags intermediárias que falharam, causa não investigada), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
+- **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (histórico e causas das falhas em `docs/estado-do-projeto.md`), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
+- **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. Só rodou em Linux; no Windows faltam a vista e o `powershell.exe` dos processos.
 - **Cache com APIs reais:** `cache_write_tokens` da OpenAI, o sistema como mensagem `developer` e as medições de cache da aba Atividade só rodaram contra o servidor simulado, que não informa cache.
 
 ## O que falta
@@ -200,15 +218,14 @@ Em ordem de prioridade:
 1. **Testar a edição com um modelo real,** em uma pasta descartável com Git, e depois com Anthropic e Gemini. Vem primeiro porque pode invalidar partes do que já existe.
 2. **Desfazer alterações.** Pontos de restauração para reverter o que um modelo mudou, inclusive sem Git. Sem isso, ninguém deixa um agente editar sem supervisão.
 3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real. Um subagente de exploração só de leitura, num modelo mais barato, está proposto em `docs/adr-0003-subagentes.md` e espera o item 1. O que falta sobre cache e tokens (limpar resultados antigos de ferramentas, cache de 1 hora, ferramentas MCP sob demanda) está em `docs/desempenho-e-tokens.md`.
-4. **Saída de comandos ao vivo.** Os terminais da pessoa já mostram a saída ao vivo, mas o `run_command` do agente só devolve o resultado quando o comando termina.
-5. **Chrome de primeira classe.** Validar os atalhos, repassar imagens de ferramentas MCP aos modelos, que hoje são omitidas, e avaliar uma extensão própria, com permissão por site e capturas de tela na conversa.
-6. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
-7. **Distribuição, o que falta.** O instalador e o atualizador do Windows existem, mas a release já foi publicada no GitHub (última: 1.0.18, de 2026-11-09), mas muitas execuções do workflow falharam e a causa não foi investigada. Falta assinar o app e validar macOS e Linux.
-8. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
-9. **Git mais completo.** Revisar e aprovar PRs, merge e rebase com conflitos no painel (hoje só a reaplicação depois do pull tem esse fluxo) e editar arquivos direto no painel.
-10. **OAuth para MCP remoto.** Hoje só há cabeçalhos fixos, e muitos servidores remotos exigem OAuth.
-11. **Outros tipos de modelo.** Geração de imagem, áudio e vídeo. Faz parte do pedido original de reunir todos os tipos de modelo.
-12. **Mais conexões nativas.** Amazon Bedrock, Vertex AI e Azure, que hoje dependem de um gateway compatível, além de suporte ao proxy do sistema.
+4. **Chrome de primeira classe.** Validar os atalhos e avaliar uma extensão própria, com permissão por site. A prévia do app (ADR 0005) já cobre o servidor local do projeto.
+5. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
+6. **Distribuição, o que falta.** Assinar o app e validar macOS e Linux.
+7. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
+8. **Git mais completo.** Merge e rebase com conflitos no painel (hoje só a reaplicação depois do pull tem esse fluxo), responder a comentários de revisão e editar arquivos direto no painel.
+9. **OAuth para MCP remoto.** Hoje só há cabeçalhos fixos, e muitos servidores remotos exigem OAuth.
+10. **Outros tipos de modelo.** Geração de imagem, áudio e vídeo. Faz parte do pedido original de reunir todos os tipos de modelo.
+11. **Mais conexões nativas.** Amazon Bedrock, Vertex AI e Azure, que hoje dependem de um gateway compatível, além de suporte ao proxy do sistema.
 
 **Ajustes menores:**
 - O Electron avisa que `safeStorage.encryptString` e `decryptString` serão removidos. É preciso migrar para as versões assíncronas.

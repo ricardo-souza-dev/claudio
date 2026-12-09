@@ -95,7 +95,11 @@ export function toGeminiContents(messages: Message[], target: ModelInfo, replayR
             // Only ids Gemini itself issued can be echoed back.
             ...(nativeIds.has(part.callId) ? { id: part.callId } : {}),
             name: part.name,
-            response: part.isError ? { error: part.content } : { output: part.content }
+            response: part.isError ? { error: part.content } : { output: part.content },
+            // Multimodal function responses: the images travel inside the response they belong to.
+            ...(part.images?.some((image) => image.data)
+              ? { parts: part.images.filter((image) => image.data).map((image) => ({ inlineData: { mimeType: image.mediaType, data: image.data! } })) }
+              : {})
           }
         }))
       )

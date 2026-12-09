@@ -986,6 +986,116 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
   }
 })
 
+test('app preview: a project server runs in the panel, the page shows inside the app, and the agent sees it', async () => {
+  // The project's own server: it says where it listens, logs an error and asks for an API that does not exist.
+  await writeFile(path.join(workspace, 'package.json'), JSON.stringify({ name: 'loja', scripts: { dev: 'node server.js' } }))
+  await writeFile(path.join(workspace, 'server.js'), [
+    "const http = require('http')",
+    "const page = '<!doctype html><title>Loja Simulada</title><h1 id=\"t\">Loja</h1><script>console.error(\"Falha ao montar o carrinho\"); fetch(\"/api/produtos\")</script>'",
+    "const server = http.createServer((req, res) => {",
+    "  if (req.url === '/api/produtos') { res.writeHead(404); return res.end('não') }",
+    "  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(page)",
+    "})",
+    "server.listen(0, '127.0.0.1', () => console.log('  ➜  Local:   http://127.0.0.1:' + server.address().port + '/'))"
+  ].join('\n'))
+  await writeFile(path.join(workspace, 'outro.js'), "console.log('outro no ar'); setInterval(() => {}, 1000)")
+  await seedProviders()
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+
+  await page.getByRole('button', { name: 'Abrir a prévia do app' }).click()
+  const panel = page.getByRole('complementary', { name: 'Prévia do app' })
+  await expect(panel.getByText('Inicie o servidor do projeto acima')).toBeVisible()
+  // The project's own scripts are offered; one click starts it.
+  await panel.getByRole('button', { name: 'npm run dev' }).click()
+  const processes = panel.getByRole('list', { name: 'Processos do projeto' })
+  const address = processes.getByRole('button', { name: /^127\.0\.0\.1:\d+$/ })
+  await expect(address).toBeVisible({ timeout: 20_000 })
+  const url = `http://${await address.textContent()}/`
+
+  // The page it serves opens by itself, in a view of its own inside the window, over the viewport.
+  await expect.poll(() => app.windows().some((entry) => entry.url() === url), { timeout: 15_000 }).toBe(true)
+  const site = app.windows().find((entry) => entry.url() === url)!
+  await expect(site.locator('#t')).toHaveText('Loja')
+  // Its output shows while it starts and gives the room back once its page opens; one click brings it back.
+  await expect(panel.getByLabel('Saída do processo')).toBeHidden()
+  await processes.getByRole('button', { name: 'Ver a saída de npm run dev' }).click()
+  await expect(panel.getByLabel('Saída do processo')).toContainText('Local:')
+  await processes.getByRole('button', { name: 'Ocultar a saída de npm run dev' }).click()
+  await expect(panel.getByLabel('Saída do processo')).toBeHidden()
+  await expect(panel.getByLabel('Endereço da página')).toHaveValue(url)
+  await expect(panel.getByText('Loja Simulada')).toBeVisible()
+  const viewport = await panel.locator('.preview-viewport').boundingBox()
+  await expect.poll(() => site.evaluate(() => window.innerWidth)).toBeGreaterThan(viewport!.width - 4)
+  expect(await site.evaluate(() => window.innerWidth)).toBeLessThan(viewport!.width + 4)
+
+  // What the page reported: the console error and the failed request.
+  const consoleToggle = panel.getByRole('button', { name: /^Console/ })
+  await expect(consoleToggle.getByLabel('2 erros')).toBeVisible()
+  await consoleToggle.click()
+  const logs = panel.getByRole('list', { name: 'Registros da página' })
+  await expect(logs).toContainText('Falha ao montar o carrinho')
+  await expect(logs).toContainText(`GET ${url}api/produtos → 404`)
+
+  // A phone's width, as the page sees it.
+  await panel.getByRole('button', { name: 'Celular, 390 px' }).click()
+  await expect.poll(() => site.evaluate(() => window.innerWidth)).toBe(390)
+  if (SHOTS) {
+    // The window as drawn: the app with the page laid over the panel.
+    const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].capturePage()).toPNG().toString('base64'))
+    await writeFile(path.join(SHOTS, '50-previa-do-app.png'), Buffer.from(png, 'base64'))
+  }
+  // A dialog opened over the panel hides the page, which would cover it, and brings it back when it closes.
+  const shown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.map((view) => view.getVisible()))
+  await expect.poll(shown).toEqual([true])
+  await page.keyboard.press('Control+k')
+  await expect.poll(shown).toEqual([false])
+  await page.keyboard.press('Escape')
+  await expect.poll(shown).toEqual([true])
+
+  // The agent looks at it: a capture reaches the model as an image, and the console as text.
+  await send(page, 'ferramenta: screenshot_preview {}')
+  await idle(page)
+  await expect(page.getByText('[anthropic] ferramenta concluída. Vi 1 imagem.')).toBeVisible()
+  const result = llm.last('anthropic')!.body.messages.at(-1).content.find((block: any) => block.type === 'tool_result')
+  expect(result.content[0].text).toMatch(/^Captura da prévia de http:\/\/127\.0\.0\.1:\d+\/ \(\d+×\d+ px, página com 390 px de largura( desenhada a \d+%)?\)\.$/)
+  expect(result.content[1]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/png' } })
+  // The person sees the same capture in the call's details.
+  await page.locator('.tool-group-toggle', { hasText: 'Captura da prévia' }).click()
+  await page.locator('.tool-row', { hasText: 'screenshot_preview' }).click()
+  await expect(page.locator('.tool-detail img.sent-image')).toBeVisible()
+
+  await send(page, 'ferramenta: read_preview_logs {}')
+  await idle(page)
+  expect(llm.last('anthropic')!.body.messages.at(-1).content.find((block: any) => block.type === 'tool_result').content).toContain('[erro] console: Falha ao montar o carrinho')
+
+  // Starting a process asks first, and it shows up in the panel, where the person can stop it.
+  await send(page, 'ferramenta: start_process {"command":"node outro.js","wait_seconds":2}')
+  await expect(page.getByText('Iniciar este processo?')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Permitir', exact: true }).click()
+  await idle(page)
+  await expect(processes.getByText('node outro.js')).toBeVisible()
+  await processes.getByRole('button', { name: 'Parar node outro.js' }).click()
+  await expect(processes.getByRole('button', { name: 'Tirar node outro.js da lista' })).toBeVisible()
+
+  // With the panel closed, the agent still captures the page, and opening it brings the panel back.
+  await panel.getByRole('button', { name: 'Ocultar a prévia' }).click()
+  await expect(panel).toBeHidden()
+  await send(page, 'ferramenta: screenshot_preview {}')
+  await idle(page)
+  await expect(page.getByText('[anthropic] ferramenta concluída. Vi 1 imagem.')).toHaveCount(2)
+  await send(page, 'ferramenta: open_preview {}')
+  await idle(page)
+  await expect(panel).toBeVisible()
+  // The page was reloaded: like a browser's console, the drawer only counts what this load reported.
+  await expect(consoleToggle.getByLabel('2 erros')).toBeVisible()
+  await expect(logs.getByText('Falha ao montar o carrinho')).toHaveCount(1)
+  expect(llm.last('anthropic')!.body.messages.at(-1).content.find((block: any) => block.type === 'tool_result').content).toMatch(/^Prévia aberta: Loja Simulada — http:\/\/127\.0\.0\.1:\d+\/\n2 erros \(1 de console, 1 de rede\)/)
+  await shot(page, '51-previa-agente')
+  expect(problems.filter((message) => !message.includes('Autofill'))).toEqual([])
+})
+
 test('permission modes: menu, persistence, bypass warning and approved planning', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()
@@ -1501,6 +1611,109 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   expect(problems).toEqual([])
   await app.close()
   await rm(remote, { recursive: true, force: true }).catch(() => undefined)
+})
+
+test('GitHub: a CI failure goes to the agent, a review is drafted by both and published by the person, and an issue starts a conversation', async () => {
+  await seedProviders()
+  const repo = (...args: string[]) => execFileSync('git', ['-C', workspace, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  repo('checkout', '-q', '-b', 'principal')
+  repo('config', 'user.name', 'Teste')
+  repo('config', 'user.email', 'teste@example.com')
+  repo('config', 'commit.gpgsign', 'false')
+  await writeFile(path.join(workspace, 'README.md'), 'um\n')
+  repo('add', '.')
+  repo('commit', '-q', '-m', 'Primeiro commit')
+  const remote = await mkdtemp(path.join(tmpdir(), 'uni-e2e-remoto-'))
+  execFileSync('git', ['init', '-q', '--bare', remote])
+  repo('remote', 'add', 'origin', remote)
+  const ghLog = path.join(dataDir, 'gh.log')
+
+  const { app, page, problems } = await launch({ CLAUDIO_GH_COMMAND: JSON.stringify([process.execPath, path.resolve('tests/fixtures/fake-gh.mjs')]), FAKE_GH_LOG: ghLog })
+  await openProject(app, page)
+  await pickModel(page, 'Claude Simulado')
+  const panel = page.getByRole('complementary', { name: /^Projeto/ })
+  const box = page.getByLabel('Mensagem', { exact: true })
+
+  // The newest run of each workflow on this branch; the failed one can go to the agent.
+  const runs = panel.getByRole('list', { name: 'Execuções da CI' })
+  await expect(runs.locator('.ci-run')).toHaveCount(2)
+  await expect(runs.locator('.ci-run.failure')).toContainText('CI')
+  await expect(runs.locator('.ci-run.failure')).toContainText('commit anterior')
+  await expect(runs.locator('.ci-run.pending')).toContainText('Deploy')
+  await runs.getByRole('button', { name: 'Consertar com o agente' }).click()
+  // The log waits in the box: the person reads it before anything goes.
+  await expect(box).toHaveValue(/^A CI falhou: CI na branch principal \(commit abc1234, https:\/\/github\.com\/a\/b\/actions\/runs\/901\)\./)
+  await expect(box).toHaveValue(/== test › Run npm test\nRun npm test\nnpm test\nFAIL tests\/soma\.test\.ts\n  expected 4, received 5\nerror: Process completed with exit code 1\./)
+  await shot(page, '60-ci-consertar')
+  await box.fill('')
+
+  // Each PR shows its checks; its row opens the review.
+  const prs = panel.locator('.pr-list').first()
+  await expect(prs.locator('.pr', { hasText: '#42' }).locator('.check-icon.success')).toBeVisible()
+  await expect(prs.locator('.pr', { hasText: '#43' }).locator('.check-icon.failure')).toBeVisible()
+  await panel.getByRole('button', { name: 'Revisar o PR 42: Corrige o login' }).click()
+  const review = page.getByRole('dialog', { name: 'Revisão do PR 42' })
+  await expect(review.getByRole('region', { name: 'src/login.ts' })).toBeVisible()
+  await expect(review.locator('.review-comment', { hasText: 'Por que trim aqui?' })).toContainText('@bia')
+  // A comment of the person's own, on a line of the diff: a draft until the review is published.
+  await review.locator('.review-line.add', { hasText: 'const clean = email.trim()' }).hover()
+  await review.getByRole('button', { name: 'Comentar na linha 2 de src/login.ts' }).click()
+  await review.getByLabel('Comentário na linha 2 de src/login.ts').fill('Use normalize também.')
+  await review.getByRole('button', { name: 'Adicionar comentário' }).click()
+  await expect(review.locator('.review-comment.draft')).toContainText('rascunho · você')
+  await expect(review.getByText('1 comentário pendente')).toBeVisible()
+  // The agent can review too: the request waits in the box.
+  await review.getByRole('button', { name: 'Revisar com o agente' }).click()
+  await expect(review).toHaveCount(0)
+  await expect(box).toHaveValue(/^Revise o PR #42: Corrige o login\nLeia as mudanças com read_pull_request/)
+  await expect(prs.locator('.pr', { hasText: '#42' })).toContainText('1 pendente')
+
+  // What the agent writes stays a draft as well: it never publishes.
+  await send(page, 'ferramenta: comment_on_pull_request {"number":42,"path":"README.md","line":1,"body":"Falta dizer como instalar."}')
+  await idle(page)
+  await expect(page.getByText('[anthropic] ferramenta concluída.')).toBeVisible()
+  await expect(prs.locator('.pr', { hasText: '#42' })).toContainText('2 pendentes')
+  expect((await readFile(ghLog, 'utf8')).includes('stdin')).toBe(false)
+
+  await panel.getByRole('button', { name: 'Revisar o PR 42: Corrige o login' }).click()
+  await expect(review.locator('.review-comment.draft', { hasText: 'Falta dizer como instalar.' })).toContainText('rascunho · agente')
+  await review.getByRole('radio', { name: 'Pedir alterações' }).click()
+  await review.getByLabel('Resumo da revisão').fill('Dois ajustes antes do merge.')
+  await shot(page, '61-revisao-de-pr')
+  await review.getByRole('button', { name: 'Publicar revisão' }).click()
+  await expect(review.getByText('Revisão publicada.')).toBeVisible()
+  await expect(review.getByText('nenhum comentário pendente')).toBeVisible()
+  const sent = (await readFile(ghLog, 'utf8')).trim().split('\n').map((line) => JSON.parse(line)).find((entry) => entry.stdin)?.stdin
+  expect(sent).toEqual({
+    commit_id: 'abc1234def5678abc1234def5678abc1234def56',
+    event: 'REQUEST_CHANGES',
+    body: 'Dois ajustes antes do merge.',
+    comments: [
+      { path: 'src/login.ts', line: 2, side: 'RIGHT', body: 'Use normalize também.' },
+      { path: 'README.md', line: 1, side: 'RIGHT', body: 'Falta dizer como instalar.' }
+    ]
+  })
+  await page.keyboard.press('Escape')
+  await expect(review).toHaveCount(0)
+  await expect(prs.locator('.pr', { hasText: '#42' })).not.toContainText('pendente')
+
+  // An issue becomes a branch and a new conversation, with its text waiting to be sent.
+  const issues = panel.getByRole('list', { name: 'Issues abertas' })
+  await expect(issues).toContainText('Login falha com acentuação')
+  await issues.locator('.issue', { hasText: '#12' }).hover()
+  await issues.getByRole('button', { name: 'Trabalhar na issue 12' }).click()
+  await expect(issues.locator('.issue-confirm')).toContainText('Criar issue-12-login-falha-com-acentuacao a partir de principal')
+  await issues.getByRole('button', { name: 'Começar' }).click()
+  await expect(box).toHaveValue(/^Trabalhe na issue #12 do GitHub: Login falha com acentuação\nhttps:\/\/github\.com\/a\/b\/issues\/12\nJá estou na branch issue-12-login-falha-com-acentuacao, criada para ela\./)
+  await expect(box).toHaveValue(/> O login recusa e-mails com acento\./)
+  await expect(box).toHaveValue(/@bia:\n> Acontece no Safari também\./)
+  expect(repo('rev-parse', '--abbrev-ref', 'HEAD')).toBe('issue-12-login-falha-com-acentuacao')
+  await expect(panel.getByLabel('Branch', { exact: true })).toHaveValue('issue-12-login-falha-com-acentuacao')
+  // It is a new conversation, still empty: the one with the review stays as it was.
+  await expect(page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })).toBeVisible()
+  await expect(page.getByText('[anthropic] ferramenta concluída.')).toHaveCount(0)
+  await shot(page, '62-issue-nova-conversa')
+  expect(problems).toEqual([])
 })
 
 test('a project with several repositories: each one with its own branch and commit', async () => {
