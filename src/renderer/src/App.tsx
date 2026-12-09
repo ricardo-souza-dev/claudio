@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
 import { isAppMessage, modelKey, NEW_THREAD_TITLE, summaryOf, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { chooseCut } from '../../shared/compaction'
+import { longConversation } from '../../shared/long-conversation'
 import { translateForTerminal } from '../../shared/powershell'
 import { promptCacheOf, summarizeUsage } from '../../shared/usage'
 import { ChangesPanel } from './ChangesPanel'
@@ -12,6 +13,7 @@ import { Composer, type ComposerHandle } from './Composer'
 import { ContextMeter } from './ContextMeter'
 import { folderName, modelLabel, remoteErrorMessage } from './format'
 import { LivePanel, type QueuedMessage } from './LivePanel'
+import { LongConversationNotice } from './LongConversationNotice'
 import { ModelPicker } from './ModelPicker'
 import { ProjectPanel } from './ProjectPanel'
 import { Settings } from './Settings'
@@ -180,6 +182,8 @@ export function App() {
   }
   const [projectError, setProjectError] = useState<string | null>(null)
   const [compactError, setCompactError] = useState<string | null>(null)
+  // The size at which the long-conversation notice was dismissed, per conversation, for this session.
+  const [longDismissed, setLongDismissed] = useState<Record<string, number>>({})
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string | null>>(() => new Set())
   const projectGroupsId = useId()
   // Archived conversations stay folded away until asked for, or until one of them is opened.
@@ -340,6 +344,17 @@ export function App() {
 
   // Stepping down mid-conversation loses the prompt cache. A conversation with no answers yet has none.
   const inConversation = thread.messages.some((message) => message.role === 'assistant') ? thread.model : null
+
+  const modelInfo = listing.models.find((entry) => model && modelKey(entry) === modelKey(model))
+  const compactBlocked = running ? 'Aguarde a execução terminar.' : !model ? 'Escolha um modelo para escrever o resumo.' : 'reason' in chooseCut(thread) ? (chooseCut(thread) as { reason: string }).reason : null
+  const compactNow = (): void => {
+    if (!model) return
+    setCompactError(null)
+    void api.chat.compact(thread.id, model).catch((error) => setCompactError(remoteErrorMessage(error)))
+  }
+  // Only between answers: during a run the person can't act on it yet.
+  const asking = (state.questions[thread.id]?.length ?? 0) + (state.approvals[thread.id]?.length ?? 0) > 0
+  const longInfo = running || asking ? null : longConversation(thread.messages, modelInfo, summarizeUsage(thread.messages, listing.models, thread.compactions).context, longDismissed[thread.id] ?? null)
 
   const send = (text: string, attachments: OutgoingAttachment[] = []): void => {
     let target = model
@@ -696,6 +711,10 @@ export function App() {
                 <button className="icon-button" aria-label="Dispensar" onClick={() => setCompactError(null)}>×</button>
               </div>
             )}
+            {longInfo && (
+              <LongConversationNotice info={longInfo} compactBlocked={compactBlocked} onNew={startNew} onCompact={compactNow}
+                onDismiss={() => setLongDismissed((current) => ({ ...current, [thread.id]: longInfo.context }))} />
+            )}
             <ChangesPanel threadId={thread.id} running={running} version={thread.messages.length} tasks={tasks} />
             <LivePanel
               thread={thread}
@@ -719,16 +738,12 @@ export function App() {
               inConversation={inConversation !== null}
               permission={prefs.permissionMode}
               running={running}
-              asking={(state.questions[thread.id]?.length ?? 0) + (state.approvals[thread.id]?.length ?? 0) > 0}
+              asking={asking}
               hasTools={toolCount > 0}
-              meter={<ContextMeter messages={thread.messages} models={listing.models} model={listing.models.find((entry) => model && modelKey(entry) === modelKey(model))} effort={prefs.effort}
+              meter={<ContextMeter messages={thread.messages} models={listing.models} model={modelInfo} effort={prefs.effort}
                 compactions={thread.compactions}
-                compactBlocked={running ? 'Aguarde a execução terminar.' : !model ? 'Escolha um modelo para escrever o resumo.' : 'reason' in chooseCut(thread) ? (chooseCut(thread) as { reason: string }).reason : null}
-                onCompact={() => {
-                  if (!model) return
-                  setCompactError(null)
-                  void api.chat.compact(thread.id, model).catch((error) => setCompactError(remoteErrorMessage(error)))
-                }}
+                compactBlocked={compactBlocked}
+                onCompact={compactNow}
               />}
               onPickModel={openPicker}
               onDraftChange={setPickerDraft}

@@ -3281,3 +3281,60 @@ test('a project can start from a cloned repository', async () => {
   expect(problems).toEqual([])
   await app.close()
 })
+
+test('TMP long conversation notice', async () => {
+  await seedProviders()
+  const id = '22222222-2222-4222-8222-222222222222'
+  const model = { provider: 'custom-c', id: 'chat-mock' }
+  await mkdir(path.join(dataDir, 'threads'), { recursive: true })
+  await writeFile(path.join(dataDir, 'threads', `${id}.json`), JSON.stringify({
+    id, title: 'Conversa comprida', createdAt: 1, updatedAt: 1, workspace, model, system: 'test', contextFiles: [], allowedTools: [],
+    messages: [
+      { id: 'u1', role: 'user', createdAt: 1, parts: [{ type: 'text', text: 'Primeiro assunto' }] },
+      { id: 'a1', role: 'assistant', createdAt: 2, model, stop: 'end', usage: { input: 7330, output: 30 }, parts: [{ type: 'text', text: 'Resposta um.' }] },
+      { id: 'u2', role: 'user', createdAt: 3, parts: [{ type: 'text', text: 'Segundo assunto' }] },
+      { id: 'a2', role: 'assistant', createdAt: 4, model, stop: 'end', usage: { input: 100000, output: 200, cached: 99000 }, parts: [{ type: 'text', text: 'Resposta dois.' }] }
+    ]
+  }))
+  const { page, app, problems } = await launch()
+  const notice = page.getByRole('region', { name: 'Conversa longa' })
+  await expect(notice).toBeVisible()
+  await expect(notice).toContainText('Conversa longa: 100,2 mil tokens')
+  await expect(notice).toContainText('começa com uns 7,3 mil')
+  await expect(notice.getByRole('button', { name: 'Compactar' })).toBeEnabled()
+  await page.screenshot({ path: path.join(tmpdir(), 'claudio-long-notice.png') })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.screenshot({ path: path.join(tmpdir(), 'claudio-long-notice-light.png') })
+  await notice.getByRole('button', { name: 'Dispensar aviso de conversa longa' }).click()
+  await expect(notice).toHaveCount(0)
+  // Reopening the conversation keeps it dismissed for this session.
+  await page.keyboard.press('Control+n')
+  await expect(page.getByRole('region', { name: 'Conversa longa' })).toHaveCount(0)
+  await page.locator('.thread-open', { hasText: 'Conversa comprida' }).click()
+  await expect(page.getByRole('region', { name: 'Conversa longa' })).toHaveCount(0)
+  expect(problems).toEqual([])
+  await app.close()
+})
+
+test('TMP long conversation notice opens a new conversation', async () => {
+  await seedProviders()
+  const id = '33333333-3333-4333-8333-333333333333'
+  const model = { provider: 'custom-c', id: 'chat-mock' }
+  await mkdir(path.join(dataDir, 'threads'), { recursive: true })
+  await writeFile(path.join(dataDir, 'threads', `${id}.json`), JSON.stringify({
+    id, title: 'Outra comprida', createdAt: 1, updatedAt: 1, workspace, model, system: 'test', contextFiles: [], allowedTools: [],
+    messages: [
+      { id: 'u1', role: 'user', createdAt: 1, parts: [{ type: 'text', text: 'Assunto' }] },
+      { id: 'a1', role: 'assistant', createdAt: 2, model, stop: 'end', usage: { input: 90000, output: 30 }, parts: [{ type: 'text', text: 'Ok.' }] }
+    ]
+  }))
+  const { page, app, problems } = await launch()
+  const notice = page.getByRole('region', { name: 'Conversa longa' })
+  await expect(notice).toBeVisible()
+  await expect(notice).not.toContainText('começa com uns')
+  await notice.getByRole('button', { name: 'Nova conversa' }).click()
+  await expect(page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Conversa longa' })).toHaveCount(0)
+  expect(problems).toEqual([])
+  await app.close()
+})

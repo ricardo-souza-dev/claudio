@@ -5782,6 +5782,47 @@ button.chip:hover {
   font-size: 12px;
 }
 
+/* In the column of the changes panel, right above the message box, so it is read before the next message. */
+.long-notice {
+  position: relative;
+  flex: none;
+  width: 100%;
+  max-width: calc(var(--column) + var(--gutter) + 48px);
+  margin: 0 auto;
+  padding: 8px 24px 0 calc(24px + var(--gutter));
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--ink-2);
+}
+/* Carries the thread line through, like the changes panel. */
+.long-notice::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(24px + var(--line-x));
+  width: 1.5px;
+  margin-left: -0.75px;
+  background: var(--thread);
+}
+.long-notice-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
+.long-notice-text { flex: 1; min-width: 0; }
+.long-notice-text p { margin: 0; }
+.long-notice-title { color: var(--ink); font-weight: 500; }
+.long-notice-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.long-notice-actions .button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .long-notice-card { flex-direction: column; align-items: stretch; }
+}
+
 .reasoning-inline {
   margin: 2px 0 4px;
   color: var(--ink-3);
