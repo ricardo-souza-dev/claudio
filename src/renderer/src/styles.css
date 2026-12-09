@@ -5805,23 +5805,38 @@ button.chip:hover {
   margin-left: -0.75px;
   background: var(--thread);
 }
+/* Tinted with the thread color: information about this conversation, not an error. */
+/* One row when the column is wide; the buttons drop below the text when it is not. */
 .long-notice-card {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 10px;
-  background: var(--bg-raised);
+  gap: 10px 12px;
+  padding: 12px 40px 12px 12px;
+  border: 1px solid color-mix(in srgb, var(--rule-strong) 72%, var(--thread));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-raised) 95%, var(--thread));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
-.long-notice-text { flex: 1; min-width: 0; }
+.long-notice-icon {
+  display: inline-grid;
+  flex: none;
+  align-self: flex-start;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--thread) 16%, transparent);
+  color: var(--thread);
+}
+.long-notice-text { flex: 1 1 300px; min-width: 0; font-variant-numeric: tabular-nums; }
 .long-notice-text p { margin: 0; }
-.long-notice-title { color: var(--ink); font-weight: 500; }
-.long-notice-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.long-notice-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-bottom: 2px !important; color: var(--ink); font-weight: 500; white-space: nowrap; }
+.long-notice-size { color: var(--ink-3); font: 400 11.5px var(--mono); }
+.long-notice-actions { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
 .long-notice-actions .button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-@media (max-width: 760px) {
-  .long-notice-card { flex-direction: column; align-items: stretch; }
-}
+.long-notice-dismiss { position: absolute; top: 8px; right: 8px; color: var(--ink-3); }
 
 .reasoning-inline {
   margin: 2px 0 4px;
