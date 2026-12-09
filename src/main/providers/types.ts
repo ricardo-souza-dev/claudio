@@ -51,7 +51,16 @@ export interface ProviderConnection {
   official: boolean
   apiKey: string | null
   /** Quirks of OpenAI-compatible servers. */
-  quirks?: { noStreamOptions?: boolean; shortToolIds?: boolean }
+  quirks?: ChatQuirks
+}
+
+export interface ChatQuirks {
+  noStreamOptions?: boolean
+  shortToolIds?: boolean
+  /** Effort levels the server accepts for its reasoning models, when not the usual low, medium and high. */
+  efforts?: Effort[]
+  /** Asks for this many output tokens (or the model's limit, if lower), when the server's default is short. */
+  maxTokens?: number
 }
 
 export class ProviderError extends Error {

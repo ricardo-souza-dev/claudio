@@ -1,6 +1,6 @@
 import OpenAI from 'openai'
 import type { ChatCompletionContentPart, ChatCompletionMessageParam } from 'openai/resources/chat/completions'
-import { clampEffort, type Message, type Part, type StopReason } from '../../shared/types'
+import { clampEffort, type Message, type ModelInfo, type Part, type StopReason } from '../../shared/types'
 import { attachmentAsText, contextOf, generatedCallId, isImage, isPdf, safeToolId, textOf, toolCallsOf, toolResultsOf } from './history'
 import { isTextModel, listOpenAiStyleModels } from './openai-models'
 import {
@@ -81,7 +81,18 @@ interface PendingCall {
   args: string
 }
 
-/** Covers every server that speaks OpenAI Chat Completions: xAI, DeepSeek, Groq, OpenRouter, Ollama… */
+/** Output tokens to ask for: the server's quirk, capped by what the catalog says the model can write. */
+export function outputLimit(connection: ProviderConnection, model: ModelInfo): number | undefined {
+  const wanted = connection.quirks?.maxTokens
+  return wanted ? Math.min(wanted, model.maxOutput ?? wanted) : undefined
+}
+
+function rejectsOutputLimit(error: unknown): boolean {
+  const e = error as { status?: number; message?: string } | null
+  return (e?.status === 400 || e?.status === 422) && /max_tokens|max_completion_tokens|(output|completion|maximum).{0,40}tokens/i.test(e?.message ?? '')
+}
+
+/** Covers every server that speaks OpenAI Chat Completions: xAI, DeepSeek, Groq, OpenRouter, NVIDIA, Ollama… */
 export function createChatAdapter(connection: ProviderConnection): ProviderAdapter {
   const client = new OpenAI({
     apiKey: connection.apiKey ?? 'not-needed',
@@ -98,25 +109,32 @@ export function createChatAdapter(connection: ProviderConnection): ProviderAdapt
     async stream(request, onEvent): Promise<CompletionResult> {
       const { model, system, messages, tools, signal } = request
       const effort = request.effort && model.efforts?.length ? clampEffort(request.effort, model.efforts) : undefined
+      const limit = outputLimit(connection, model)
+      const body = (withLimit: boolean): OpenAI.Chat.ChatCompletionCreateParamsStreaming => ({
+        model: model.id,
+        messages: toChatMessages(system, messages, idStyle),
+        stream: true,
+        ...(effort ? { reasoning_effort: effort as 'low' | 'medium' | 'high' } : {}),
+        ...(withLimit && limit ? { max_tokens: limit } : {}),
+        ...(connection.quirks?.noStreamOptions ? {} : { stream_options: { include_usage: true } }),
+        ...(tools.length > 0
+          ? {
+              tools: tools.map((tool) => ({
+                type: 'function' as const,
+                function: { name: tool.name, description: tool.description, parameters: tool.schema }
+              }))
+            }
+          : {})
+      })
       try {
-        const stream = await client.chat.completions.create(
-          {
-            model: model.id,
-            messages: toChatMessages(system, messages, idStyle),
-            stream: true,
-            ...(effort ? { reasoning_effort: effort as 'low' | 'medium' | 'high' } : {}),
-            ...(connection.quirks?.noStreamOptions ? {} : { stream_options: { include_usage: true } }),
-            ...(tools.length > 0
-              ? {
-                  tools: tools.map((tool) => ({
-                    type: 'function' as const,
-                    function: { name: tool.name, description: tool.description, parameters: tool.schema }
-                  }))
-                }
-              : {})
-          },
-          { signal }
-        )
+        let stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>
+        try {
+          stream = await client.chat.completions.create(body(true), { signal })
+        } catch (error) {
+          // The catalog can overstate a model's output limit: the server's own default beats a refusal.
+          if (!limit || isAbort(error, signal) || !rejectsOutputLimit(error)) throw error
+          stream = await client.chat.completions.create(body(false), { signal })
+        }
 
         let text = ''
         let reasoning = ''

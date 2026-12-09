@@ -44,7 +44,9 @@ export class ModelDirectory {
     const typed = this.settings.prefs().priceOverrides?.[modelKey(model)]
     const facts = this.facts.lookup(model.provider, model.id)
     if (!facts) return typed ? { ...model, pricing: typed } : model
-    const protocol = (await this.settings.connection(model.provider))?.protocol ?? 'openai-chat'
+    const connection = await this.settings.connection(model.provider)
+    const protocol = connection?.protocol ?? 'openai-chat'
+    const efforts = connection?.quirks?.efforts && facts.reasoning ? connection.quirks.efforts : defaultEfforts(protocol, facts.reasoning)
     return {
       ...model,
       contextWindow: model.contextWindow ?? facts.context,
@@ -54,7 +56,7 @@ export class ModelDirectory {
       supportsTools: facts.tools,
       imageInput: facts.imageInput,
       released: facts.released,
-      efforts: model.efforts?.length ? model.efforts : defaultEfforts(protocol, facts.reasoning)
+      efforts: model.efforts?.length ? model.efforts : efforts
     }
   }
 

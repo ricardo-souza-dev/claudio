@@ -3,7 +3,7 @@ import type { ModelInfo } from '../../shared/types'
 import { describeError, type ProviderConnection } from './types'
 
 const NOT_TEXT =
-  /embed|whisper|tts|transcri|moderation|dall-e|image|sora|video|realtime|audio|speech|rerank|instruct|davinci|babbage|guard|ocr/i
+  /embed|whisper|tts|transcri|moderation|dall-e|image|sora|video|realtime|audio|speech|rerank|instruct|davinci|babbage|guard|ocr|safety|nvclip|\bclip\b|\bpii\b|detector|retriever|reward/i
 
 export function isTextModel(id: string): boolean {
   return !NOT_TEXT.test(id)

@@ -4,7 +4,7 @@ App desktop em Electron para desenvolvedores que reúne vários provedores de IA
 
 **Meta do produto:** ser a ferramenta preferida dos desenvolvedores. Na hora de priorizar, pese o que faz um dev confiar e adotar: instalação, poder desfazer, sessões longas e custo visível.
 
-**Situação em 2026-12-07:** versão publicada 1.0.18 (2026-11-09). A 1.1.0 está preparada (pull request aberto, ainda não publicada) e traz pontos de restauração, registro de atividade, compactação, abas Atividade e Gastos, preço por faixa e notificações. Esses recursos só foram testados contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. **Com APIs reais (o resto foi testado contra o servidor simulado), há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, e modelos da OpenAI lendo o projeto e rodando comandos. **Nenhum modelo real editou um arquivo ainda.** Desde 2026-11-07 entraram instalador e atualizador para Windows, site, terminais interativos, perfis do modelo automático, avisos de contexto, a prévia do app com processos e o ciclo do GitHub (CI, issues e revisão de PR).
+**Situação em 2026-12-09:** versão publicada 1.2.2 (2026-12-08); a 1.3.0 está no `main`, esperando o workflow de release. Quase tudo foi testado só contra o servidor simulado; o roteiro `docs/validacao-com-apis-reais.md` prova com modelos reais. **Com APIs reais, há confirmação de pouco:** listar modelos da Anthropic e da OpenAI, modelos da OpenAI lendo o projeto e rodando comandos, e o Nemotron 3 Ultra (NVIDIA) editando um projeto mínimo, o primeiro modelo real a editar arquivos.
 
 ## Comandos
 
@@ -65,6 +65,7 @@ Estas decisões não são óbvias lendo o código, e quebrá-las causa falhas s�
 - **OpenAI oficial:** usa Responses com `store: false`, reenviando os itens de raciocínio criptografados. O prompt de sistema vai como primeira mensagem `developer`, porque a partir do GPT-6.2 `instructions` é cobrado sem cache. Outros servidores do protocolo recebem `instructions` (`buildResponsesRequest`).
 - **Gemini:** aceita só um subconjunto de JSON Schema (`toGeminiSchema`). Chamadas vindas de outro modelo levam a assinatura `context_engineering_is_the_way_to_go`, documentada pelo Google.
 - **Força do modelo:** um único ajuste vira `output_config.effort`, `reasoning.effort`, `reasoning_effort` ou `thinkingConfig`, conforme o protocolo. `clampEffort` usa o nível mais próximo aceito. Se o provedor rejeitar, o turno segue sem o ajuste, com aviso, porque o catálogo pode errar.
+- **NVIDIA** (`integrate.api.nvidia.com`): ajustes em `ChatQuirks`. Força só `medium` e `high`, os níveis documentados, e `max_tokens: 32768` limitado pelo `maxOutput`, porque sem ele a resposta para em 16 mil tokens, raciocínio incluído. Se o limite for recusado, o pedido sai de novo sem ele.
 - **Ids e nomes de ferramenta:** `safeToolId` é determinístico, para o mesmo histórico gerar sempre os mesmos bytes, e a Mistral exige 9 caracteres. `mcpToolName` respeita o limite de 64 caracteres. Na tela, resultados são associados pela posição, porque há servidores que podem repetir ids.
 - **Ao interromper,** o SDK da OpenAI encerra a iteração sem lançar erro, então o adaptador de chat confere `signal.aborted` depois do laço.
 
@@ -84,7 +85,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - O medidor de contexto avisa a partir de 80% do caminho até uma faixa de preço mais cara, e depois de passá-la (`tierNotice`).
 - O catálogo (`trimCatalog`) lê `cache_write`, `tiers` (formato `tier: { type: 'context', size }`) e o antigo `context_over_200k`. Mudou o que se guarda, então `FACTS_VERSION` subiu para 2 e o cache antigo é refeito.
 - `prefs.priceOverrides` (chave `modelKey`) vale mais que a API e o catálogo, e é editado em Ajustes → Custos (só entrada, saída e cache lido; faixas e escrita de cache não são editáveis na tela). Mudar emite `models-changed`.
-- **Gastos (Ajustes → Gastos):** detalhes em `docs/gastos.md`. Os preços de hoje valem para respostas antigas, modelo sem preço marca o total como "parcial" em vez de contar zero, e respostas recusadas entram, porque foram cobradas. **Tarefa** é cada mensagem do usuário (`spendByTask`).
+- **Gastos (Ajustes → Gastos):** detalhes em `docs/gastos.md`. Os preços de hoje valem para respostas antigas, modelo sem preço marca o total como "parcial" em vez de contar zero, e respostas recusadas entram, porque foram cobradas.
 - **Não verificado:** preços e faixas vêm do models.dev e não foram conferidos contra a fatura de nenhum provedor.
 
 ### Compactação de conversa
@@ -175,12 +176,12 @@ Desenho em `docs/adr-0005-previa-do-app.md`.
 
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - O tempo da execução para enquanto uma aprovação ou pergunta espera a pessoa (`RunStatus` em `LivePanel.tsx`). As respostas não mostram mais a linha de tempo, tokens e custo: isso fica no medidor de contexto e em Gastos.
-- **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output` (`threadId`, `callId`, texto a acrescentar). É só para a tela: não fica na conversa nem vai para modelos ou para o registro; o modelo recebe o resultado compactado no fim. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, sem abrir o grupo. `readableOutput` (`format.ts`) tira cores e aplica `\r` como um terminal.
+- **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output`. É só para a tela: não fica na conversa nem vai para modelos ou para o registro; o modelo recebe o resultado compactado no fim. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, sem abrir o grupo. `readableOutput` (`format.ts`) tira cores e aplica `\r` como um terminal.
 - Tokens exatos só chegam quando cada etapa termina. Durante a etapa, o contador é uma estimativa de 4 caracteres por token.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
 - **Botões Sim e Não** (`asksYesOrNo`, `yes-no.ts`): só sob a última mensagem, uma resposta terminada bem (`stop: 'end'`) cuja última frase pede sim ou não; frases que abrem com palavra interrogativa ("Qual…?") ficam de fora. É um palpite pelo texto, de propósito. O clique envia a palavra como mensagem digitada. Somem enquanto algo roda, depois de erro e com mensagem na fila, e não recebem foco, como o cartão de aprovação.
 - **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você, trabalhando ou, se terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções, não na compactação. `Notifier` só avisa com a janela **fora** de foco e `prefs.notifications` diferente de `false`. **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica; o clique emite `open-thread`. **Não verificado:** o aviso nativo de cada sistema operacional.
-- O painel do projeto tem 360 px. As três abas (Git, Arquivos, Atividade) ficam em uma linha própria, abaixo do cabeçalho: ao lado dos controles da janela do Windows elas não cabem. Abaixo de 1100 px ele só abre quando pedido. Até 980 px ele flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
+- O painel do projeto tem 360 px, com as abas numa linha própria abaixo do cabeçalho: ao lado dos controles da janela do Windows elas não cabem. Abaixo de 1100 px só abre quando pedido; até 980 px flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
 
 ## Convenções
 
@@ -194,12 +195,12 @@ Desenho em `docs/adr-0005-previa-do-app.md`.
 
 O que já foi feito, o histórico do que foi verificado e as falhas intermitentes em aberto estão em `docs/estado-do-projeto.md`. Registre lá cada nova verificação, com data e versão.
 
-- **Um modelo real editando arquivos:** nenhum chamou `write_file` nem `edit_file` ainda. Este é o maior risco do projeto.
-- **Ferramentas fora da OpenAI e troca de modelo com ferramentas no meio:** Anthropic e Gemini com ferramentas nunca rodaram contra a API real.
+- **Modelos reais editando arquivos:** só o Nemotron 3 Ultra (NVIDIA) chamou `edit_file`, num projeto de dois arquivos. Ninguém chamou `write_file`, e faltam um projeto de verdade e os modelos da Anthropic, OpenAI e Gemini. Continua o maior risco.
+- **Ferramentas com Anthropic e Gemini, e troca de modelo com ferramentas no meio:** nunca rodaram contra a API real.
 - **Anexos em APIs reais:** o envio foi provado até o pedido ao servidor simulado. A resposta real de um modelo a uma imagem ou PDF ainda falta.
 - **Mensagem de commit com um modelo real.**
 - **Força do modelo nas APIs reais:** em especial os níveis do Gemini.
-- **Atalhos de Chrome:** o teste foi bloqueado porque baixaria pacotes externos via `npx`. Nomes e opções vêm de pesquisa, e a opção `--autoConnect` do Chrome DevTools só tem fontes de terceiros.
+- **Atalhos de Chrome:** não testados, porque baixariam pacotes externos via `npx`. Nomes e opções vêm de pesquisa, e `--autoConnect` do Chrome DevTools só tem fontes de terceiros.
 - **Atalhos de Claude Code e Codex** (`claude mcp serve` e `codex mcp-server`): vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
 - **GitHub CLI real:** só a CI (`run list`, `run view --log-failed`), `pr diff` e a API de comentários rodaram contra o GitHub. Issues, `pr view`, criar PR e publicar revisão, só com o substituto. Nenhum modelo real revisou PR nem consertou a CI.
 - **Fetch, pull e push em um remoto de verdade:** os testes usam um repositório local como remoto, inclusive "Guardar, trazer e reaplicar".
@@ -215,7 +216,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 
 Em ordem de prioridade:
 
-1. **Testar a edição com um modelo real,** em uma pasta descartável com Git, e depois com Anthropic e Gemini. Vem primeiro porque pode invalidar partes do que já existe.
+1. **Testar a edição com mais modelos reais,** num projeto de verdade e com Anthropic, OpenAI e Gemini (o Nemotron 3 Ultra já editou um projeto mínimo). Vem primeiro porque pode invalidar partes do que já existe.
 2. **Desfazer alterações.** Pontos de restauração para reverter o que um modelo mudou, inclusive sem Git. Sem isso, ninguém deixa um agente editar sem supervisão.
 3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real. Um subagente de exploração só de leitura, num modelo mais barato, está proposto em `docs/adr-0003-subagentes.md` e espera o item 1. O que falta sobre cache e tokens (limpar resultados antigos de ferramentas, cache de 1 hora, ferramentas MCP sob demanda) está em `docs/desempenho-e-tokens.md`.
 4. **Chrome de primeira classe.** Validar os atalhos e avaliar uma extensão própria, com permissão por site. A prévia do app (ADR 0005) já cobre o servidor local do projeto.

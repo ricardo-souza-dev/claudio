@@ -469,6 +469,13 @@ test('first run: locked-down renderer, empty state, connecting a provider throug
   await expect(page.getByRole('heading', { name: 'Provedores' })).toBeVisible()
   await shot(page, '02-provedores')
 
+  // NVIDIA is a ready provider: its card leads to the page where its key is created.
+  const nvidia = page.getByRole('button', { name: /^NVIDIA/ })
+  await nvidia.click()
+  await expect(page.locator('.provider.open').getByRole('link', { name: 'Obter uma chave' })).toHaveAttribute('href', 'https://build.nvidia.com/settings/api-keys')
+  await nvidia.click()
+  await expect(page.locator('.provider.open')).toHaveCount(0)
+
   // There is always a visible way back, and Esc works too.
   await page.getByRole('button', { name: 'Voltar à conversa' }).click()
   await expect(page.getByRole('heading', { name: 'Claudio, o queridinho dos devs.' })).toBeVisible()

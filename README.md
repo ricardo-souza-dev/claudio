@@ -95,7 +95,7 @@ Em **Ajustes → Ferramentas MCP**, os atalhos de Chrome conectam um servidor de
 
 ## Provedores
 
-Prontos para usar: Anthropic, OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Groq, Together AI, OpenRouter, Ollama e LM Studio. O OpenRouter, sozinho, dá acesso a centenas de modelos de outros fornecedores.
+Prontos para usar: Anthropic, OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Groq, Together AI, OpenRouter, NVIDIA, Ollama e LM Studio. O OpenRouter, sozinho, dá acesso a centenas de modelos de outros fornecedores. A NVIDIA (build.nvidia.com) oferece modelos abertos, como o Nemotron 3 Ultra, de graça e com limite de uso.
 
 Na integração OpenAI, o seletor fica restrito a `gpt-6-luna`, `gpt-6.1-terra`, `gpt-6.1-sol` e `gpt-5.6`, somente quando retornados pela API da sua conta. O Luna aparece uma vez; a força é escolhida no controle separado. Preços e limites continuam vindo da API e do catálogo, sem valores fixos para esses modelos.
 
