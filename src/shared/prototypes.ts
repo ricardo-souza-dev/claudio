@@ -30,7 +30,7 @@ export interface PrototypeListing {
  * The project path of a prototype a tool wrote, or null when the path is anything else.
  * Accepts the shapes models write (`./prototypes/x.html`, backslashes), in the project's
  * `prototypes/` or in one under a subfolder (a repository inside the project), and nothing
- * that climbs out. Which subfolders count is for the main process to check.
+ * that climbs out.
  */
 export function prototypePath(requested: unknown): string | null {
   if (typeof requested !== 'string') return null

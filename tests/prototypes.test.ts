@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildSystemPrompt, PROTOTYPE_GUIDE } from '../src/main/agent/context'
-import { allowedPreviewUrl, listPrototypes, PREVIEW_SCHEME, previewType, prototypeRoots, resolvePreviewRequest } from '../src/main/prototypes'
+import { allowedPreviewUrl, findPrototypeRoots, listPrototypes, PREVIEW_SCHEME, previewType, resolvePreviewRequest } from '../src/main/prototypes'
 import { implementRequest, prototypeName, prototypePath, prototypeRoot } from '../src/shared/prototypes'
 
 describe('prototypePath', () => {
@@ -86,30 +86,31 @@ describe('prototype files', () => {
     })
   })
 
-  it('lists the screens of repositories inside the project, each with the DESIGN.md that applies', async () => {
-    for (const folder of ['prototypes', 'web/prototypes', 'api/prototypes', 'web-wt/prototypes']) await mkdir(path.join(workspace, folder), { recursive: true })
-    await writeFile(path.join(workspace, 'prototypes', 'raiz.html'), '<p>raiz</p>')
-    await writeFile(path.join(workspace, 'web', 'prototypes', 'caixa.html'), '<p>web</p>')
-    await writeFile(path.join(workspace, 'api', 'prototypes', 'painel.html'), '<p>api</p>')
-    await writeFile(path.join(workspace, 'web-wt', 'prototypes', 'caixa.html'), '<p>cópia</p>')
+  it('lists the screens of subfolders too, each with the DESIGN.md that applies', async () => {
+    const screens: [string, number][] = [
+      ['prototypes/raiz.html', 4_000_000],
+      ['web/prototypes/caixa.html', 3_000_000],
+      ['apps/admin/prototypes/painel.html', 2_000_000],
+      // Out of reach: too deep, in a build folder, in a hidden one.
+      ['a/b/c/d/prototypes/fundo.html', 1_000_000],
+      ['node_modules/pacote/prototypes/x.html', 1_000_000],
+      ['.cache-local/prototypes/y.html', 1_000_000]
+    ]
+    for (const [file, time] of screens) {
+      await mkdir(path.dirname(path.join(workspace, file)), { recursive: true })
+      await writeFile(path.join(workspace, file), '<p>tela</p>')
+      await utimes(path.join(workspace, file), time, time)
+    }
     await writeFile(path.join(workspace, 'web', 'DESIGN.md'), '# Web')
-    await utimes(path.join(workspace, 'prototypes', 'raiz.html'), 3_000_000, 3_000_000)
-    await utimes(path.join(workspace, 'web', 'prototypes', 'caixa.html'), 2_000_000, 2_000_000)
-    await utimes(path.join(workspace, 'api', 'prototypes', 'painel.html'), 1_000_000, 1_000_000)
-    const roots = prototypeRoots([
-      { path: '', name: 'raiz', kind: 'root' },
-      { path: 'web', name: 'web', kind: 'submodule' },
-      { path: 'api', name: 'api', kind: 'nested' },
-      { path: 'web-wt', name: 'web-wt', kind: 'nested', worktree: true, worktreeOf: 'web' }
-    ])
-    expect(roots).toEqual(['', 'web', 'api'])
-    expect(await listPrototypes(workspace, roots)).toEqual({
+    await writeFile(path.join(workspace, 'DESIGN.md'), '# Projeto')
+    expect((await findPrototypeRoots(workspace)).sort()).toEqual(['', 'apps/admin', 'web'])
+    expect(await listPrototypes(workspace)).toEqual({
       screens: [
-        { path: 'prototypes/raiz.html', modified: 3_000_000, design: null },
-        { path: 'web/prototypes/caixa.html', modified: 2_000_000, design: 'web/DESIGN.md' },
-        { path: 'api/prototypes/painel.html', modified: 1_000_000, design: null }
+        { path: 'prototypes/raiz.html', modified: 4_000_000, design: 'DESIGN.md' },
+        { path: 'web/prototypes/caixa.html', modified: 3_000_000, design: 'web/DESIGN.md' },
+        { path: 'apps/admin/prototypes/painel.html', modified: 2_000_000, design: 'DESIGN.md' }
       ],
-      designMd: false
+      designMd: true
     })
   })
 

@@ -967,15 +967,6 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
 
     const panel = page.getByRole('complementary', { name: /^Projeto/ })
     await panel.getByRole('tab', { name: 'Design' }).click()
-    await page.waitForTimeout(4000)
-    console.log('DEBUG main', await Promise.race([app.evaluate(() => 'responde'), new Promise((r) => setTimeout(() => r('travado'), 3000))]))
-    console.log('DEBUG ipc', await page.evaluate(async () => {
-      const uni = (window as unknown as { uni: any }).uni
-      const threads = await uni.threads.list()
-      const id = threads[0]?.id
-      const timed = (p: Promise<unknown>) => Promise.race([p.then((v) => JSON.stringify(v).slice(0, 300), (e) => `erro: ${e}`), new Promise((r) => setTimeout(() => r('pendente'), 3000))])
-      return JSON.stringify({ id, workspace: threads[0]?.workspace, repos: await timed(uni.project.repos(id)), prototypes: await timed(uni.project.prototypes(id)) })
-    }))
     await expect(panel.getByText(/Nenhuma tela em/)).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Criar design system' })).toBeVisible()
 

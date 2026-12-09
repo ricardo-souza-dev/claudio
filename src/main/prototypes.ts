@@ -1,8 +1,7 @@
 import { readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { PROTOTYPES_DIR, type PrototypeListing } from '../shared/prototypes'
-import type { RepoRef } from '../shared/types'
-import { resolveInside } from './tools/builtin'
+import { resolveInside, SKIPPED_DIRS } from './tools/builtin'
 
 /** Served only to the preview window, which only ever loads prototypes. */
 export const PREVIEW_SCHEME = 'claudio-prototype'
@@ -52,20 +51,37 @@ export function previewType(file: string): string | null {
 
 const isFile = async (file: string): Promise<boolean> => (await stat(file).catch(() => null))?.isFile() ?? false
 
+/** How far below the project a `prototypes/` is looked for: `web/prototypes` is 1, `apps/web/prototypes` 2. */
+const PROTOTYPE_SCAN_DEPTH = 3
+const MAX_PROTOTYPE_ROOTS = 50
+
 /**
- * The folders whose `prototypes/` hold screens: the project, and each repository inside it
- * (submodules and nested clones, as `discoverRepositories` finds them). Worktrees stay out:
- * they are another copy of a repository already listed.
+ * The folders that hold a `prototypes/`: the project's own, and those of subfolders such as a
+ * submodule or one repository among several. Only folders are read, never Git, so the Design
+ * tab doesn't wait for it. Hidden and build folders are skipped, and links are not followed.
  */
-export function prototypeRoots(repos: RepoRef[]): string[] {
-  return ['', ...repos.filter((repo) => repo.path && !repo.worktree).map((repo) => repo.path)]
+export async function findPrototypeRoots(workspace: string): Promise<string[]> {
+  const roots: string[] = []
+  const scan = async (relative: string, depth: number): Promise<void> => {
+    const entries = await readdir(path.join(workspace, relative), { withFileTypes: true }).catch(() => [])
+    const folders = entries.filter((entry) => entry.isDirectory())
+    if (folders.some((entry) => entry.name === PROTOTYPES_DIR) && roots.length < MAX_PROTOTYPE_ROOTS) roots.push(relative)
+    if (depth >= PROTOTYPE_SCAN_DEPTH) return
+    await Promise.all(
+      folders
+        .filter((entry) => entry.name !== PROTOTYPES_DIR && !entry.name.startsWith('.') && !SKIPPED_DIRS.has(entry.name))
+        .map((entry) => scan(relative ? `${relative}/${entry.name}` : entry.name, depth + 1))
+    )
+  }
+  await scan('', 0)
+  return roots
 }
 
-/** The screens in each root's `prototypes/`, newest first, and whether the project has a DESIGN.md. */
-export async function listPrototypes(workspace: string, roots: string[] = ['']): Promise<PrototypeListing> {
+/** The screens in each `prototypes/` of the project, newest first, and whether the project has a DESIGN.md. */
+export async function listPrototypes(workspace: string): Promise<PrototypeListing> {
   const designMd = await isFile(path.join(workspace, 'DESIGN.md'))
   const lists = await Promise.all(
-    [...new Set(roots)].map(async (root) => {
+    (await findPrototypeRoots(workspace)).map(async (root) => {
       const folder = path.join(workspace, root, PROTOTYPES_DIR)
       const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
       const screens = entries

@@ -8,8 +8,8 @@ import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
 import { openProjectFile } from './file-open'
 import { openPrototype, registerPreviewScheme } from './prototype-window'
-import { listPrototypes, prototypeRoots } from './prototypes'
-import { implementRequest, prototypePath, prototypeRoot } from '../shared/prototypes'
+import { listPrototypes } from './prototypes'
+import { implementRequest } from '../shared/prototypes'
 import { cloneRepository, discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
@@ -507,23 +507,10 @@ async function start(): Promise<void> {
     const resolved = await resolveInside(await workspaceOf(threadId), file)
     await openProjectFile(resolved, mode, { icon: ICON, background: palette().background })
   })
-  // Screens live in the project's prototypes/ and in those of the repositories inside it.
-  const prototypesOf = async (workspace: string) => {
-    const { repos } = await discoverRepositories(workspace).catch(() => ({ repos: [] }))
-    return listPrototypes(workspace, prototypeRoots(repos))
-  }
-  handle('project.prototypes', async (threadId: string) => prototypesOf(await workspaceOf(threadId)))
+  handle('project.prototypes', async (threadId: string) => listPrototypes(await workspaceOf(threadId)))
   handle('project.openPrototype', async (threadId: string, file: string) => {
     if (typeof file !== 'string') throw new Error('Pedido inválido.')
-    const workspace = await workspaceOf(threadId)
-    const project = prototypePath(file)
-    if (project && prototypeRoot(project)) {
-      const { repos } = await discoverRepositories(workspace).catch(() => ({ repos: [] }))
-      if (!prototypeRoots(repos).includes(prototypeRoot(project))) {
-        throw new Error('Só abrem na prévia as telas em prototypes/ na raiz do projeto ou de um repositório dentro dele.')
-      }
-    }
-    await openPrototype(threadId, workspace, file, {
+    await openPrototype(threadId, await workspaceOf(threadId), file, {
       icon: ICON,
       background: palette().background,
       barPreload: join(__dirname, '../preload/prototype-bar.js'),
@@ -532,7 +519,7 @@ async function start(): Promise<void> {
         void (async () => {
           const workspace = await workspaceOf(target).catch(() => null)
           if (!workspace || !window) return
-          const { screens } = await prototypesOf(workspace)
+          const { screens } = await listPrototypes(workspace)
           const design = screens.find((screen) => screen.path === prototype)?.design ?? null
           if (window.isMinimized()) window.restore()
           window.show()
