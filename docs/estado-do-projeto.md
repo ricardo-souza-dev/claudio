@@ -101,6 +101,8 @@ As execuções de v1.2.0, v1.2.1 e v1.2.2 das 20:59 de 2026-12-08 foram cancelad
 
 **Verificado em Linux (container de nuvem, 2026-12-09, versão 1.3.1 mais a curadoria da NVIDIA e o guia de modelos):** `npm run typecheck` sem erros. `npm test`: 427 passaram e 22 foram pulados (PowerShell). `npm run test:e2e` com `xvfb-run`: 49 passaram e 1 foi pulado (só roda no Windows). O e2e do seletor confere a lista da NVIDIA, os nomes, a empresa, os parâmetros, o uso indicado, a linha "melhor para" e que não há estimativas de custo.
 
+**Verificado no Windows (CI do GitHub, `windows-latest`, 2026-12-09):** o workflow **Testes no Windows** passou na curadoria da NVIDIA (execução 48360132991, commit `04a4d26`) e no seletor simplificado (execução 48362064190, commit `139617c`): typecheck, testes de unidade e e2e.
+
 **Curadoria da NVIDIA (2026-12-09):** dos 33 modelos de `integrate.api.nvidia.com/v1/models`, 19 são de texto e 7 ficaram, pelas descrições dos próprios fabricantes:
 
 - Kimi K3.1 Pro (Moonshot AI): agente de programação para tarefas longas, 1M de contexto, cerca de 2,8T de parâmetros com 104B ativos (fichas de terceiros); a Moonshot informa 65,7% no Terminal-Bench 4.0.
