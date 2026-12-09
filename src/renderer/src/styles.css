@@ -4685,30 +4685,19 @@ button.chip:hover {
   font: 400 11px var(--mono);
   color: var(--ink-3);
 }
-.picker-row,
-.picker-columns {
+.picker-row {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) 76px 80px 52px 58px;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
   align-items: baseline;
   column-gap: 8px;
   width: 100%;
-  padding: 4px 12px 4px 8px;
+  padding: 5px 12px 5px 8px;
   text-align: left;
   font-size: 13.5px;
 }
 .picker-row.cursor,
 .picker-row:hover {
   background: var(--bg-hover);
-}
-.picker-columns {
-  flex: none;
-  padding-block: 4px;
-  border-bottom: 1px solid var(--rule);
-  font: 400 11px var(--mono);
-  color: var(--ink-3);
-}
-.picker-columns > span:nth-child(n + 3) {
-  text-align: right;
 }
 .picker-name {
   display: flex;
@@ -4729,16 +4718,26 @@ button.chip:hover {
 .picker-best:empty {
   display: none;
 }
-.picker-figure {
-  overflow: hidden;
+/* The kind of work a model suits, as a small tag at the right of the row. */
+.picker-tier {
+  align-self: center;
+  padding: 1px 7px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
   white-space: nowrap;
-  text-overflow: ellipsis;
-  text-align: right;
-  font: 400 11.5px var(--mono);
+  font-size: 11.5px;
   color: var(--ink-2);
 }
+.picker-tier.routine {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  color: var(--ok);
+}
+.picker-tier.complex {
+  border-color: color-mix(in srgb, var(--thread) 45%, transparent);
+  background: var(--thread-soft);
+  color: var(--thread);
+}
 .picker-unfit {
-  grid-column: 3 / -1;
   text-align: right;
   font: 400 11.5px var(--mono);
   color: var(--warn);
@@ -4777,7 +4776,7 @@ button.chip:hover {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.picker-id {
+.picker-meta {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -4793,39 +4792,6 @@ button.chip:hover {
 }
 .picker-empty p {
   margin: 0 0 10px;
-}
-.picker-detail {
-  flex: none;
-  padding: 8px 12px 9px 30px;
-  border-top: 1px solid var(--rule);
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-.picker-detail p {
-  margin: 3px 0 0;
-}
-.picker-detail-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.picker-detail-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink);
-}
-.picker-detail-provider,
-.picker-detail-traits {
-  font: 400 11px var(--mono);
-  color: var(--ink-3);
-}
-.picker-detail-key {
-  font-weight: 500;
-  color: var(--ink);
-}
-.picker-detail-none {
-  color: var(--ink-3);
 }
 .picker-footer {
   flex: none;

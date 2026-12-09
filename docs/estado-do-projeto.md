@@ -9,8 +9,7 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Provedores personalizados em qualquer um dos quatro protocolos, sem escrever código
 - Troca de modelo no meio da conversa, com histórico, instruções e ferramentas preservados
 - Modelo automático ou manual, e força do modelo de Baixa a Máxima
-- Seletor que recomenda um modelo e mostra custo, força e tempo aproximados, com velocidade medida
-- Seletor que explica cada modelo: o que é e para que serve melhor, numa linha por modelo e num painel para o que está sob o cursor, com nomes legíveis para IDs crus (2026-12-09)
+- Seletor que recomenda um modelo e mostra, para cada um, nome, empresa, uso indicado (tarefas rotineiras, uso geral ou trabalhos complexos), parâmetros quando divulgados e para que serve melhor (2026-12-09). Custo, força, tempo e contexto saíram do seletor nessa data, a pedido do dono do produto; o custo continua no medidor de contexto, em Gastos e no aviso antes de enviar
 - Lista curada da NVIDIA: 7 dos 33 modelos que a API lista, os mais fortes para programação (2026-12-09)
 - Perfis econômico, equilibrado e desempenho no modelo automático, e avisos antes de o contexto acabar
 - Modelos sem suporte a ferramentas continuam só com texto, com aviso
@@ -100,11 +99,11 @@ As execuções de v1.2.0, v1.2.1 e v1.2.2 das 20:59 de 2026-12-08 foram cancelad
 
 **Release 1.3.1 (2026-12-09, execução 48355911597, commit `1ed4a47`):** no Windows, typecheck, testes de unidade, e2e e build passaram. O workflow criou a tag v1.3.1 e o release com `Claudio-Setup-1.3.1-x64.exe`, o `.blockmap` e o `latest.yml` (versão 1.3.1), mas **como rascunho**, porque o campo **Publicar como** ficou no padrão `rascunho`. Até alguém publicá-lo, o app instalado não oferece a 1.3.1.
 
-**Verificado em Linux (container de nuvem, 2026-12-09, versão 1.3.1 mais a curadoria da NVIDIA e o guia de modelos):** `npm run typecheck` sem erros. `npm test`: 424 passaram e 22 foram pulados (PowerShell). `npm run test:e2e` com `xvfb-run`: 49 passaram e 1 foi pulado (só roda no Windows). O e2e do seletor confere a lista da NVIDIA, os nomes, a linha "melhor para" e o painel de detalhes com mouse e teclado.
+**Verificado em Linux (container de nuvem, 2026-12-09, versão 1.3.1 mais a curadoria da NVIDIA e o guia de modelos):** `npm run typecheck` sem erros. `npm test`: 427 passaram e 22 foram pulados (PowerShell). `npm run test:e2e` com `xvfb-run`: 49 passaram e 1 foi pulado (só roda no Windows). O e2e do seletor confere a lista da NVIDIA, os nomes, a empresa, os parâmetros, o uso indicado, a linha "melhor para" e que não há estimativas de custo.
 
 **Curadoria da NVIDIA (2026-12-09):** dos 33 modelos de `integrate.api.nvidia.com/v1/models`, 19 são de texto e 7 ficaram, pelas descrições dos próprios fabricantes:
 
-- Kimi K3.1 Pro (Moonshot AI): agente de programação para tarefas longas, 1M de contexto; a Moonshot informa 65,7% no Terminal-Bench 4.0.
+- Kimi K3.1 Pro (Moonshot AI): agente de programação para tarefas longas, 1M de contexto, cerca de 2,8T de parâmetros com 104B ativos (fichas de terceiros); a Moonshot informa 65,7% no Terminal-Bench 4.0.
 - Nemotron 3 Ultra (NVIDIA): topo da família, 550B com 55B ativos, para raciocínio de agentes longos. Foi o modelo real que editou arquivos no Claudio.
 - Mistral Large 4: pesos abertos, cerca de 1T de parâmetros, que a Mistral apresenta como o melhor modelo aberto para programação.
 - Nemotron 3.5 Super VL (NVIDIA): 120B com 12B ativos, lê imagem e vídeo, derivado do Ultra; a NVIDIA o indica para testar e corrigir código.

@@ -153,22 +153,16 @@ test('provider pickers curate OpenAI, Anthropic and NVIDIA without restricting c
     await page.keyboard.press('Control+k')
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: 'Atualizar lista de modelos' }).click()
-    await expect(dialog.getByText('gpt-6.1-terra', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('GPT-6.1 Terra', { exact: true })).toBeVisible()
+    const byId = (id: string) => dialog.locator(`.picker-row[title="${id}"]`)
     await dialog.getByRole('textbox').fill('OpenAI')
     await expect(page.locator('.picker-row')).toHaveCount(5)
-    for (const id of [...allowed, 'gpt-mock']) {
-      await expect(page.locator('.picker-row').filter({ hasText: id })).toHaveCount(1)
-    }
-    await expect(dialog.getByText('gpt-6-sol', { exact: true })).toHaveCount(0)
-    await expect(page.locator('.picker-row').filter({ hasText: 'gpt-other' })).toHaveCount(0)
-    await expect(page.locator('.picker-row').filter({ hasText: 'preview' })).toHaveCount(0)
+    for (const id of [...allowed, 'gpt-mock']) await expect(byId(id)).toHaveCount(1)
+    for (const id of ['gpt-6-sol', 'gpt-other', 'gpt-6-luna-preview']) await expect(byId(id)).toHaveCount(0)
     await dialog.getByRole('textbox').fill('Anthropic')
     await expect(page.locator('.picker-row')).toHaveCount(7)
-    for (const id of [...anthropic, 'claude-mock']) {
-      await expect(page.locator('.picker-row').filter({ hasText: id })).toHaveCount(1)
-    }
-    await expect(page.locator('.picker-row').filter({ hasText: 'preview' })).toHaveCount(0)
-    await expect(dialog.getByText('claude-opus-5', { exact: true })).toHaveCount(0)
+    for (const id of [...anthropic, 'claude-mock']) await expect(byId(id)).toHaveCount(1)
+    for (const id of ['claude-opus-5', 'claude-sonnet-5-5-preview']) await expect(byId(id)).toHaveCount(0)
 
     // NVIDIA: only the curated development models, with readable names, sorted by them.
     await dialog.getByRole('textbox').fill('NVIDIA')
@@ -177,34 +171,40 @@ test('provider pickers curate OpenAI, Anthropic and NVIDIA without restricting c
     await expect(rows.locator('.picker-label')).toHaveText([
       'GLM-5.3 Flash', 'Inkling 2 Small', 'Kimi K3.1 Pro', 'Laguna XS 2.1', 'Mistral Large 4', 'Nemotron 3 Ultra', 'Nemotron 3.5 Super VL'
     ])
-    for (const id of nvidia) await expect(rows.filter({ hasText: id })).toHaveCount(1)
-    for (const id of ['gemma', 'starcoder', 'cosmos', 'bolt', 'embed']) await expect(rows.filter({ hasText: id })).toHaveCount(0)
+    for (const id of nvidia) await expect(byId(id)).toHaveCount(1)
+    for (const id of ['google/gemma-3-4b-it', 'bigcode/starcoder2-15b', 'nvidia/cosmos-reason2-8b', 'nvidia/nemotron-3.5-bolt-e4b', 'nvidia/embed-qa-4']) {
+      await expect(byId(id)).toHaveCount(0)
+    }
 
-    // Each row says what the model is best at; the one under the cursor is described below the list.
-    const laguna = rows.filter({ hasText: 'Laguna XS 2.1' })
+    // Each row: name, maker and size, the kind of work it suits and what it is best at.
+    const laguna = byId('poolside/laguna-xs-2.1')
+    await expect(laguna.locator('.picker-meta')).toHaveText('Poolside · 33 bi de parâmetros, 3 bi ativos')
+    await expect(laguna.locator('.picker-tier')).toHaveText('Tarefas rotineiras')
     await expect(laguna.locator('.picker-best')).toHaveText('Edições e consertos rápidos de código, com respostas ágeis.')
-    const detail = dialog.locator('.picker-detail')
-    await expect(detail.locator('.picker-detail-name')).toHaveText('GLM-5.3 Flash')
-    await laguna.hover()
-    await expect(detail.locator('.picker-detail-name')).toHaveText('Laguna XS 2.1')
-    await expect(detail).toContainText('Modelo de programação compacto da Poolside')
-    await expect(detail).toContainText('Melhor para Edições e consertos rápidos de código')
+    const kimi = byId('moonshotai/kimi-k3.1-pro')
+    await expect(kimi.locator('.picker-meta')).toHaveText('Moonshot AI · 2,8 tri de parâmetros, 104 bi ativos')
+    await expect(kimi.locator('.picker-tier')).toHaveText('Trabalhos complexos')
+    await expect(byId('z-ai/glm-5.3-flash').locator('.picker-tier')).toHaveText('Uso geral')
     await shot(page, 'seletor-nvidia')
-    await dialog.getByRole('textbox').press('ArrowUp')
-    await expect(detail.locator('.picker-detail-name')).toHaveText('Kimi K3.1 Pro')
-    await expect(detail).toContainText('Moonshot AI')
 
-    // The official OpenAI ids get names and descriptions too.
-    await dialog.getByRole('textbox').fill('gpt-6-luna')
+    // The search also finds a model by its maker.
+    await dialog.getByRole('textbox').fill('poolside')
+    await expect(rows.locator('.picker-label')).toHaveText(['Laguna XS 2.1'])
+
+    // Closed models say their maker keeps the size to itself.
+    await dialog.getByRole('textbox').fill('GPT-6 Luna')
     await expect(rows).toHaveCount(1)
-    await expect(rows.locator('.picker-label')).toHaveText('GPT-6 Luna')
-    await expect(detail).toContainText('O modelo mais barato da família GPT-6 da OpenAI.')
+    await expect(rows.locator('.picker-meta')).toHaveText('OpenAI · parâmetros não divulgados')
+    await expect(rows.locator('.picker-tier')).toHaveText('Tarefas rotineiras')
 
-    // A model Claudio has no description of shows what the catalog knows instead.
+    // A model Claudio knows nothing about shows only its name, with no estimates.
     await dialog.getByRole('textbox').fill('chat-mock')
-    await expect(rows.first().locator('.picker-best')).toHaveText('usa ferramentas · não lê imagens · lançado em mar. de 2026')
-    await expect(detail).toContainText('O Claudio ainda não tem uma descrição deste modelo.')
-    await shot(page, 'seletor-com-descricoes')
+    await expect(rows.first().locator('.picker-label')).toHaveText('chat-mock')
+    await expect(rows.first().locator('.picker-tier')).toHaveCount(0)
+    await expect(rows.first().locator('.picker-best')).toHaveCount(0)
+    await expect(dialog).not.toContainText('US$')
+    await dialog.getByRole('textbox').fill('')
+    await shot(page, 'seletor-completo')
     await app.close()
   } finally {
     server.closeAllConnections()
@@ -2249,7 +2249,7 @@ test('message box: paste a screenshot, attach files, and any model reads them', 
   await app.close()
 })
 
-test('choosing a model: recommendation for the moment, with cost, strength and measured time', async () => {
+test('choosing a model: recommendation for the moment, and what fits the conversation', async () => {
   await seedProviders()
   const { app, page, problems } = await launch()
   await openProject(app, page)
@@ -2264,27 +2264,17 @@ test('choosing a model: recommendation for the moment, with cost, strength and m
   await expect(recommended).toContainText('tarefa complexa')
   await shot(page, '31-escolher-modelo')
 
-  // Each row shows strength, an estimated cost and the context limit.
+  // Rows name the model without estimates: no strength, cost, time or context columns.
   const claude = dialog.locator('.picker-row:not(.picker-recommended)', { hasText: 'Claude Simulado' })
-  await expect(claude).toContainText('até Máxima')
-  await expect(claude).toContainText('~US$')
-  await expect(claude).toContainText('200mil')
+  await expect(claude).toContainText('claude-mock')
+  await expect(dialog).not.toContainText('US$')
+  await expect(dialog).not.toContainText('Contexto')
   await page.keyboard.press('Escape')
 
   await page.getByLabel('Mensagem', { exact: true }).fill('oi')
   await page.keyboard.press('Control+k')
   await expect(dialog.locator('.picker-recommended')).toContainText('chat-mock')
   await expect(dialog.locator('.picker-recommended')).toContainText('pedido simples')
-
-  // Time appears once a model has answered here.
-  const row = dialog.locator('.picker-row:not(.picker-recommended)', { hasText: 'chat-mock' })
-  await expect(row.locator('.picker-figure').nth(2)).toHaveText('—')
-  await dialog.locator('.picker-recommended').click()
-  await send(page, 'oi')
-  await expect(page.locator('.turn.assistant .markdown').last()).toContainText('[openai-chat]', { timeout: 15_000 })
-  await idle(page)
-  await page.keyboard.press('Control+k')
-  await expect(row.locator('.picker-figure').nth(2)).toHaveText(/^~\d+s$/, { timeout: 10_000 })
 
   // Claude has a 200k window. Drafts are estimated at four characters per token.
   // Exclude the recommendation row so this locator always identifies one button.
