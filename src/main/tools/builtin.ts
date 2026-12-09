@@ -71,6 +71,21 @@ function clip(text: string): string {
   return `${text.slice(0, MAX_OUTPUT_CHARS)}\n[… ${text.length - MAX_OUTPUT_CHARS} caracteres omitidos]`
 }
 
+/** The line ending most lines of the text use. Files with no line break count as \n. */
+function dominantEol(text: string): '\r\n' | '\n' {
+  const crlf = text.split('\r\n').length - 1
+  const lf = text.split('\n').length - 1 - crlf
+  return crlf > lf ? '\r\n' : '\n'
+}
+
+function withEol(text: string, eol: '\r\n' | '\n'): string {
+  return text.replace(/\r?\n/g, eol)
+}
+
+function occurrences(text: string, piece: string): number {
+  return text.split(piece).length - 1
+}
+
 function globToRegex(glob: string): RegExp {
   let source = ''
   for (let i = 0; i < glob.length; i++) {
@@ -499,16 +514,25 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
       }),
       async run(input) {
         const file = await resolveInside(root, asString(input, 'path'))
-        const oldText = asString(input, 'old_string')
-        if (!oldText) throw new ToolFailure('old_string não pode ser vazio.')
+        const requested = asString(input, 'old_string')
+        if (!requested) throw new ToolFailure('old_string não pode ser vazio.')
         const current = await readFile(file, 'utf8')
-        const count = current.split(oldText).length - 1
+        // read_file shows lines joined by \n, so a model's multi-line text never matches a CRLF
+        // file as it is. The exact text is tried first; then the same text with the file's line ending.
+        const eol = dominantEol(current)
+        let oldText = requested
+        let count = occurrences(current, oldText)
+        if (count === 0 && withEol(requested, eol) !== requested) {
+          oldText = withEol(requested, eol)
+          count = occurrences(current, oldText)
+        }
         if (count === 0) throw new ToolFailure('old_string não foi encontrado no arquivo.')
         if (count > 1 && input.replace_all !== true) {
           throw new ToolFailure(`old_string aparece ${count} vezes. Inclua mais contexto ou use replace_all.`)
         }
+        // The new lines take the file's ending, so an edit never leaves a file with mixed endings.
         // Function replacers keep "$&" and friends in new_string literal.
-        const newText = asString(input, 'new_string')
+        const newText = withEol(asString(input, 'new_string'), eol)
         const updated = input.replace_all === true ? current.split(oldText).join(newText) : current.replace(oldText, () => newText)
         const change = await writeTracked(file, asString(input, 'path'), Buffer.from(updated, 'utf8'), backup)
         return { content: `Arquivo editado: ${asString(input, 'path')} (${count} ${count === 1 ? 'troca' : 'trocas'})${prototypeWarning(input, updated)}`, changes: [change] }
