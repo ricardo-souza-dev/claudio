@@ -14,7 +14,7 @@ import { cloneRepository, discoverRepositories, GitService } from './git'
 import { ModelFactsStore } from './model-facts'
 import { ModelDirectory } from './models'
 import { Notifier, titleOf } from './notifications'
-import { resolveProjectRoot, suggestChecks, suggestProcesses } from './project'
+import { existingFiles, resolveProjectRoot, suggestChecks, suggestProcesses } from './project'
 import { SettingsStore, ThreadStore, type Vault } from './store'
 import { resolveInside, runCommand, workspaceTools } from './tools/builtin'
 import { McpManager, parseMcpJson } from './tools/mcp'
@@ -501,6 +501,7 @@ async function start(): Promise<void> {
   handle('project.files', async (threadId: string) => (await gitFor(threadId)).searchFiles())
   handle('project.checkSuggestions', async (threadId: string) => suggestChecks(await workspaceOf(threadId)))
   handle('project.read', async (threadId: string, file: string) => (await gitFor(threadId)).read(file))
+  handle('project.existingFiles', async (threadId: string, paths: unknown) => existingFiles(await workspaceOf(threadId), paths))
   handle('project.open', async (threadId: string, file: string, mode: FileOpenMode) => {
     if (typeof file !== 'string' || !['preview', 'external', 'folder'].includes(mode)) throw new Error('Pedido inválido.')
     const resolved = await resolveInside(await workspaceOf(threadId), file)

@@ -1,7 +1,26 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { SKIPPED_DIRS } from './tools/builtin'
+import { resolveInside, SKIPPED_DIRS } from './tools/builtin'
+
+const MAX_EXISTENCE_CHECKS = 50
+const MAX_CHECKED_PATH = 500
+
+/**
+ * Which of the paths a reply names are files in the project, so the screen can make them open the
+ * file. Paths outside the folder, folders and anything malformed are left out, never thrown about.
+ */
+export async function existingFiles(root: string, requested: unknown): Promise<string[]> {
+  if (!Array.isArray(requested)) return []
+  const paths = requested.filter((item): item is string => typeof item === 'string' && item.length > 0 && item.length <= MAX_CHECKED_PATH)
+  const found = await Promise.all(
+    paths.slice(0, MAX_EXISTENCE_CHECKS).map(async (item) => {
+      const resolved = await resolveInside(root, item).catch(() => null)
+      return resolved && (await stat(resolved).catch(() => null))?.isFile() ? item : null
+    })
+  )
+  return found.filter((item): item is string => item !== null)
+}
 
 const README_NAMES = ['README.md', 'README.MD', 'Readme.md', 'readme.md', 'README.rst', 'README.txt', 'README']
 const MAX_README_CHARS = 8000

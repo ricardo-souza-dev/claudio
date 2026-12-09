@@ -73,6 +73,26 @@ export const STREAM_IDLE_MS = 5 * 60_000
 /** Fix-and-check rounds per run: enough for a model to fix what it broke, not enough to loop. */
 export const MAX_CHECK_ROUNDS = 2
 
+/** From this many failures with the same error in one run, the result tells the model to change course. */
+export const REPEATED_ERROR_LIMIT = 3
+
+/**
+ * What stays the same when a model retries the same broken approach: the tool and the error's own
+ * lines, without the echoed command, positions and numbers, which change from one try to the next.
+ */
+export function errorSignature(tool: string, content: string): string {
+  const lines = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^(\+|No linha:|At line:|CategoryInfo|FullyQualifiedErrorId|C[óo]digo de sa[íi]da|Exit code)/i.test(line))
+  return `${tool}\n${lines.slice(0, 2).join('\n').replace(/\d+/g, '#').slice(0, 300)}`
+}
+
+/** Added to a tool result whose error the model already hit REPEATED_ERROR_LIMIT - 1 times in this run. */
+export function repeatedErrorNote(times: number): string {
+  return `\n\n[Claudio: this same error has now come back ${times} times in this run. Repeating the approach that causes it won't work. Read the error, then do something different (another tool, another command, or the code in a file you run) or ask the user with ask_user.]`
+}
+
 /** What the model reads after a failed check. In English, like every instruction to models. */
 export function checkFeedback(command: string, output: string, round: number): string {
   return `[Claudio: the project check \`${command}\` failed after your edits (attempt ${round} of ${MAX_CHECK_ROUNDS}). Fix the problems below that your changes caused, then finish. If a problem was already there before your changes or cannot be fixed here, say so instead of working around it.]\n\n${output}`
@@ -396,6 +416,8 @@ export class Runner {
     // Files changed since the last check (or since the run began), and fix rounds used.
     let edited = false
     let checkRounds = 0
+    // How many times each tool error came back in this run.
+    const errors = new Map<string, number>()
 
     for (let step = 0; step < MAX_AGENT_STEPS; step++) {
       const outcome = await this.streamTurn({
@@ -481,7 +503,7 @@ export class Runner {
         return
       }
 
-      if ((await this.executeCalls(thread, calls, turnTools, mode, signal)) > 0) edited = true
+      if ((await this.executeCalls(thread, calls, turnTools, mode, signal, errors)) > 0) edited = true
       await this.deps.save(thread)
       if (signal.aborted) return
     }
@@ -529,7 +551,7 @@ export class Runner {
   }
 
   /** Runs the calls in order and records their results. Returns how many files they changed. */
-  private async executeCalls(thread: Thread, calls: ToolCallPart[], tools: Tool[], mode: PermissionMode, signal: AbortSignal): Promise<number> {
+  private async executeCalls(thread: Thread, calls: ToolCallPart[], tools: Tool[], mode: PermissionMode, signal: AbortSignal, errors = new Map<string, number>()): Promise<number> {
     const message: Message = { id: newId('m_'), role: 'tool', parts: [], createdAt: Date.now() }
     thread.messages.push(message)
     let changed = 0
@@ -547,6 +569,13 @@ export class Runner {
       })
       for (const change of trace.changes ?? []) this.deps.activity?.(thread.id, { type: 'change', id: newId('ch_'), callId: call.id, tool: call.name, ...change })
       changed += trace.changes?.length ?? 0
+      // Refusals and cancellations are the person's answer, not an approach that fails.
+      if (result.isError && !result.denied && !signal.aborted) {
+        const signature = errorSignature(call.name, result.content)
+        const times = (errors.get(signature) ?? 0) + 1
+        errors.set(signature, times)
+        if (times >= REPEATED_ERROR_LIMIT) result.content += repeatedErrorNote(times)
+      }
       message.parts.push(result)
       this.publish(thread)
     }

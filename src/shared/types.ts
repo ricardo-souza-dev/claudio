@@ -707,6 +707,8 @@ export interface UniApi {
     checkSuggestions(threadId: string): Promise<string[]>
     directory(threadId: string, directory: string): Promise<string[]>
     read(threadId: string, path: string): Promise<ProjectFile>
+    /** The given paths that are files inside the project (at most 50 are checked). */
+    existingFiles(threadId: string, paths: string[]): Promise<string[]>
     /** Shows a project file in its own window, in the default app, or in its folder. */
     open(threadId: string, path: string, mode: FileOpenMode): Promise<void>
     /** The screens in `prototypes/` and whether DESIGN.md exists. */

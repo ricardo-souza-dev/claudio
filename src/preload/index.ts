@@ -67,6 +67,7 @@ const api: UniApi = {
     checkSuggestions: call('project.checkSuggestions'),
     directory: call('project.directory'),
     read: call('project.read'),
+    existingFiles: call('project.existingFiles'),
     open: call('project.open'),
     prototypes: call('project.prototypes'),
     openPrototype: call('project.openPrototype')
