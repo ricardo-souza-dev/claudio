@@ -75,6 +75,7 @@ A janela tem botões de largura (celular 390 px, tablet 768 px, desktop 1440 px)
 - O painel do projeto ganha a aba "Protótipos", com a lista de telas e os botões para abrir e mostrar na pasta. A aba precisa caber na linha de 360 px, ao lado de Git, Arquivos e Atividade.
 - Na janela do protótipo, "Implementar no projeto" põe na caixa de mensagem um pedido pronto para construir a tela no código real a partir do protótipo e do `DESIGN.md`. A pessoa revisa o pedido antes de enviar.
 - Os ajustes são feitos pelo chat. O custo de cada protótipo aparece em Gastos, por tarefa, como o de qualquer pedido.
+- "PDF" e "JPG" na barra baixam a tela inteira, não só o que cabe na janela, na largura escolhida (`exportPage` em `prototype-window.ts`). O tamanho vem do depurador (`Page.getLayoutMetrics`), sem rodar nada dentro do protótipo. O PDF é uma página só, da altura da tela, e o JPG desfaz o zoom que encaixa telas largas na janela. Telas acima de 16 mil px de altura são cortadas. A pessoa escolhe onde salvar, e a barra diz o nome do arquivo salvo ou o erro. Os downloads da página continuam negados: quem grava é o processo principal.
 
 ### Começar pelo card da conversa nova
 
