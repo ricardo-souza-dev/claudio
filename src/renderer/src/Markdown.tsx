@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, Copy, Eye, FolderOpen, Play, SquareArrowOutUpRight } from 'lucide-react'
-import { createContext, isValidElement, memo, useContext, useState, type ReactNode } from 'react'
+import { createContext, isValidElement, memo, useContext, useEffect, useState, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { canOpenExternally, fileLinkAction, type FileOpenMode } from '../../shared/types'
@@ -191,6 +191,63 @@ function InlineFileLink({ files, path, children }: { files: FileLinks; path: str
   )
 }
 
+// Files known to exist, per conversation. A path that wasn't a file is asked again next time it
+// appears on screen, since the agent may create it later.
+const confirmedFiles = new Set<string>()
+const pendingChecks = new Map<string, Promise<boolean>>()
+let batch: { threadId: string; path: string; resolve(exists: boolean): void }[] = []
+
+/** Every path rendered in one pass goes to the main process in one request per conversation. */
+function flushChecks(): void {
+  const current = batch
+  batch = []
+  const byThread = new Map<string, typeof current>()
+  for (const entry of current) byThread.set(entry.threadId, [...(byThread.get(entry.threadId) ?? []), entry])
+  for (const [threadId, entries] of byThread) {
+    for (let start = 0; start < entries.length; start += 50) {
+      const chunk = entries.slice(start, start + 50)
+      api.project
+        .existingFiles(threadId, chunk.map((entry) => entry.path))
+        .then((found) => chunk.forEach((entry) => entry.resolve(found.includes(entry.path))))
+        .catch(() => chunk.forEach((entry) => entry.resolve(false)))
+    }
+  }
+}
+
+function fileExists(threadId: string, path: string): Promise<boolean> {
+  const key = `${threadId}\n${path}`
+  if (confirmedFiles.has(key)) return Promise.resolve(true)
+  let check = pendingChecks.get(key)
+  if (!check) {
+    check = new Promise<boolean>((resolve) => {
+      if (!batch.length) queueMicrotask(flushChecks)
+      batch.push({ threadId, path, resolve })
+    }).then((exists) => {
+      pendingChecks.delete(key)
+      if (exists) confirmedFiles.add(key)
+      return exists
+    })
+    pendingChecks.set(key, check)
+  }
+  return check
+}
+
+/** Inline code naming a project file opens it like a link; anything else stays plain code. */
+function CodePath({ path, card, children }: { path: string; card: boolean; children?: ReactNode }) {
+  const files = useContext(FileLinkContext)
+  const threadId = files?.threadId
+  const [exists, setExists] = useState(() => !!threadId && confirmedFiles.has(`${threadId}\n${path}`))
+  useEffect(() => {
+    if (!threadId) return
+    let live = true
+    void fileExists(threadId, path).then((found) => live && setExists(found))
+    return () => { live = false }
+  }, [threadId, path])
+  const code = <code>{children}</code>
+  if (!files || !exists) return code
+  return card ? <FileCard files={files} path={path} /> : <InlineFileLink files={files} path={path}>{code}</InlineFileLink>
+}
+
 function Link({ href, card, children }: { href?: string; card: boolean; children?: ReactNode }) {
   const files = useContext(FileLinkContext)
   const path = localPath(href)
@@ -271,6 +328,11 @@ const components: Components = {
       {children}
     </Link>
   ),
+  code: ({ node, className, children }) => {
+    const path = node?.properties?.dataFilePath
+    if (typeof path === 'string') return <CodePath path={path} card={node?.properties?.dataFileCard === true}>{children}</CodePath>
+    return <code className={className}>{children}</code>
+  },
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   table: ({ children }) => (
     <div className="table-wrap">
