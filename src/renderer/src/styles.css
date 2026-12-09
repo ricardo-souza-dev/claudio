@@ -612,6 +612,62 @@ button:disabled {
 .repo-worktree-icon {
   color: var(--ink-3);
 }
+.repo-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.repo-toolbar > .repo-filter {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.repo-pull-all {
+  margin-left: auto;
+  padding: 7px;
+  color: var(--ink-3);
+}
+.repo-pull-all:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.repo-pull-all:disabled:hover {
+  background: transparent;
+  color: var(--ink-3);
+}
+.pull-all-note {
+  margin-bottom: 8px;
+  padding: 6px 4px 6px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.pull-all-note.failed {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--rule));
+}
+.pull-all-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.pull-all-head p {
+  flex: 1;
+  margin: 3px 0 0;
+}
+.pull-all-note ul {
+  margin: 4px 0 2px;
+  padding: 0 6px 0 14px;
+  overflow-wrap: anywhere;
+}
+.pull-all-note li + li {
+  margin-top: 3px;
+}
+.pull-all-note strong {
+  font-weight: 600;
+  color: var(--ink);
+}
 /* Light at rest, like a row of the list; the border shows while typing. */
 .repo-filter {
   display: flex;

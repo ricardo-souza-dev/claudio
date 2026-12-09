@@ -1799,6 +1799,21 @@ test('a project with several repositories: each one with its own branch and comm
   inRepo(colleague, 'push', '-q')
   await syncWeb.click()
   await expect(webBlock.locator('.commit-subject').first()).toHaveText('Do colega')
+
+  // One button pulls every repository that follows a remote; api has none, so it isn't counted.
+  await writeFile(path.join(colleague, 'colega.txt'), 'de novo\n')
+  inRepo(colleague, 'commit', '-q', '-am', 'Do colega de novo')
+  inRepo(colleague, 'push', '-q')
+  const pullAll = panel.getByRole('button', { name: 'Pull em todos os repositórios' })
+  await expect(pullAll).toHaveAttribute('title', 'Pull em 1 repositório que acompanha uma branch remota')
+  await pullAll.click()
+  const pullNote = panel.getByRole('status', { name: 'Resultado do pull em todos' })
+  await expect(pullNote).toHaveText('1 repositório atualizado.')
+  expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Do colega de novo')
+  await pullAll.click()
+  await expect(pullNote).toHaveText('1 já estava em dia.')
+  await pullNote.getByRole('button', { name: 'Fechar resultado do pull' }).click()
+  await expect(pullNote).toHaveCount(0)
   await rm(colleague, { recursive: true, force: true }).catch(() => undefined)
   await rm(webRemote, { recursive: true, force: true }).catch(() => undefined)
 

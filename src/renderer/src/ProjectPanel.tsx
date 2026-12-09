@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { ActivityTab } from './ActivityTab'
@@ -1258,6 +1258,57 @@ function cleanLabel(groups: RepoGroup[]): string {
   return `${repos} e ${worktrees === 1 ? '1 worktree' : `${worktrees} worktrees`} sem alterações`
 }
 
+/** Pulls at a time: enough to be quick, few enough not to flood the remote or the credential manager. */
+const PULL_ALL_AT_ONCE = 4
+
+/** What "Pull em todos" did, repository by repository. */
+interface PullAllReport {
+  updated: string[]
+  current: number
+  /** Not pulled, on purpose: what Git would refuse, or what needs a choice by the person. */
+  skipped: { name: string; reason: string }[]
+  failed: { name: string; reason: string }[]
+}
+
+/** Has a branch that follows a remote one, and no reapply waiting: a fast-forward can bring commits. */
+const canPull = (status: GitStatus | undefined): boolean => !!status && status.upstream !== null && status.branch !== null && !status.reapply
+
+const repoCount = (count: number): string => (count === 1 ? '1 repositório' : `${count} repositórios`)
+
+function pullAllSummary(report: PullAllReport): string {
+  const parts: string[] = []
+  if (report.updated.length > 0) parts.push(`${repoCount(report.updated.length)} ${report.updated.length === 1 ? 'atualizado' : 'atualizados'}`)
+  if (report.current > 0) parts.push(`${report.current === 1 ? '1 já estava' : `${report.current} já estavam`} em dia`)
+  if (report.skipped.length > 0) parts.push(`${report.skipped.length === 1 ? '1 ficou' : `${report.skipped.length} ficaram`} de fora`)
+  if (report.failed.length > 0) parts.push(`${report.failed.length === 1 ? '1 falhou' : `${report.failed.length} falharam`}`)
+  if (parts.length === 0) return 'Nenhum repositório para atualizar.'
+  const last = parts.pop()
+  return `${parts.length > 0 ? `${parts.join(', ')} e ${last}` : last}.`
+}
+
+function PullAllNote({ report, onClose }: { report: PullAllReport; onClose(): void }) {
+  const problems = [...report.skipped, ...report.failed]
+  return (
+    <div className={`pull-all-note${report.failed.length > 0 ? ' failed' : ''}`} role="status" aria-label="Resultado do pull em todos">
+      <div className="pull-all-head">
+        <p>{pullAllSummary(report)}</p>
+        <button className="icon-button" aria-label="Fechar resultado do pull" title="Fechar" onClick={onClose}>
+          <X size={12} />
+        </button>
+      </div>
+      {problems.length > 0 && (
+        <ul>
+          {problems.map((problem, index) => (
+            <li key={`${index}-${problem.name}`}>
+              <strong>{problem.name}</strong>: {problem.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function groupRepos(repos: RepoRef[]): RepoGroup[] {
   const owners = new Set(repos.filter((repo) => !repo.worktreeOf).map((repo) => repo.path))
   const groups = new Map<string, RepoGroup>()
@@ -1510,11 +1561,18 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   // Once a repository showed up with work, or was opened from a submodule, it stays in place:
   // committing there must not fold it away from under the person.
   const pinned = useRef(new Set<string>())
+  const [pullingAll, setPullingAll] = useState(false)
+  const [pullReport, setPullReport] = useState<PullAllReport | null>(null)
+  // A pull that finishes after the project changed reports to nobody.
+  const pullRound = useRef(0)
   useEffect(() => {
     pinned.current = new Set()
     setShowClean(false)
     setFilter('')
     setJump(null)
+    pullRound.current++
+    setPullingAll(false)
+    setPullReport(null)
   }, [threadId, workspace])
   for (const repo of repos) if (needsAttention(statuses[repo.path])) pinned.current.add(repo.path)
   const jumpTo = useCallback((path: string): boolean => {
@@ -1548,6 +1606,51 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   const activeTab = hasGit || tab !== 'git' ? tab : 'files'
   const changes = repos.reduce((sum, repo) => sum + (statuses[repo.path]?.files.length ?? 0), 0)
   const missing = found?.uninitializedSubmodules ?? []
+  const pullable = repos.filter((repo) => canPull(statuses[repo.path]))
+
+  /**
+   * Fetches each repository and fast-forwards those behind. What a fast-forward can't do alone
+   * (commits on both sides, local changes in the way) is left for the repository's own sync.
+   */
+  const pullAll = async (): Promise<void> => {
+    const round = ++pullRound.current
+    const queue = [...pullable]
+    const report: PullAllReport = { updated: [], current: 0, skipped: [], failed: [] }
+    setPullingAll(true)
+    setPullReport(null)
+    const step = async (repo: RepoRef): Promise<void> => {
+      const fetched = await api.project.act(threadId, repo.path, { type: 'fetch' })
+      if (round === pullRound.current) reportStatus(repo.path, fetched)
+      if (fetched.behind === 0) {
+        report.current++
+        return
+      }
+      if (fetched.ahead > 0) {
+        report.skipped.push({ name: repo.name, reason: `divergiu de ${fetched.upstream}: ${fetched.behind === 1 ? '1 commit novo' : `${fetched.behind} commits novos`} no remoto e ${commitCount(fetched.ahead)} aqui. Escolha entre merge e rebase no terminal.` })
+        return
+      }
+      if (fetched.overlap?.length) {
+        const summary = overlapSummary(fetched)
+        report.skipped.push({ name: repo.name, reason: `${summary.charAt(0).toLowerCase()}${summary.slice(1)}. Sincronize por ele para guardar e reaplicar.` })
+        return
+      }
+      const pulled = await api.project.act(threadId, repo.path, { type: 'pull' })
+      if (round === pullRound.current) reportStatus(repo.path, pulled)
+      report.updated.push(repo.name)
+    }
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const repo = queue.shift()
+        if (!repo) return
+        await step(repo).catch((error) => report.failed.push({ name: repo.name, reason: describeGitProblem(remoteErrorMessage(error)).lead }))
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(PULL_ALL_AT_ONCE, queue.length) }, worker))
+    if (round !== pullRound.current) return
+    setPullReport(report)
+    setPullingAll(false)
+    void refresh()
+  }
 
   const initialize = async (action: 'init' | 'init-submodules'): Promise<void> => {
     setProblem(null)
@@ -1625,25 +1728,39 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           </div>
         )}
         {problem && <ProblemNote message={problem} />}
-        {activeTab === 'git' && repos.length >= FILTER_FROM && (
-          <label className="repo-filter">
-          <Search size={13} aria-hidden />
-          <input
-            type="search"
-            aria-label="Filtrar repositórios"
-            placeholder={worktreeCount > 0 ? `Filtrar ${groups.length} repositórios e ${worktreeCount} worktrees` : `Filtrar ${repos.length} repositórios`}
-            spellCheck={false}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && filter) {
-                event.stopPropagation()
-                setFilter('')
-              }
-            }}
-          />
-          </label>
+        {activeTab === 'git' && repos.length > 1 && (
+          <div className="repo-toolbar">
+            {repos.length >= FILTER_FROM && (
+              <label className="repo-filter">
+              <Search size={13} aria-hidden />
+              <input
+                type="search"
+                aria-label="Filtrar repositórios"
+                placeholder={worktreeCount > 0 ? `Filtrar ${groups.length} repositórios e ${worktreeCount} worktrees` : `Filtrar ${repos.length} repositórios`}
+                spellCheck={false}
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && filter) {
+                    event.stopPropagation()
+                    setFilter('')
+                  }
+                }}
+              />
+              </label>
+            )}
+            <button
+              className="icon-button repo-pull-all"
+              aria-label={pullingAll ? 'Fazendo pull em todos os repositórios' : 'Pull em todos os repositórios'}
+              title={pullable.length > 0 ? `Pull em ${repoCount(pullable.length)} que ${pullable.length === 1 ? 'acompanha' : 'acompanham'} uma branch remota` : 'Nenhum repositório acompanha uma branch remota'}
+              disabled={pullingAll || pullable.length === 0}
+              onClick={() => void pullAll()}
+            >
+              {pullingAll ? <Loader2 size={13} className="spin" aria-hidden /> : <ArrowDownToLine size={13} aria-hidden />}
+            </button>
+          </div>
         )}
+        {activeTab === 'git' && pullReport && <PullAllNote report={pullReport} onClose={() => setPullReport(null)} />}
         {activeTab === 'git' && (
           <RepoJumpContext.Provider value={jumpTo}>
             {ordered.flatMap((repo) => {
