@@ -7112,3 +7112,7 @@ label.skill-head { cursor: pointer; }
 .skill-git-icon { flex: none; color: var(--ink-3); }
 .skill-git input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 400 12.5px var(--mono); color: var(--ink); }
 .skill-add > .result { margin: 10px 0 0; }
+.skill-filter { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--bg); font-size: 12.5px; color: var(--ink); outline: 0; }
+.skill-filter:focus { border-color: var(--thread); box-shadow: 0 0 0 3px var(--thread-soft); }
+.skill-inspection .provider-list { max-height: 460px; overflow-y: auto; }
+.skill-catalogs { gap: 6px; margin-top: 12px; }

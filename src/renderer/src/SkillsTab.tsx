@@ -7,10 +7,21 @@ import { api } from './store'
 const GROUPS: { source: SkillSource; title: string; hint: string }[] = [
   { source: 'claudio', title: 'Instaladas no Claudio', hint: 'Valem em todos os projetos.' },
   { source: 'claude-code', title: 'Do Claude Code', hint: 'Lidas de ~/.claude/skills, sem copiar: o que você instalar lá aparece aqui.' },
-  { source: 'project', title: 'Deste projeto', hint: 'Lidas de .claude/skills na pasta do projeto aberto.' }
+  { source: 'codex', title: 'Do Codex', hint: 'Lidas de ~/.agents/skills, onde o Codex guarda as suas, sem copiar.' },
+  { source: 'project', title: 'Deste projeto', hint: 'Lidas de .claude/skills e .agents/skills na pasta do projeto aberto.' }
 ]
 
-const SOURCE_NAMES: Record<SkillSource, string> = { claudio: 'Claudio', 'claude-code': 'Claude Code', project: 'projeto' }
+const SOURCE_NAMES: Record<SkillSource, string> = { claudio: 'Claudio', 'claude-code': 'Claude Code', codex: 'Codex', project: 'projeto' }
+
+/** Public catalogs whose layout the installer was checked against (2026-12-09). */
+const CATALOGS = [
+  { label: 'Skills da Anthropic', url: 'https://github.com/anthropics/skills.git' },
+  { label: 'Skills da OpenAI (Codex)', url: 'https://github.com/openai/skills.git' }
+]
+/** A source offering more than this starts with nothing chosen: each installed skill goes into every conversation's list. */
+const PRESELECT_UP_TO = 3
+/** A list longer than this gets a filter. */
+const FILTER_FROM = 8
 
 function count(files: number): string {
   return files === 1 ? '1 arquivo' : `${files} arquivos`
@@ -63,7 +74,10 @@ function SkillRow({ skill, onChanged }: { skill: SkillInfo; onChanged(): void })
 
 function Inspection({ inspection, onDone }: { inspection: SkillInspection; onDone(installed: string[] | null): void }) {
   const installable = inspection.skills.filter((skill) => !skill.problem)
-  const [chosen, setChosen] = useState(() => new Set(installable.map((skill) => skill.name)))
+  const [chosen, setChosen] = useState(() => new Set(installable.length <= PRESELECT_UP_TO ? installable.map((skill) => skill.name) : []))
+  const [filter, setFilter] = useState('')
+  const wanted = filter.trim().toLowerCase()
+  const shown = inspection.skills.filter((skill) => !wanted || `${skill.name} ${skill.description} ${skill.path}`.toLowerCase().includes(wanted))
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const toggle = (name: string, on: boolean): void => {
@@ -86,10 +100,14 @@ function Inspection({ inspection, onDone }: { inspection: SkillInspection; onDon
     <div className="skill-inspection" aria-label="Skills encontradas">
       <p className="hint">
         {inspection.skills.length === 1 ? 'Encontrada' : `${inspection.skills.length} encontradas`} em <code>{inspection.source}</code>. Leia o que cada uma pede antes de instalar.
+        {installable.length > PRESELECT_UP_TO && ' Marque só as que vai usar: cada skill instalada entra na lista de todas as conversas.'}
       </p>
+      {inspection.skills.length > FILTER_FROM && (
+        <input className="skill-filter" type="search" aria-label="Filtrar skills encontradas" placeholder="Filtrar por nome, descrição ou pasta" value={filter} onChange={(event) => setFilter(event.target.value)} />
+      )}
       <div className="provider-list">
-        {inspection.skills.map((skill) => (
-          <div className="skill-row" key={skill.name}>
+        {shown.map((skill) => (
+          <div className="skill-row" key={`${skill.path}:${skill.name}`}>
             <label className="skill-head">
               <input type="checkbox" disabled={!!skill.problem} checked={!skill.problem && chosen.has(skill.name)} onChange={(event) => toggle(skill.name, event.target.checked)} aria-label={`Instalar ${skill.name}`} />
               <span className="provider-name">{skill.name}</span>
@@ -97,6 +115,7 @@ function Inspection({ inspection, onDone }: { inspection: SkillInspection; onDon
                 {skill.scripts && <span className="skill-tag">scripts</span>}
                 {skill.replaces && <span className="skill-tag warn">substitui a instalada</span>}
                 {skill.files > 0 && <span className="skill-meta">{count(skill.files)}</span>}
+                {skill.path && <span className="skill-meta" title="Pasta na origem">{skill.path}</span>}
               </span>
             </label>
             <p className="skill-description">{skill.description || 'Sem descrição.'}</p>
@@ -174,7 +193,7 @@ export function SkillsTab({ threadId }: { threadId: string | null }) {
       {skills !== null && skills.length === 0 && (
         <div className="settings-empty">
           <span className="cost-card-icon"><GraduationCap size={16} aria-hidden /></span>
-          <span><strong>Nenhuma skill encontrada</strong><small>Instale uma abaixo. As que você já usa no Claude Code, em ~/.claude/skills, aparecem aqui sozinhas.</small></span>
+          <span><strong>Nenhuma skill encontrada</strong><small>Instale uma abaixo. As que você já usa no Claude Code (~/.claude/skills) e no Codex (~/.agents/skills) aparecem aqui sozinhas.</small></span>
         </div>
       )}
       {skills !== null && skills.length > 0 && groups.map((group) => (
@@ -196,7 +215,7 @@ export function SkillsTab({ threadId }: { threadId: string | null }) {
           <span className="cost-card-icon"><Plus size={16} aria-hidden /></span>
           <div>
             <h3>Instalar skill</h3>
-            <p className="hint">De uma pasta com <code>SKILL.md</code>, de um arquivo <code>.zip</code> ou <code>.skill</code> (o formato que o claude.ai baixa) ou de um repositório Git com várias skills, como o github.com/anthropics/skills. Você escolhe quais instalar.</p>
+            <p className="hint">Skills do Claude e do Codex usam o mesmo formato. Instale de uma pasta com <code>SKILL.md</code>, de um arquivo <code>.zip</code> ou <code>.skill</code> (o formato que o claude.ai baixa) ou de um repositório Git com várias skills. Você escolhe quais instalar.</p>
           </div>
         </div>
         {inspection ? (
@@ -206,6 +225,13 @@ export function SkillsTab({ threadId }: { threadId: string | null }) {
             <div className="row-actions">
               <button className="button" disabled={busy} onClick={() => void inspect({ kind: 'folder' })}><FolderOpen size={14} aria-hidden /> Escolher pasta</button>
               <button className="button" disabled={busy} onClick={() => void inspect({ kind: 'zip' })}><FileArchive size={14} aria-hidden /> Escolher .zip ou .skill</button>
+            </div>
+            <div className="preset-row skill-catalogs" role="group" aria-label="Catálogos de skills">
+              {CATALOGS.map((catalog) => (
+                <button className="chip" key={catalog.url} title={catalog.url} disabled={busy} onClick={() => { setUrl(catalog.url); void inspect({ kind: 'git', url: catalog.url }) }}>
+                  {catalog.label}
+                </button>
+              ))}
             </div>
             <form
               className="skill-git"

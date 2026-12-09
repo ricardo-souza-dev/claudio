@@ -60,7 +60,7 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Botões Sim e Não sob a resposta que termina com uma pergunta de sim ou não
 - Card "Crie o design system do projeto" na conversa nova, para projetos com interface ou vazios (ADR 0004)
 - Chaves e segredos do MCP criptografados com `safeStorage`
-- Skills (Agent Skills) para qualquer modelo: lidas do Claudio, de `~/.claude/skills` e de `.claude/skills` do projeto, instaladas por pasta, `.zip`/`.skill` ou Git com prévia do `SKILL.md`, e carregadas pela ferramenta `use_skill` (ADR 0007)
+- Skills (Agent Skills) do Claude e do Codex para qualquer modelo: lidas do Claudio, de `~/.claude/skills`, de `~/.agents/skills` e de `.claude/skills` e `.agents/skills` do projeto, com atalhos para os catálogos da Anthropic e da OpenAI, instaladas por pasta, `.zip`/`.skill` ou Git com prévia do `SKILL.md`, e carregadas pela ferramenta `use_skill` (ADR 0007)
 
 ## O que foi verificado
 
@@ -120,7 +120,11 @@ Ficaram de fora modelos antigos ou pequenos (StarCoder2, Gemma 3, Nemotron 3 Nan
 
 **Atalhos de MCP, de onde vieram (não testados):** os de Chrome baixariam pacotes via `npx`; nomes e opções vêm de pesquisa, e `--autoConnect` do Chrome DevTools só tem fontes de terceiros. Os de Claude Code e Codex (`claude mcp serve` e `codex mcp-server`) vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
 
-**Skills, verificado em Linux (container de nuvem, 2026-12-09, versão 1.3.2 mais as skills):** `npm run typecheck` sem erros. `npm test`: 461 passaram e 22 foram pulados (PowerShell); os 20 de `tests/skills.test.ts` cobrem a leitura do `SKILL.md`, a ordem entre as origens, ligar e desligar, instalar de pasta, `.skill` e repositório Git local (`file://`), o zip que tenta gravar fora da pasta, `use_skill` presa à pasta da skill e o Runner listando as skills e rodando `use_skill` no modo Plano. `npm run test:e2e` com `xvfb-run`: 51 passaram e 1 foi pulado (só roda no Windows) na primeira suíte completa; na segunda, 50 passaram e falhou `welcome: the thread starts at the mark` (ver falhas intermitentes). O e2e novo instala uma skill pela tela, desliga uma do Claude Code e confere o prompt e o resultado que chegam ao modelo simulado. **Não verificado:** um modelo real decidindo chamar `use_skill`, skills do repositório da Anthropic instaladas pela tela e o diálogo de arquivo no Windows e no macOS.
+**Skills, verificado em Linux (container de nuvem, 2026-12-09, versão 1.3.2 mais as skills):** `npm run typecheck` sem erros. `npm test`: 461 passaram e 22 foram pulados (PowerShell); os 20 de `tests/skills.test.ts` cobrem a leitura do `SKILL.md`, a ordem entre as origens, ligar e desligar, instalar de pasta, `.skill` e repositório Git local (`file://`), o zip que tenta gravar fora da pasta, `use_skill` presa à pasta da skill e o Runner listando as skills e rodando `use_skill` no modo Plano. `npm run test:e2e` com `xvfb-run`: 51 passaram e 1 foi pulado (só roda no Windows) na primeira suíte completa; na segunda, 50 passaram e falhou `welcome: the thread starts at the mark` (ver falhas intermitentes). O e2e novo instala uma skill pela tela, desliga uma do Claude Code e confere o prompt e o resultado que chegam ao modelo simulado. **Não verificado:** um modelo real decidindo chamar `use_skill` e o diálogo de arquivo no Windows e no macOS.
+
+**Skills no Windows (CI do GitHub, 2026-12-09):** a execução 48429465202 (commit `d427ae1`) falhou num teste de `tests/skills.test.ts` que comparava a lista de uma pasta sem ordenar, e o Windows devolve outra ordem. O teste passou a ordenar a lista; os outros 490 testes de unidade passaram.
+
+**Skills do Codex e catálogos reais (Linux, 2026-12-09):** os repositórios `github.com/anthropics/skills` e `github.com/openai/skills` foram clonados e lidos pelo Claudio: as 20 skills da Anthropic e 43 das 44 da OpenAI ficaram instaláveis (a que sobra, `openai-docs`, aparece em duas pastas do repositório). Pela tela do app, os atalhos dos dois catálogos clonaram do GitHub, as listas chegaram sem nada marcado, o filtro achou `playwright` e `pdf`, e as duas foram instaladas com todos os arquivos. Os testes de unidade cobrem `~/.agents/skills`, `.agents/skills` do projeto e o `agents/openai.yaml` com `allow_implicit_invocation: false`.
 
 ## Falhas intermitentes em aberto
 

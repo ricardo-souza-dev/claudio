@@ -605,7 +605,7 @@ async function start(): Promise<void> {
   handle('skills.discard', (id: string) => skills.discard(String(id)))
   handle('skills.remove', (name: string) => skills.remove(String(name)))
   handle('skills.setEnabled', async (source: SkillSource, name: string, enabled: boolean) => {
-    if (!['claudio', 'claude-code', 'project'].includes(source)) throw new Error('Origem de skill inválida.')
+    if (!['claudio', 'claude-code', 'codex', 'project'].includes(source)) throw new Error('Origem de skill inválida.')
     const key = skillKey(source, String(name))
     const off = (settings.prefs().disabledSkills ?? []).filter((entry) => entry !== key)
     await settings.setPrefs({ disabledSkills: enabled ? off : [...off, key] })

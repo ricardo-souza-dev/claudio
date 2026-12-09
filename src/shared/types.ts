@@ -560,8 +560,11 @@ export interface Preferences {
   disabledSkills?: string[]
 }
 
-/** Where a skill lives: installed in Claudio, the person's Claude Code skills (~/.claude/skills) or the project's (.claude/skills). */
-export type SkillSource = 'claudio' | 'claude-code' | 'project'
+/**
+ * Where a skill lives: installed in Claudio, the person's Claude Code skills (~/.claude/skills),
+ * their Codex skills (~/.agents/skills) or the project's (.claude/skills and .agents/skills).
+ */
+export type SkillSource = 'claudio' | 'claude-code' | 'codex' | 'project'
 
 /** A skill (a folder with a SKILL.md) as Ajustes shows it. */
 export interface SkillInfo {
@@ -571,7 +574,10 @@ export interface SkillInfo {
   /** Absolute path of its folder. */
   dir: string
   enabled: boolean
-  /** Only loaded when the person asks for it (`disable-model-invocation`): models don't see it listed. */
+  /**
+   * Only loaded when the person asks for it (`disable-model-invocation` in Claude Code,
+   * `policy.allow_implicit_invocation: false` in Codex's agents/openai.yaml): models don't see it listed.
+   */
   userOnly: boolean
   /** Files besides SKILL.md. */
   files: number
@@ -586,6 +592,8 @@ export interface SkillInfo {
 /** A skill a folder, zip or repository offers, before it is installed. */
 export interface SkillCandidate {
   name: string
+  /** Its folder inside the source, such as skills/.curated/pdf; empty when the source is the skill itself. */
+  path: string
   description: string
   files: number
   scripts: boolean

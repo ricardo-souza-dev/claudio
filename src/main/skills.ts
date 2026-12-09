@@ -106,6 +106,18 @@ export function parseSkillFile(raw: string, folder: string): ParsedSkill {
   return parsed
 }
 
+/**
+ * Codex keeps per-skill settings in agents/openai.yaml. `policy.allow_implicit_invocation: false`
+ * means the model only uses the skill when the person names it, like Claude Code's
+ * `disable-model-invocation: true`.
+ */
+export async function codexImplicitAllowed(dir: string): Promise<boolean> {
+  const raw = await readFile(path.join(dir, 'agents', 'openai.yaml'), 'utf8').catch(() => null)
+  if (!raw) return true
+  const policy = /^policy:[ \t]*\n((?:[ \t]+.*(?:\n|$)|[ \t]*\n)*)/m.exec(raw.replace(/\r\n?/g, '\n'))
+  return !(policy && /^[ \t]+allow_implicit_invocation:[ \t]*["']?false["']?[ \t]*(#.*)?$/m.test(policy[1]))
+}
+
 async function skillFileIn(dir: string): Promise<string | null> {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
   const found = entries.find((entry) => entry.isFile() && entry.name.toLowerCase() === SKILL_FILE.toLowerCase())
@@ -146,7 +158,9 @@ async function skillsUnder(root: string, source: SkillSource): Promise<(ParsedSk
     if (!file) continue
     const raw = await readFile(file, 'utf8').catch(() => null)
     if (raw === null) continue
-    found.push({ ...parseSkillFile(raw, entry.name), source, dir })
+    const parsed = parseSkillFile(raw, entry.name)
+    if (!parsed.userOnly && !(await codexImplicitAllowed(dir))) parsed.userOnly = true
+    found.push({ ...parsed, source, dir })
   }
   return found
 }
@@ -269,8 +283,9 @@ interface Staged {
 
 /**
  * Where skills come from, in the order a name is looked up: those installed in Claudio, the
- * person's Claude Code skills (~/.claude/skills) and the project's (.claude/skills). The first
- * with a name wins, as in Claude Code, where personal skills win over the project's.
+ * person's Claude Code skills (~/.claude/skills) and Codex skills (~/.agents/skills), then the
+ * project's (.claude/skills and .agents/skills). The first with a name wins, as in Claude Code,
+ * where personal skills win over the project's.
  */
 export class SkillLibrary {
   private readonly staged = new Map<string, Staged>()
@@ -278,14 +293,25 @@ export class SkillLibrary {
   constructor(
     private readonly installedDir: string,
     private readonly disabled: () => string[],
-    private readonly personalDir: string | null = path.join(homedir(), '.claude', 'skills')
+    /** The person's home folder, where Claude Code and Codex keep their skills. Null reads neither. */
+    private readonly home: string | null = homedir()
   ) {}
 
   private roots(workspace: string | null): { source: SkillSource; dir: string }[] {
     return [
       { source: 'claudio', dir: this.installedDir },
-      ...(this.personalDir ? [{ source: 'claude-code' as const, dir: this.personalDir }] : []),
-      ...(workspace ? [{ source: 'project' as const, dir: path.join(workspace, '.claude', 'skills') }] : [])
+      ...(this.home
+        ? [
+            { source: 'claude-code' as const, dir: path.join(this.home, '.claude', 'skills') },
+            { source: 'codex' as const, dir: path.join(this.home, '.agents', 'skills') }
+          ]
+        : []),
+      ...(workspace
+        ? [
+            { source: 'project' as const, dir: path.join(workspace, '.claude', 'skills') },
+            { source: 'project' as const, dir: path.join(workspace, '.agents', 'skills') }
+          ]
+        : [])
     ]
   }
 
@@ -361,6 +387,7 @@ export class SkillLibrary {
         const { total, scripts } = await skillFiles(dir, 0)
         candidates.push({
           dir,
+          path: path.relative(root, dir).split(path.sep).join('/'),
           name: parsed.name,
           description: parsed.description,
           files: total,

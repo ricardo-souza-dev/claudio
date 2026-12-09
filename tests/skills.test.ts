@@ -8,7 +8,7 @@ import type { Thread } from '../src/shared/types'
 import { buildSystemPrompt, MAX_SKILL_LISTING_CHARS, skillsSection } from '../src/main/agent/context'
 import { Runner } from '../src/main/agent/runner'
 import { createAdapter } from '../src/main/providers/catalog'
-import { extractZip, findSkillFolders, frontmatterFields, parseSkillFile, SkillLibrary, skillKey } from '../src/main/skills'
+import { codexImplicitAllowed, extractZip, findSkillFolders, frontmatterFields, parseSkillFile, SkillLibrary, skillKey } from '../src/main/skills'
 import { SKILL_TOOL, skillTools } from '../src/main/tools/skill-tools'
 import { startMockLlm, type MockLlm } from './fixtures/mock-llm'
 import { makeZip } from './fixtures/zip'
@@ -31,12 +31,20 @@ async function writeSkill(dir: string, text: string, extra: Record<string, strin
   }
 }
 
-/** A library over three folders under the test root, like the app's installed, ~/.claude and project ones. */
+/** A library over folders under the test root, like the app's installed, home (~/.claude, ~/.agents) and project ones. */
 function library(disabled: string[] = []) {
   const installed = path.join(root, 'installed')
-  const personal = path.join(root, 'home', '.claude', 'skills')
+  const home = path.join(root, 'home')
   const workspace = path.join(root, 'project')
-  return { lib: new SkillLibrary(installed, () => disabled, personal), installed, personal, workspace, projectSkills: path.join(workspace, '.claude', 'skills') }
+  return {
+    lib: new SkillLibrary(installed, () => disabled, home),
+    installed,
+    personal: path.join(home, '.claude', 'skills'),
+    codex: path.join(home, '.agents', 'skills'),
+    workspace,
+    projectSkills: path.join(workspace, '.claude', 'skills'),
+    projectAgents: path.join(workspace, '.agents', 'skills')
+  }
 }
 
 describe('SKILL.md', () => {
@@ -116,6 +124,41 @@ describe('onde as skills ficam', () => {
     expect((await lib.available(null)).map((skill) => skill.name)).toEqual(['pdf', 'docx'])
   })
 
+  it('reads Codex skills from ~/.agents/skills and the project\'s .agents/skills, after Claude Code\'s', async () => {
+    const { lib, personal, codex, projectSkills, projectAgents, workspace } = library()
+    await writeSkill(path.join(personal, 'figma'), skillMd('figma', 'Figma do Claude Code.'))
+    await writeSkill(path.join(codex, 'figma'), skillMd('figma', 'Figma do Codex.'))
+    await writeSkill(path.join(codex, 'linear'), skillMd('linear', 'Issues no Linear.'), { 'agents/openai.yaml': 'interface:\n  display_name: "Linear"\n' })
+    await writeSkill(path.join(projectSkills, 'release'), skillMd('release', 'Release do .claude.'))
+    await writeSkill(path.join(projectAgents, 'release'), skillMd('release', 'Release do .agents.'))
+    await writeSkill(path.join(projectAgents, 'migrar'), skillMd('migrar', 'Migra o banco.'))
+    const all = await lib.list(workspace)
+    expect(all.map((skill) => [skill.source, skill.name, skill.shadowedBy ?? null])).toEqual([
+      ['claude-code', 'figma', null],
+      ['codex', 'figma', 'claude-code'],
+      ['codex', 'linear', null],
+      ['project', 'release', null],
+      ['project', 'migrar', null],
+      ['project', 'release', 'project']
+    ])
+    expect(all.find((skill) => skill.description === 'Release do .agents.')?.dir).toBe(path.join(projectAgents, 'release'))
+    expect((await lib.available(workspace)).map((skill) => skill.description)).toEqual(['Figma do Claude Code.', 'Issues no Linear.', 'Release do .claude.', 'Migra o banco.'])
+  })
+
+  it('honors Codex\'s agents/openai.yaml: no implicit use means only when the person asks', async () => {
+    const { lib, codex } = library()
+    await writeSkill(path.join(codex, 'deploy'), skillMd('deploy', 'Publica.'), { 'agents/openai.yaml': 'interface:\n  display_name: "Deploy"\npolicy:\n  allow_implicit_invocation: false\n' })
+    await writeSkill(path.join(codex, 'apps'), skillMd('apps', 'Apps.'), { 'agents/openai.yaml': 'policy:\r\n  allow_implicit_invocation: true\r\n' })
+    // The key elsewhere in the file is not the policy.
+    await writeSkill(path.join(codex, 'outra'), skillMd('outra', 'Outra.'), { 'agents/openai.yaml': 'interface:\n  allow_implicit_invocation: false\n' })
+    expect((await lib.list(null)).map((skill) => [skill.name, skill.userOnly])).toEqual([
+      ['apps', false],
+      ['deploy', true],
+      ['outra', false]
+    ])
+    expect(await codexImplicitAllowed(path.join(root, 'nao-existe'))).toBe(true)
+  })
+
   it('leaves out skills turned off, which then let the next one of the same name through', async () => {
     const { installed, personal } = library()
     await writeSkill(path.join(installed, 'pdf'), skillMd('pdf', 'PDF do Claudio.'))
@@ -159,10 +202,10 @@ describe('instalar', () => {
 
     const inspection = await lib.inspect({ kind: 'folder', path: source })
     expect(inspection.source).toBe(source)
-    expect(inspection.skills.map((skill) => [skill.name, skill.scripts, skill.replaces])).toEqual([
-      ['interna', false, false],
-      ['pdf', true, false],
-      ['xlsx', false, false]
+    expect(inspection.skills.map((skill) => [skill.name, skill.path, skill.scripts, skill.replaces])).toEqual([
+      ['interna', '.claude/skills/interna', false, false],
+      ['pdf', 'skills/pdf', true, false],
+      ['xlsx', 'skills/xlsx', false, false]
     ])
     expect(inspection.skills[1].preview).toContain('description: PDF.')
 
@@ -170,7 +213,7 @@ describe('instalar', () => {
     expect((await readdir(installed)).sort()).toEqual(['pdf', 'xlsx'])
     expect(await readFile(path.join(installed, 'pdf', 'scripts', 'fill.py'), 'utf8')).toBe('print(1)')
     // Dependency folders are not copied.
-    expect(await readdir(path.join(installed, 'pdf'))).toEqual(['SKILL.md', 'scripts'])
+    expect((await readdir(path.join(installed, 'pdf'))).sort()).toEqual(['SKILL.md', 'scripts'])
     // The inspection ends with the installation.
     await expect(lib.install(inspection.id, ['interna'])).rejects.toThrow(/expirou/)
   })

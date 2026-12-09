@@ -1,24 +1,27 @@
 # ADR 0007: Skills (Agent Skills) para qualquer modelo
 
-Status: aceito e implementado (2026-12-09). Testado com o servidor simulado e com skills escritas nos testes; nenhum modelo real usou uma skill ainda.
+Status: aceito e implementado (2026-12-09). Testado com o servidor simulado, com skills escritas nos testes e com os catálogos públicos da Anthropic e da OpenAI instalados pela tela; nenhum modelo real usou uma skill ainda.
 
 ## Contexto
 
-Skills são o formato aberto de Agent Skills (agentskills.io), que o Claude Code, o claude.ai e a API da Anthropic usam: uma pasta com um `SKILL.md` (um cabeçalho YAML com `name` e `description`, e as instruções em Markdown) e, se precisar, scripts, referências e modelos de arquivo. A especificação manda carregar em três níveis: só o nome e a descrição de todas as skills no começo, o `SKILL.md` inteiro quando a tarefa pede, e os outros arquivos só quando forem necessários.
+Skills são o formato aberto de Agent Skills (agentskills.io), que o Claude Code, o claude.ai, a API da Anthropic e o Codex da OpenAI usam: uma pasta com um `SKILL.md` (um cabeçalho YAML com `name` e `description`, e as instruções em Markdown) e, se precisar, scripts, referências e modelos de arquivo. A especificação manda carregar em três níveis: só o nome e a descrição de todas as skills no começo, o `SKILL.md` inteiro quando a tarefa pede, e os outros arquivos só quando forem necessários.
 
-A pessoa pediu para instalar no Claudio "qualquer skill do Claude". Como o Claudio reúne vários fornecedores, a skill precisa servir a qualquer modelo, não só aos da Anthropic.
+A pessoa pediu para instalar no Claudio "qualquer skill do Claude" e depois também as do Codex. Os dois seguem o mesmo padrão; muda só onde guardam as skills. Como o Claudio reúne vários fornecedores, a skill precisa servir a qualquer modelo.
+
+O que o Codex documenta (learn.chatgpt.com/docs/build-skills, lido em 2026-12-09; parte do texto veio de um resumo da página): skills em `~/.agents/skills` e em `.agents/skills` do diretório atual até a raiz do repositório, mais `/etc/codex/skills` e as que vêm com ele. Um `agents/openai.yaml` opcional guarda ajustes do Codex, entre eles `policy.allow_implicit_invocation`.
 
 ## Decisão
 
 ### De onde vêm (`SkillLibrary`, `src/main/skills.ts`)
 
-Três origens, consultadas nesta ordem. A primeira com um nome vence, e as outras aparecem em Ajustes como "não usada":
+Quatro origens, consultadas nesta ordem. A primeira com um nome vence, e as outras aparecem em Ajustes como "não usada":
 
 1. **Instaladas no Claudio:** `skills/<nome>/` na pasta de dados. Valem em todos os projetos.
 2. **Do Claude Code:** `~/.claude/skills/<nome>/`, lidas no lugar, sem copiar. Quem já usa skills no Claude Code não precisa instalar nada, e o que muda lá muda aqui. Uma pasta que é link para outra é seguida, porque é comum ligar skills de um repositório.
-3. **Do projeto:** `.claude/skills/<nome>/` na pasta do projeto, como no Claude Code. Têm a mesma confiança que o `CLAUDE.md` do projeto.
+3. **Do Codex:** `~/.agents/skills/<nome>/`, também no lugar.
+4. **Do projeto:** `.claude/skills/<nome>/` e depois `.agents/skills/<nome>/` na raiz do projeto. Têm a mesma confiança que o `CLAUDE.md` do projeto. O Claudio abre sempre a raiz do repositório, então não procura nas subpastas.
 
-A ordem entre as duas últimas segue o Claude Code, em que as pessoais vencem as do projeto. Uma skill desligada continua ocupando o nome: desligar uma não troca por outra sem a pessoa ver.
+A ordem entre as pessoais e as do projeto segue o Claude Code, em que as pessoais vencem. O Codex não escolhe entre skills de mesmo nome (mostra as duas), mas o Claudio precisa de um nome por skill para `use_skill`. Ficam de fora `/etc/codex/skills` (administração do Codex) e as skills que vêm com o Codex, que não têm pasta documentada. Uma skill desligada continua ocupando o nome: desligar uma não troca por outra sem a pessoa ver.
 
 ### Como o `SKILL.md` é lido
 
@@ -26,7 +29,8 @@ A ordem entre as duas últimas segue o Claude Code, em que as pessoais vencem as
 
 - **Tolerante como o Claude Code:** sem `name`, vale o nome da pasta; sem `description`, o primeiro parágrafo do texto.
 - **Recusado para os modelos** (aparece em Ajustes com o motivo): nome que não serve como nome de pasta (só letras, números, `_` e `-`, até 64) ou nenhuma descrição.
-- `disable-model-invocation: true` (campo do Claude Code): a skill não é listada para o modelo, mas `use_skill` a carrega quando a pessoa pede pelo nome.
+- `disable-model-invocation: true` (campo do Claude Code) e `policy.allow_implicit_invocation: false` no `agents/openai.yaml` do Codex (`codexImplicitAllowed`): a skill não é listada para o modelo, mas `use_skill` a carrega quando a pessoa pede pelo nome. O resto do `openai.yaml` (nome de exibição, ícones, dependências de MCP) não é usado.
+- Desligar uma skill no Codex (`config.toml`) não a desliga aqui: o Claudio tem o próprio botão.
 
 ### Como chegam aos modelos
 
@@ -39,6 +43,8 @@ A ordem entre as duas últimas segue o Claude Code, em que as pessoais vencem as
 ### Instalar (Ajustes → Skills)
 
 - **Origens:** uma pasta, um `.zip` ou `.skill` (o formato que o claude.ai baixa) ou um repositório Git (`cloneRepository` com `--depth 1`, com as mesmas regras de endereço do clone de projeto). Pasta e arquivo vêm do diálogo do sistema: a tela só diz o tipo, nunca o caminho.
+- **Atalhos para os catálogos públicos:** `github.com/anthropics/skills` (skills em `skills/<nome>`) e `github.com/openai/skills` (`skills/.curated/<nome>` e `skills/.system/<nome>`). Os dois foram clonados e lidos em 2026-12-09: as 20 da Anthropic e 43 das 44 da OpenAI passaram; a que sobra, `openai-docs`, aparece em `.curated` e em `.system`, e só a primeira pode ser instalada.
+- **Escolher com cuidado:** uma origem com até 3 skills chega com todas marcadas; com mais, nenhuma, porque cada skill instalada entra na lista de todas as conversas. A partir de 9 skills aparece um filtro por nome, descrição e pasta, e cada skill mostra a pasta de onde veio.
 - **Prévia antes de copiar:** `inspect` procura `SKILL.md` até quatro níveis abaixo (sem entrar em `.git`, `node_modules` e parecidos, e sem seguir links) e mostra cada skill encontrada: descrição, número de arquivos, se traz scripts, se substitui uma instalada e o `SKILL.md` inteiro. A pessoa escolhe quais instalar. Clone e zip ficam numa pasta temporária, apagada quando a prévia termina, com ou sem instalação.
 - **A cópia** ignora links, `.git` e pastas de dependências, e tem limite de 1000 arquivos e 50 MB. Uma skill de mesmo nome é substituída por troca de pasta, sem misturar arquivos antigos e novos.
 - **Zip sem dependência nova** (`extractZip`): aceita os métodos "guardado" e "deflate", que toda ferramenta de zip grava. Recusa entradas com caminho para fora da pasta (`..`, caminho absoluto, letra de unidade), protegidas por senha e ZIP64. Ignora links e o lixo do macOS (`__MACOSX`, `.DS_Store`).
@@ -56,4 +62,5 @@ A ordem entre as duas últimas segue o Claude Code, em que as pessoais vencem as
 - Skills do Claude Code passam a valer para GPT, Gemini, NVIDIA e qualquer outro modelo conectado.
 - Muitas skills da Anthropic contam com o ambiente de execução dela (Python e bibliotecas já instalados). No Claudio os scripts rodam no computador da pessoa, então as dependências precisam estar instaladas aí.
 - Modelos menores podem não chamar `use_skill` quando deveriam. A descrição bem escrita continua sendo o que decide.
-- **Não verificado:** nenhum modelo real chamou `use_skill`, e nenhuma skill do repositório da Anthropic foi instalada pela tela. O instalador foi testado com pastas, zips e um repositório Git local criados nos testes.
+- **Verificado em 2026-12-09:** pela tela do app, os atalhos clonaram os dois catálogos do GitHub, e `playwright` (OpenAI) e `pdf` (Anthropic) foram instaladas com todos os arquivos. Fora da tela, as 63 skills que passaram foram instaladas de uma vez, e `use_skill` carregou o `pdf` dos dois catálogos.
+- **Não verificado:** nenhum modelo real chamou `use_skill` nem rodou o script de uma skill. Também não foram verificadas skills instaladas pelo próprio Codex numa máquina real.

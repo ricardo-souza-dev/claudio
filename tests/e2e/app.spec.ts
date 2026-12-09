@@ -1495,6 +1495,9 @@ test('skills: Claude Code skills appear on their own, others install with a prev
   const skillMd = (name: string, description: string, body: string) => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`
   await mkdir(path.join(home, '.claude', 'skills', 'revisao'), { recursive: true })
   await writeFile(path.join(home, '.claude', 'skills', 'revisao', 'SKILL.md'), skillMd('revisao', 'Revisa diffs antes do commit.', 'Leia o diff inteiro.'))
+  // And one in ~/.agents/skills, where Codex keeps them: the same format.
+  await mkdir(path.join(home, '.agents', 'skills', 'linear'), { recursive: true })
+  await writeFile(path.join(home, '.agents', 'skills', 'linear', 'SKILL.md'), skillMd('linear', 'Gerencia issues no Linear.', 'Use a API do Linear.'))
   // A repository-like folder with one skill that brings a script.
   const source = await mkdtemp(path.join(tmpdir(), 'uni-e2e-skills-'))
   await mkdir(path.join(source, 'skills', 'changelog', 'scripts'), { recursive: true })
@@ -1514,7 +1517,10 @@ test('skills: Claude Code skills appear on their own, others install with a prev
   const fromClaudeCode = page.getByRole('region', { name: 'Do Claude Code' })
   await expect(fromClaudeCode.getByText('revisao', { exact: true })).toBeVisible()
   await expect(fromClaudeCode.getByText('Revisa diffs antes do commit.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Do Codex' }).getByText('linear', { exact: true })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Instaladas no Claudio' }).getByText('Nenhuma ainda.')).toBeVisible()
+  // The public catalogs are one click away (not clicked here: they live on GitHub).
+  await expect(page.getByRole('group', { name: 'Catálogos de skills' }).getByRole('button')).toHaveText(['Skills da Anthropic', 'Skills da OpenAI (Codex)'])
 
   // Installing shows what was found, the SKILL.md and a warning about scripts, before copying anything.
   await answerFolderDialog(app, source)
@@ -1550,6 +1556,7 @@ test('skills: Claude Code skills appear on their own, others install with a prev
   const system = llm.last('openai-chat')!.body.messages[0].content as string
   expect(system).toContain('- changelog: Escreve o CHANGELOG a partir dos commits.')
   expect(system).toContain('- deploy: Publica o projeto.')
+  expect(system).toContain('- linear: Gerencia issues no Linear.')
   expect(system).not.toContain('revisao')
   const result = JSON.stringify(llm.last('openai-chat')!.body.messages)
   expect(result).toContain('Passo 1: rode scripts/commits.py')

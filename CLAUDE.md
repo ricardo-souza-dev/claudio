@@ -161,9 +161,9 @@ Desenho em `docs/adr-0006-ciclo-do-github.md`. Tudo passa pelo `gh` (`GitHubServ
 
 Desenho em `docs/adr-0007-skills.md`.
 
-- `SkillLibrary` (`skills.ts`) lê skills nesta ordem, e a primeira de um nome vence: instaladas no Claudio (`skills/` nos dados), `~/.claude/skills` (no lugar) e `.claude/skills` do projeto. Desligadas: `prefs.disabledSkills`.
+- `SkillLibrary` (`skills.ts`) lê skills nesta ordem, e a primeira de um nome vence: instaladas no Claudio (`skills/` nos dados), `~/.claude/skills` e `~/.agents/skills` (Codex), no lugar, e no projeto `.claude/skills` e `.agents/skills`. Desligadas: `prefs.disabledSkills`.
 - O prompt lista só nome e descrição (`skillsSection`). `use_skill`, de leitura e sempre na lista, devolve `SKILL.md`, pasta e arquivos, sem sair dela. Scripts só por `run_command`.
-- Instalar (Ajustes → Skills) mostra o `SKILL.md` antes de copiar: pasta, `.zip`/`.skill` (`extractZip` recusa caminho para fora) ou Git (`--depth 1`). Caminhos vêm do diálogo do sistema.
+- Instalar (Ajustes → Skills) mostra o `SKILL.md` antes de copiar: pasta, `.zip`/`.skill` (`extractZip` recusa caminho para fora) ou Git. Caminhos vêm do diálogo do sistema.
 
 ### Terminais e atualizações
 
