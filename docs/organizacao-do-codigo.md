@@ -37,6 +37,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/main/agent/runner.ts` | Ciclo do agente e permissões em ação |
 | `src/main/agent/context.ts` | Prompt de sistema e arquivos de instrução do projeto |
 | `src/main/tools/builtin.ts` | Ferramentas de arquivo, busca, comando e lista de tarefas |
+| `src/shared/powershell.ts` | Tradução do bash que os modelos escrevem (`&&`, `||`, `/dev/null`, `\` no fim da linha) para o Windows PowerShell 5.1: script para comandos e processos (`translateForPowerShell`) e linhas curtas para o terminal (`translateForTerminal`) |
 | `src/main/tools/app-tools.ts` | Ferramentas do agente para processos e prévia (ADR 0005) |
 | `src/main/tools/github-tools.ts` | Ferramentas do agente para ler a CI e PRs e rascunhar comentários de revisão (ADR 0006) |
 | `src/main/tools/mcp.ts` | Cliente MCP, inclusive as imagens dos resultados (`mcpResult`) |

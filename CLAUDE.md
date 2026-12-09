@@ -159,6 +159,7 @@ Desenho em `docs/adr-0006-ciclo-do-github.md`. Tudo passa pelo `gh` (`GitHubServ
 
 ### Terminais e atualizações
 
+- **Comandos no Windows** rodam no Windows PowerShell 5.1, sem `&&` e `||`: `translateForPowerShell` (`shared/powershell.ts`) traduz o bash dos modelos (`&&`, `||`, `/dev/null`, `\` no fim da linha) fora de aspas, comentários e blocos, e o resto fica como está.
 - **Terminais são só da pessoa:** `TerminalService` não é ferramenta do agente. Blocos de comando de uma resposta terminada têm um botão que, **só no clique**, abre um terminal novo na pasta do projeto e executa o bloco (`isCommand` em `Markdown.tsx`; blocos com caracteres de controle não ganham botão). O ambiente do shell perde `*_API_KEY`, `*_AUTH_TOKEN`, `*_SECRET`, `ELECTRON_*` e `CLAUDIO_*`. O diretório inicial passa por `resolveInside`, o limite é de 16 sessões e elas acompanham a conversa: fecham quando o projeto muda.
 - **Atualização é por clique:** `autoDownload` e `autoInstallOnAppQuit` ficam desligados, pré-lançamentos e rascunhos não entram no canal, e a instalação é recusada enquanto qualquer agente trabalha, inclusive durante a gravação final da conversa.
 - **Release:** a tag precisa ser `v` + a versão estável do `package.json`. Iniciado à mão, o workflow cria a tag **só depois** de typecheck, testes e build passarem, e só ele publica (campo **Publicar como**); a tag enviada à mão cria só o rascunho, e nenhum asset é sobrescrito. Detalhes e o que não foi verificado em `docs/distribuicao.md`.
@@ -177,11 +178,11 @@ Desenho em `docs/adr-0005-previa-do-app.md`.
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
 - O tempo da execução para enquanto uma aprovação ou pergunta espera a pessoa (`RunStatus` em `LivePanel.tsx`). As respostas não mostram mais a linha de tempo, tokens e custo: isso fica no medidor de contexto e em Gastos.
 - **Saída ao vivo de comandos:** `Tool.run` recebe `onOutput`, e o Runner junta os pedaços a cada 120 ms num evento `tool-output`. É só para a tela: não fica na conversa nem vai para modelos ou para o registro; o modelo recebe o resultado compactado no fim. A tela guarda os últimos 24 mil caracteres por chamada, zera a cada execução (ids podem se repetir) e mostra só na mensagem mais recente, sem abrir o grupo. `readableOutput` (`format.ts`) tira cores e aplica `\r` como um terminal.
-- Tokens exatos só chegam quando cada etapa termina. Durante a etapa, o contador é uma estimativa de 4 caracteres por token.
+- Durante uma etapa, os tokens são estimados em 4 caracteres por token; os exatos chegam no fim dela.
 - Mensagens na fila saem sozinhas quando a execução termina bem. Depois de erro ou interrupção, esperam por "Enviar agora".
 - **Botões Sim e Não** (`asksYesOrNo`, `yes-no.ts`): só sob a última mensagem, uma resposta terminada bem (`stop: 'end'`) cuja última frase pede sim ou não; frases que abrem com palavra interrogativa ("Qual…?") ficam de fora. É um palpite pelo texto, de propósito. O clique envia a palavra como mensagem digitada. Somem enquanto algo roda, depois de erro e com mensagem na fila, e não recebem foco, como o cartão de aprovação.
 - **Estado por conversa e notificações:** a barra lateral marca cada conversa: esperando você, trabalhando ou, se terminou com a conversa fechada, terminou ou parou com erro (`state.unseen`, limpo ao abrir). O evento `run` com `running: false` leva `outcome` (`completed`, `aborted`, `error`) nas execuções, não na compactação. `Notifier` só avisa com a janela **fora** de foco e `prefs.notifications` diferente de `false`. **A notificação leva o título da conversa e uma frase fixa, nunca conteúdo.** Interromper não notifica; o clique emite `open-thread`. **Não verificado:** o aviso nativo de cada sistema operacional.
-- O painel do projeto tem 360 px, com as abas numa linha própria abaixo do cabeçalho: ao lado dos controles da janela do Windows elas não cabem. Abaixo de 1100 px só abre quando pedido; até 980 px flutua sobre a conversa, cobre o botão que o abriu e por isso tem o próprio botão de fechar.
+- O painel do projeto tem 360 px e abas numa linha própria (ao lado dos controles da janela do Windows não cabem). Abaixo de 1100 px só abre quando pedido; até 980 px flutua sobre a conversa, com botão de fechar próprio.
 
 ## Convenções
 
@@ -200,7 +201,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **Anexos em APIs reais:** o envio foi provado até o pedido ao servidor simulado. A resposta real de um modelo a uma imagem ou PDF ainda falta.
 - **Mensagem de commit com um modelo real.**
 - **Força do modelo nas APIs reais:** em especial os níveis do Gemini.
-- **Atalhos de Chrome:** não testados, porque baixariam pacotes externos via `npx`. Nomes e opções vêm de pesquisa, e `--autoConnect` do Chrome DevTools só tem fontes de terceiros.
+- **Atalhos de Chrome:** não testados (baixariam pacotes via `npx`). Nomes e opções vêm de pesquisa; `--autoConnect` do Chrome DevTools só tem fontes de terceiros.
 - **Atalhos de Claude Code e Codex** (`claude mcp serve` e `codex mcp-server`): vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
 - **GitHub CLI real:** só a CI (`run list`, `run view --log-failed`), `pr diff` e a API de comentários rodaram contra o GitHub. Issues, `pr view`, criar PR e publicar revisão, só com o substituto. Nenhum modelo real revisou PR nem consertou a CI.
 - **Fetch, pull e push em um remoto de verdade:** os testes usam um repositório local como remoto, inclusive "Guardar, trazer e reaplicar".
@@ -209,7 +210,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **macOS:** o app nunca rodou nele. **Linux:** só os testes automáticos rodaram; não há instalador nem uso manual.
 - **Workflow de site, e atualizador entre versões instaladas:** o workflow de release já rodou no GitHub (histórico e causas das falhas em `docs/estado-do-projeto.md`), mas não conferi o de site nem a atualização de uma versão instalada para a seguinte. O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
-- **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. No Windows, só os testes automáticos da CI de release rodaram, sem uso manual.
+- **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. No Windows, só os testes da CI, sem uso manual.
 - **Cache com APIs reais:** `cache_write_tokens` da OpenAI, o sistema como mensagem `developer` e as medições de cache da aba Atividade só rodaram contra o servidor simulado, que não informa cache.
 
 ## O que falta

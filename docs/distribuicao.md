@@ -154,7 +154,7 @@ Antes da primeira distribuição pública:
 Para cada versão:
 
 1. Atualize a versão e o lockfile juntos, por exemplo: `npm version 0.1.1 --no-git-tag-version`.
-2. Revise as mudanças, execute as validações e faça o commit.
+2. Revise as mudanças, execute as validações e faça o commit. O workflow **Testes no Windows** (`testes.yml`) roda typecheck, testes e e2e no Windows a cada push de branch, sem publicar nada: confira que ele passou no commit antes de lançar, porque é no Windows que o instalador é feito e onde as falhas próprias do sistema aparecem.
 3. Com o commit no `main`, publique de um destes jeitos:
    - **Pelo GitHub (sem terminal):** **Actions → Instalador Windows → Run workflow**, na branch `main`. O workflow lê a versão do `package.json`, roda as validações e o build e **só então cria a tag `v` + versão**. Se a tag já existe em outro commit, ele para sem mover nada. O campo **Publicar como** escolhe o destino: `rascunho` (padrão; você confere e publica à mão), `pre-lancamento` (publica fora do canal do atualizador) ou `versao-normal` (publica e o app instalado passa a oferecê-la). A publicação (`scripts/publish-release.ps1`) só roda depois de o rascunho ter os três arquivos conferidos, exige um único rascunho com a tag, nunca altera uma release já publicada e escreve as notas com as mudanças desde a versão anterior. O envio de uma tag `v*` continua criando só o rascunho.
    - **Pelo terminal:** crie a tag que corresponda exatamente à versão (`git tag v0.1.1`) e envie ao GitHub com `git push origin v0.1.1`. O workflow roda ao receber a tag.
