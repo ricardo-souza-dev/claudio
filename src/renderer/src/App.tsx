@@ -601,8 +601,8 @@ export function App() {
           {!needsProject && (
             <div className="topbar-chips">
               {thread.archivedAt && (
-                <button className="context-chip action" title="Conversa arquivada. Enviar uma mensagem também a tira do arquivo." onClick={() => setArchived(summaryOf(thread), false)}>
-                  <ArchiveRestore size={12} aria-hidden /> Arquivada · Desarquivar
+                <button className="context-chip action" aria-label="Conversa arquivada: desarquivar" title="Conversa arquivada. Clique para desarquivar; enviar uma mensagem também a tira do arquivo." onClick={() => setArchived(summaryOf(thread), false)}>
+                  <ArchiveRestore size={12} aria-hidden /> Desarquivar
                 </button>
               )}
               {thread.contextFiles.length > 0 && (
