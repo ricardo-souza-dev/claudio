@@ -61,6 +61,11 @@ export interface ActivitySummary {
   costComplete: boolean
   /** The part of `cost` that paid for output, reasoning included. */
   outputCost: number
+  /**
+   * Reasoning tokens, and the output of the answers that reported them, so the share stays honest
+   * when some providers (Anthropic) don't split reasoning from the rest of the output.
+   */
+  reasoning: { tokens: number; output: number }
   cache: CacheSummary
 }
 
@@ -84,7 +89,7 @@ export function summarizeActivity(entries: ActivityEntry[], models: ModelInfo[])
   const byModel = new Map<string, ModelActivity>()
   const changed = new Set<string>()
   const summary: ActivitySummary = {
-    runs: 0, turns: 0, compactions: 0, cost: 0, costComplete: true, outputCost: 0,
+    runs: 0, turns: 0, compactions: 0, cost: 0, costComplete: true, outputCost: 0, reasoning: { tokens: 0, output: 0 },
     tools: { total: 0, errors: 0, byDecision, byTool: [] }, files: { changed: 0, reverted: 0 }, models: [],
     cache: { read: 0, input: 0, lost: 0, byCause: { model: 0, compact: 0, pause: 0, other: 0 }, tokens: 0, extraCost: 0 }
   }
@@ -97,6 +102,10 @@ export function summarizeActivity(entries: ActivityEntry[], models: ModelInfo[])
       row.input += usage.input
       row.output += usage.output
       row.cached += usage.cached ?? 0
+      if (usage.reasoning !== undefined) {
+        summary.reasoning.tokens += usage.reasoning
+        summary.reasoning.output += usage.output
+      }
       const price = prices.get(key)
       if (price && row.cost !== null) {
         row.cost += usageCost(usage, price)

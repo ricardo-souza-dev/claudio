@@ -366,7 +366,7 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
     },
     {
       name: 'read_file',
-      description: `Read a text file in the working folder. Returns up to ${DEFAULT_READ_LINES} lines by default, or ${MAX_READ_LINES} when limit is provided; use offset and limit for more.`,
+      description: `Read a text file in the working folder. Returns up to ${DEFAULT_READ_LINES} lines by default, or ${MAX_READ_LINES} when limit is provided; use offset and limit for more. Every line read stays in the conversation and is paid again on each later request, so when you need only part of a large file, find it with search first and read just that range.`,
       schema: {
         type: 'object',
         properties: {
@@ -414,7 +414,7 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
     },
     {
       name: 'search',
-      description: 'Search file contents with a regular expression. Skips dependency folders, binaries and files that usually hold secrets.',
+      description: 'Search file contents with a regular expression. Skips dependency folders, binaries and files that usually hold secrets. Each result is path:line: text, so read_file with offset can open just the part around it. Narrow broad searches with path or glob.',
       schema: {
         type: 'object',
         properties: {

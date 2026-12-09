@@ -659,6 +659,7 @@ export function App() {
               profile={prefs.performanceProfile ?? (prefs.economyMode ? 'economy' : 'balanced')}
               onProfileChange={(performanceProfile) => void store.setPrefs({ performanceProfile, economyMode: performanceProfile === 'economy' })}
               effort={prefs.effort}
+              inConversation={inConversation !== null}
               permission={prefs.permissionMode}
               running={running}
               asking={(state.questions[thread.id]?.length ?? 0) + (state.approvals[thread.id]?.length ?? 0) > 0}

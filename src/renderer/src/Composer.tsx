@@ -39,6 +39,8 @@ interface ComposerProps {
   profile: 'economy' | 'balanced' | 'performance'
   onProfileChange(profile: 'economy' | 'balanced' | 'performance'): void
   effort: Effort | null
+  /** The conversation already has answers, so a different effort loses the prompt cache once. */
+  inConversation?: boolean
   permission: PermissionMode
   running: boolean
   /** The run waits on a question or a permission, answered in the card above. */
@@ -234,7 +236,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         {auto && <ProfilePicker value={props.profile} onChange={props.onProfileChange} />}
 
         {efforts.length > 0 && (
-          <EffortPicker value={effort} levels={efforts} onChange={props.onEffortChange} />
+          <EffortPicker value={effort} levels={efforts} cached={props.inConversation} onChange={props.onEffortChange} />
         )}
 
         {hasTools && (

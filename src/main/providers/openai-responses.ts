@@ -123,11 +123,13 @@ export function buildResponsesRequest(request: CompletionRequest, official: bool
 /** Tokens written to the cache are billed above plain input from GPT-5.6 on, so they are counted apart. */
 export function usageOf(usage: ResponseUsage): Usage {
   const details = usage.input_tokens_details as Partial<ResponseUsage.InputTokensDetails> | undefined
+  const output = usage.output_tokens_details as Partial<ResponseUsage.OutputTokensDetails> | undefined
   return {
     input: usage.input_tokens,
     output: usage.output_tokens,
     cached: details?.cached_tokens,
-    cacheWrite: details?.cache_write_tokens || undefined
+    cacheWrite: details?.cache_write_tokens || undefined,
+    reasoning: output?.reasoning_tokens
   }
 }
 

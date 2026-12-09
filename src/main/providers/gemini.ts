@@ -196,7 +196,8 @@ export function createGeminiAdapter(connection: ProviderConnection): ProviderAda
         usage = {
           input: chunk.usageMetadata.promptTokenCount ?? 0,
           output: (chunk.usageMetadata.candidatesTokenCount ?? 0) + (chunk.usageMetadata.thoughtsTokenCount ?? 0),
-          cached: chunk.usageMetadata.cachedContentTokenCount
+          cached: chunk.usageMetadata.cachedContentTokenCount,
+          reasoning: chunk.usageMetadata.thoughtsTokenCount
         }
       }
       const candidate = chunk.candidates?.[0]

@@ -3829,6 +3829,7 @@ button.chip:hover {
 .effort-menu > button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 30px; padding: 5px 8px; border-radius: 7px; text-align: left; }
 .effort-menu > button:hover, .effort-menu > button:focus-visible { background: var(--bg-hover); }
 .effort-menu > button svg { color: var(--thread); }
+.effort-note { margin: 4px 0 0; padding: 7px 8px 3px; border-top: 1px solid var(--rule); font: 400 12px/16px var(--sans); color: var(--ink-2); }
 
 .permission-picker {
   position: relative;
@@ -5805,9 +5806,10 @@ button.chip:hover {
   --activity-bar: color-mix(in srgb, var(--ink) 8%, transparent);
   --activity-edge: inset 0 1px 0 color-mix(in srgb, white 4%, transparent);
   --activity-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --activity-fill: linear-gradient(90deg, color-mix(in srgb, var(--thread) 50%, transparent), var(--thread));
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 16px;
   padding: 2px 0 4px;
   font-size: 12.5px;
   line-height: 1.5;
@@ -5825,7 +5827,7 @@ button.chip:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
 }
 .activity-section-head h3,
 .activity-hero-head h3 {
@@ -5868,64 +5870,86 @@ button.chip:hover {
 .activity-hero {
   position: relative;
   overflow: hidden;
-  padding: 13px 14px 14px;
-  border: 1px solid color-mix(in srgb, var(--thread) 24%, var(--activity-line));
+  padding: 11px 13px 12px;
+  border: 1px solid color-mix(in srgb, var(--thread) 22%, var(--activity-line));
   border-radius: 12px;
   background:
-    radial-gradient(130% 100% at 100% 0%, color-mix(in srgb, var(--thread) 16%, transparent), transparent 55%),
+    radial-gradient(110% 120% at 100% 0%, color-mix(in srgb, var(--thread) 17%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ink) 3%, transparent), transparent 45%),
     var(--activity-card);
   box-shadow:
     var(--activity-edge),
-    0 10px 26px -16px color-mix(in srgb, var(--thread) 50%, transparent);
+    0 12px 28px -20px color-mix(in srgb, var(--thread) 60%, transparent);
+}
+/* A thin light along the top edge, brightest where the glow is. */
+.activity-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 10%, color-mix(in srgb, var(--thread) 55%, transparent) 75%, transparent);
+  pointer-events: none;
 }
 .activity-hero-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 .activity-hero-head h3 {
   flex: 1;
 }
 .activity-hero-icon {
   display: inline-flex;
-  padding: 4px;
-  border-radius: 7px;
+  padding: 3px;
+  border-radius: 6px;
   background: var(--thread-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thread) 22%, transparent);
   color: var(--thread);
 }
 .activity-hero-value {
-  margin-top: 10px;
-  font-size: 28px;
+  margin-top: 6px;
+  font-size: 25px;
   font-weight: 600;
   line-height: 1.1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 .activity-hero-unit {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: 0;
   color: var(--ink-3);
 }
+/* One line per meter: label, bar, share. The bars line up because the rows share columns. */
 .activity-meters {
   display: grid;
-  gap: 10px;
-  margin-top: 14px;
-  padding-top: 12px;
+  grid-template-columns: auto minmax(32px, 1fr) auto;
+  align-items: center;
+  gap: 7px 10px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid var(--activity-line);
 }
 .activity-meter {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 5px 10px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
 }
 .activity-meter dt {
+  grid-column: 1;
+  grid-row: 1;
+  white-space: nowrap;
+  font-size: 11.5px;
   color: var(--ink-2);
 }
 .activity-meter dd {
-  font-size: 12px;
+  grid-column: 3;
+  grid-row: 1;
+  text-align: right;
+  white-space: nowrap;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
@@ -5934,10 +5958,10 @@ button.chip:hover {
   color: var(--ink);
 }
 .activity-meter .activity-track {
-  grid-column: 1 / -1;
+  grid-column: 2;
 }
 .activity-track {
-  height: 5px;
+  height: 4px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--activity-bar);
@@ -5946,13 +5970,14 @@ button.chip:hover {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--thread) 55%, transparent), var(--thread));
+  background: var(--activity-fill);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--thread) 45%, transparent);
 }
 .activity-callout {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
-  padding: 9px 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
   border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
   border-radius: 8px;
   background: var(--warn-soft);
@@ -5987,45 +6012,43 @@ button.chip:hover {
   border: 1px solid var(--activity-line);
   border-radius: 10px;
   background: var(--activity-line);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--activity-edge), 0 1px 2px rgba(0, 0, 0, 0.06);
 }
+/* Label on the left, the number on the right; a note sits under the label. */
 .activity-stat {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
   min-width: 0;
-  padding: 10px 12px 11px;
+  padding: 7px 11px;
   background: var(--activity-card);
 }
-/* An odd one out fills the last row, as a single line. */
+/* An odd one out fills the last row. */
 .activity-stat:last-child:nth-child(odd) {
   grid-column: 1 / -1;
-  flex-direction: row;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
 }
+/* Wraps rather than cuts off when the panel is narrow. */
 .activity-stat dt {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  grid-column: 1;
+  grid-row: 1;
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--ink-3);
 }
 .activity-stat-value {
-  margin-top: 3px;
-  font-size: 20px;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 14.5px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-.activity-stat:last-child:nth-child(odd) .activity-stat-value {
-  margin-top: 0;
-  font-size: 15px;
-}
 .activity-stat.zero .activity-stat-value {
   color: var(--ink-3);
+  font-weight: 500;
 }
 .activity-stat.tone-bad {
   background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--activity-card);
@@ -6034,8 +6057,10 @@ button.chip:hover {
   color: var(--danger);
 }
 .activity-stat-note {
-  margin-top: 1px;
-  font-size: 11px;
+  grid-column: 1;
+  grid-row: 2;
+  font-size: 10.5px;
+  line-height: 1.3;
   color: var(--ink-3);
 }
 .activity-stat-note.tone-warn {
@@ -6048,7 +6073,7 @@ button.chip:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 12px;
-  padding: 10px 12px 11px;
+  padding: 8px 11px 9px;
 }
 .activity-models li + li {
   border-top: 1px solid var(--activity-line);
@@ -6076,7 +6101,7 @@ button.chip:hover {
 }
 .activity-model-meta {
   margin-top: 1px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
 }
@@ -6085,8 +6110,8 @@ button.chip:hover {
 }
 .activity-model-bar {
   grid-column: 1 / -1;
-  height: 4px;
-  margin-top: 9px;
+  height: 3px;
+  margin-top: 7px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--activity-bar);
@@ -6095,7 +6120,7 @@ button.chip:hover {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--thread) 55%, transparent), var(--thread));
+  background: var(--activity-fill);
 }
 
 /* Tools: who decided, then how often each one ran */
@@ -6120,13 +6145,13 @@ button.chip:hover {
   --tint: var(--warn);
 }
 .activity-decisions {
-  padding: 12px 12px 11px;
+  padding: 10px 11px 9px;
   border-bottom: 1px solid var(--activity-line);
 }
 .activity-decision-bar {
   display: flex;
   gap: 2px;
-  height: 6px;
+  height: 4px;
   overflow: hidden;
   border-radius: 999px;
 }
@@ -6142,9 +6167,9 @@ button.chip:hover {
 .activity-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 9px;
-  font-size: 11.5px;
+  gap: 3px 12px;
+  margin-top: 7px;
+  font-size: 11px;
   color: var(--ink-3);
 }
 .activity-legend li {
@@ -6158,56 +6183,68 @@ button.chip:hover {
   color: var(--ink);
 }
 .activity-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--tint);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tint) 18%, transparent);
 }
 .activity-tools {
-  padding: 4px 12px 8px;
-}
-/* Name and count, with a bar under them as long as the share of the busiest tool. */
-.activity-tools li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 4px 10px;
-  padding: 6px 0 4px;
+  gap: 2px;
+  padding: 5px;
+}
+/* One line each: the bar fills the row behind the name and count, as long as the share of
+   the busiest tool. */
+.activity-tools li {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 7px;
+  border-radius: 6px;
   font-size: 12px;
+  transition: background-color 0.12s ease;
+}
+.activity-tools li:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 .activity-tool-name {
-  grid-column: 1;
-  grid-row: 1;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-family: var(--mono);
   font-size: 11.5px;
+  /* Tall enough that overflow: hidden keeps the underscores. */
+  line-height: 18px;
   color: var(--ink);
 }
 .activity-tool-server {
   color: var(--ink-3);
 }
 .activity-tool-count {
-  grid-column: 2;
-  grid-row: 1;
+  flex: none;
+  font-size: 11.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--ink-2);
+  color: var(--ink);
 }
 .activity-tool-bar {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  height: 3px;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--activity-bar);
+  border-radius: inherit;
 }
 .activity-tool-bar > span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--thread) 70%, var(--activity-card));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--thread) 6%, transparent), color-mix(in srgb, var(--thread) 17%, transparent));
+  box-shadow: inset -2px 0 0 color-mix(in srgb, var(--thread) 65%, transparent);
 }
 
 /* Timeline */

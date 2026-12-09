@@ -152,7 +152,8 @@ export function createChatAdapter(connection: ProviderConnection): ProviderAdapt
             usage = {
               input: chunk.usage.prompt_tokens,
               output: chunk.usage.completion_tokens,
-              cached: chunk.usage.prompt_tokens_details?.cached_tokens
+              cached: chunk.usage.prompt_tokens_details?.cached_tokens,
+              reasoning: chunk.usage.completion_tokens_details?.reasoning_tokens
             }
           }
           const choice = chunk.choices?.[0]

@@ -297,9 +297,12 @@ export function ActivityTab({ threadId, running, refreshKey, models }: Props) {
         <p className="activity-hero-value">
           <Amount text={formatEstimatedUsd(summary.cost)} />
         </p>
-        {(summary.cost > 0 || cache.read > 0) && (
+        {(summary.cost > 0 || cache.read > 0 || summary.reasoning.output > 0) && (
           <dl className="activity-meters">
             {summary.cost > 0 && <Meter label="Custo da saída" title="Inclui o raciocínio do modelo" part={summary.outputCost} whole={summary.cost} suffix="do total" />}
+            {summary.reasoning.output > 0 && (
+              <Meter label="Raciocínio" title="Tokens que o modelo usou para pensar, cobrados como saída. Uma força menor costuma reduzir esta parte. Só entram provedores que informam esse número." part={summary.reasoning.tokens} whole={summary.reasoning.output} suffix="da saída" />
+            )}
             {cache.read > 0 && <Meter label="Lido do cache" part={cache.read} whole={cache.input} suffix="da entrada" />}
           </dl>
         )}

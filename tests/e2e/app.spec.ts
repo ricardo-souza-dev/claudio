@@ -2948,6 +2948,9 @@ test('terminal and project panels stay side by side and toggle independently', a
   const project = page.getByRole('complementary', { name: /^Projeto / })
   const terminal = page.getByRole('complementary', { name: 'Terminais do projeto' })
   await page.getByRole('tab', { name: 'Arquivos', exact: true }).click()
+  // Chosen before the repositories are known, Files stays chosen once the Git tab shows up.
+  await expect(project.getByRole('tab', { name: /^Git/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Arquivos', exact: true })).toHaveAttribute('aria-selected', 'true')
   await page.getByLabel('Filtrar arquivos', { exact: true }).fill('keep-filter')
   await page.getByRole('button', { name: 'Abrir painel de terminais', exact: true }).click()
   await expect(terminal.getByRole('tab')).toHaveCount(1)

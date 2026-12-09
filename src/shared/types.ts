@@ -79,6 +79,8 @@ export interface Usage {
   cached?: number
   /** Prompt tokens written to the cache. Counted inside `input`, and dearer than plain input on Anthropic and on OpenAI from GPT-5.6. */
   cacheWrite?: number
+  /** Output tokens the model spent reasoning, counted inside `output`, when the provider reports them. */
+  reasoning?: number
 }
 
 export type StopReason = 'end' | 'tool_use' | 'length' | 'refusal' | 'aborted' | 'error'

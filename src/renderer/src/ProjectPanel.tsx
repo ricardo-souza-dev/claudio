@@ -1644,7 +1644,12 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   const body = useRef<HTMLDivElement>(null)
   const scrolls = useRef<Partial<Record<typeof tab, number>>>({})
   const switchTab = (next: typeof tab): void => {
-    if (next === activeTab) return
+    // Files shows in place of Git until the repositories are known: clicking it there must still
+    // stick, or the panel jumps to Git when they arrive.
+    if (next === activeTab) {
+      setTab(next)
+      return
+    }
     scrolls.current[activeTab] = body.current?.scrollTop ?? 0
     // A jump already happened: coming back must not scroll to it again.
     setJump(null)

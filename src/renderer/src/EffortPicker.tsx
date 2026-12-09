@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Effort } from '../../shared/types'
 import { EFFORT_LABELS } from './format'
 
-export function EffortPicker({ value, levels, onChange }: { value: Effort | null; levels: readonly Effort[]; onChange(value: Effort | null): void }) {
+/** `cached`: the conversation already has answers, so changing the level makes the next one rebuild the prompt cache. */
+export function EffortPicker({ value, levels, cached = false, onChange }: { value: Effort | null; levels: readonly Effort[]; cached?: boolean; onChange(value: Effort | null): void }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -48,6 +49,7 @@ export function EffortPicker({ value, levels, onChange }: { value: Effort | null
         {options.map((option) => <button key={option.value ?? 'default'} type="button" role="menuitemradio" aria-checked={value === option.value} onClick={() => choose(option.value)}>
           <span>{option.label}</span>{value === option.value && <Check size={16} aria-hidden />}
         </button>)}
+        {cached && <p className="effort-note">Mudar no meio da conversa faz a próxima resposta enviar tudo de novo sem cache. Vale mais escolher no começo.</p>}
       </div>}
     </div>
   )
