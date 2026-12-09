@@ -262,9 +262,9 @@ export function SpendingTab({ models, prefs, onPrefs }: { models: ModelInfo[]; p
               <tbody>
                 {tasks.top.map((item, index) => (
                   <tr key={item.task.id}>
-                    <th scope="row" title={`${item.task.title}: ${item.task.text}`}>
+                    <th scope="row" title={item.task.deleted ? 'Conversa apagada: dela ficaram só a data e o custo' : `${item.task.title}: ${item.task.text}`}>
                       <span className="spend-rank" aria-hidden>{index + 1}</span>
-                      <span className="spend-name">{item.task.text || '(sem texto)'}</span>
+                      <span className={`spend-name${item.task.deleted ? ' spend-deleted' : ''}`}>{item.task.deleted ? 'Conversa apagada' : item.task.text || '(sem texto)'}</span>
                       <span className="spend-share wide" aria-hidden><span style={{ width: `${share(item.cost, maxTask)}%` }} /></span>
                     </th>
                     <td className="spend-muted">{item.responses} resp.</td>

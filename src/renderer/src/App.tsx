@@ -1,7 +1,7 @@
-import { ChevronRight, Folder, FolderOpen, GitBranch, Monitor, MonitorPlay, Moon, PanelLeftOpen, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronRight, Folder, FolderOpen, GitBranch, Monitor, MonitorPlay, Moon, PanelLeftOpen, PanelRight, Pencil, Plus, Settings as SettingsIcon, Sun, Terminal as TerminalIcon, Trash2, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-model'
-import { isAppMessage, modelKey, NEW_THREAD_TITLE, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
+import { isAppMessage, modelKey, NEW_THREAD_TITLE, summaryOf, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { chooseCut } from '../../shared/compaction'
 import { translateForTerminal } from '../../shared/powershell'
 import { promptCacheOf, summarizeUsage } from '../../shared/usage'
@@ -53,8 +53,8 @@ interface ProjectGroup {
 function groupByProject(summaries: ThreadSummary[]): ProjectGroup[] {
   const groups = new Map<string | null, ProjectGroup>()
   for (const summary of summaries) {
-    // A conversation still waiting for its project has nothing to show yet.
-    if (summary.workspace === null && summary.title === NEW_THREAD_TITLE) continue
+    // A conversation still waiting for its project has nothing to show yet. Archived ones have their own section.
+    if ((summary.workspace === null && summary.title === NEW_THREAD_TITLE) || summary.archived) continue
     const group = groups.get(summary.workspace) ?? { workspace: summary.workspace, threads: [] }
     group.threads.push(summary)
     groups.set(summary.workspace, group)
@@ -182,6 +182,12 @@ export function App() {
   const [compactError, setCompactError] = useState<string | null>(null)
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string | null>>(() => new Set())
   const projectGroupsId = useId()
+  // Archived conversations stay folded away until asked for, or until one of them is opened.
+  const [archivedOpen, setArchivedOpen] = useState(false)
+  const archivedId = useId()
+  useEffect(() => {
+    if (thread?.archivedAt) setArchivedOpen(true)
+  }, [thread?.id, thread?.archivedAt])
   // Switching to or creating a conversation reveals it, without preventing manual collapse.
   useEffect(() => {
     const workspace = thread?.workspace
@@ -212,6 +218,11 @@ export function App() {
     thread?.model ?? prefs.lastModel ?? (firstModel ? { provider: firstModel.provider, id: firstModel.id } : null)
 
   const groups = useMemo(() => groupByProject(state.summaries), [state.summaries])
+  const archived = useMemo(() => state.summaries.filter((summary) => summary.archived), [state.summaries])
+  // Once the section empties it closes, so it comes back folded.
+  useEffect(() => {
+    if (archived.length === 0) setArchivedOpen(false)
+  }, [archived.length])
   const recentProjects = useMemo(() => groups.flatMap((group) => (group.workspace ? [group.workspace] : [])), [groups])
 
   // With little room the panel would cover the message box, so there it only opens on request.
@@ -410,6 +421,41 @@ export function App() {
   const othersNeedYou = compactSidebar && state.summaries.some((summary) =>
     summary.id !== thread.id && ((state.approvals[summary.id]?.length ?? 0) + (state.questions[summary.id]?.length ?? 0) > 0 || state.unseen[summary.id] !== undefined))
 
+  const setArchived = (summary: ThreadSummary, value: boolean): void => {
+    setConfirmingDelete(null)
+    store.archiveThread(summary.id, value, thread.id, model, thread.workspace).catch((error: unknown) => window.alert(remoteErrorMessage(error)))
+  }
+  const openTitle = (summary: ThreadSummary): string => (summary.archived && summary.workspace ? `${summary.title} · ${folderName(summary.workspace)}` : summary.title)
+  const threadOpen = (summary: ThreadSummary) => (
+    <button className="thread-open" title={openTitle(summary)} onClick={() => void store.openThread(summary.id)} onDoubleClick={summary.archived ? undefined : () => setEditingTitle({ id: summary.id, value: summary.title })} aria-current={summary.id === thread.id}>
+      <ThreadStatus waiting={(state.approvals[summary.id]?.length ?? 0) + (state.questions[summary.id]?.length ?? 0) > 0} running={Boolean(state.running[summary.id])} unseen={state.unseen[summary.id]} />
+      <span className="thread-title">{summary.title}</span>
+    </button>
+  )
+  // Two clicks, and moving away cancels. What the conversation cost stays in Gastos.
+  const deleteButton = (summary: ThreadSummary) =>
+    confirmingDelete === summary.id ? (
+      <button
+        className="thread-delete confirming"
+        aria-label={`Confirmar: apagar “${summary.title}” para sempre`}
+        title="Apaga a conversa e o registro de atividade. O que ela custou continua em Ajustes → Custos."
+        onBlur={(event) => {
+          if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) setConfirmingDelete(null)
+        }}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          setConfirmingDelete(null)
+          void store.removeThread(summary.id, thread.id, model, thread.workspace)
+        }}
+      >
+        Apagar?
+      </button>
+    ) : (
+      <button className="thread-delete" aria-label={`Apagar “${summary.title}”`} title="Apagar" onClick={() => setConfirmingDelete(summary.id)}>
+        <Trash2 size={13} />
+      </button>
+    )
+
   return (
     <div ref={appRef} className={`app${showPanel ? ' with-panel' : ''}${showTerminals || showPreview ? ' with-terminal' : ''}${compactSidebar ? ' sidebar-compact' : ''}`}>
       <aside className={`sidebar${compactSidebar ? ' compact' : ''}`} aria-label="Navegação principal">
@@ -476,10 +522,7 @@ export function App() {
                 <div id={groupId} hidden={!open}>
                 {group.threads.map((summary) => (
                   <div key={summary.id} className={`thread-item${summary.id === thread.id ? ' active' : ''}`} onMouseLeave={() => setConfirmingDelete(null)}>
-                    <button className="thread-open" title={summary.title} onClick={() => void store.openThread(summary.id)} onDoubleClick={() => setEditingTitle({ id: summary.id, value: summary.title })} aria-current={summary.id === thread.id}>
-                      <ThreadStatus waiting={(state.approvals[summary.id]?.length ?? 0) + (state.questions[summary.id]?.length ?? 0) > 0} running={Boolean(state.running[summary.id])} unseen={state.unseen[summary.id]} />
-                      <span className="thread-title">{summary.title}</span>
-                    </button>
+                    {threadOpen(summary)}
                     {editingTitle?.id === summary.id ? (
                       <input className="thread-rename-input" aria-label="Título da conversa" maxLength={120} autoFocus
                         value={editingTitle.value}
@@ -495,32 +538,41 @@ export function App() {
                         <Pencil size={13} aria-hidden />
                       </button>
                     )}
-                    {confirmingDelete === summary.id ? (
-                      <button
-                        className="thread-delete confirming"
-                        aria-label={`Confirmar: apagar “${summary.title}” para sempre`}
-                        onBlur={(event) => {
-                          if (!event.currentTarget.parentElement?.contains(event.relatedTarget as Node | null)) setConfirmingDelete(null)
-                        }}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => {
-                          setConfirmingDelete(null)
-                          void store.removeThread(summary.id, thread.id, model, thread.workspace)
-                        }}
-                      >
-                        Apagar?
-                      </button>
-                    ) : (
-                      <button className="thread-delete" aria-label={`Apagar “${summary.title}”`} title="Apagar" onClick={() => setConfirmingDelete(summary.id)}>
-                        <Trash2 size={13} />
-                      </button>
-                    )}
+                    <button className="thread-archive" aria-label={`Arquivar “${summary.title}”`}
+                      title={state.running[summary.id] ? 'Pare a execução antes de arquivar' : 'Arquivar: sai da lista, e nada é apagado'}
+                      disabled={Boolean(state.running[summary.id])} onClick={() => setArchived(summary, true)}>
+                      <Archive size={13} aria-hidden />
+                    </button>
+                    {deleteButton(summary)}
                   </div>
                 ))}
                 </div>
               </div>
             )
           })}
+          {archived.length > 0 && (
+            <div className="sidebar-project sidebar-archived">
+              <div className="thread-group">
+                <button className="thread-group-toggle" aria-label="Conversas arquivadas" aria-expanded={archivedOpen} aria-controls={archivedId} onClick={() => setArchivedOpen(!archivedOpen)}>
+                  <ChevronRight size={12} className={`chevron${archivedOpen ? ' rotated' : ''}`} aria-hidden />
+                  <Archive size={13} aria-hidden />
+                  <span className="thread-group-name">Arquivadas</span>
+                  <span className="thread-group-count" aria-label={`${archived.length} ${archived.length === 1 ? 'conversa' : 'conversas'}`}>{archived.length}</span>
+                </button>
+              </div>
+              <div id={archivedId} hidden={!archivedOpen}>
+                {archived.map((summary) => (
+                  <div key={summary.id} className={`thread-item${summary.id === thread.id ? ' active' : ''}`} onMouseLeave={() => setConfirmingDelete(null)}>
+                    {threadOpen(summary)}
+                    <button className="thread-archive" aria-label={`Desarquivar “${summary.title}”`} title="Desarquivar: volta para o projeto" onClick={() => setArchived(summary, false)}>
+                      <ArchiveRestore size={13} aria-hidden />
+                    </button>
+                    {deleteButton(summary)}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </nav>
         <div className="sidebar-footer">
           <Updates compact />
@@ -548,6 +600,11 @@ export function App() {
           <div className="topbar-title">{needsProject ? 'Escolha um projeto' : thread.title}</div>
           {!needsProject && (
             <div className="topbar-chips">
+              {thread.archivedAt && (
+                <button className="context-chip action" title="Conversa arquivada. Enviar uma mensagem também a tira do arquivo." onClick={() => setArchived(summaryOf(thread), false)}>
+                  <ArchiveRestore size={12} aria-hidden /> Arquivada · Desarquivar
+                </button>
+              )}
               {thread.contextFiles.length > 0 && (
                 <span className="context-chip" title={`Instruções do projeto: ${thread.contextFiles.join(', ')}`}>
                   {thread.contextFiles.join(' · ')}

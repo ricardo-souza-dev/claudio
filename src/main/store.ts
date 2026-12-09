@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { SpendData, SpendRecord, SpendTask } from '../shared/spending'
-import { isAppMessage, modelKey, NEW_THREAD_TITLE, type ModelRef, type ModelSpeed, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary } from '../shared/types'
+import { isAppMessage, modelKey, NEW_THREAD_TITLE, summaryOf, type ModelRef, type ModelSpeed, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary, type Usage } from '../shared/types'
 import { PROVIDER_CATALOG } from './providers/catalog'
 import type { ProviderConnection } from './providers/types'
 import type { McpServerConfig } from './tools/mcp'
@@ -238,8 +238,54 @@ export class SettingsStore {
   }
 }
 
+/**
+ * What a deleted conversation leaves behind for Gastos: when each paid call happened, in which
+ * project, with which model and how many tokens. No text, title, tool input or result survives.
+ */
+interface DeletedSpend {
+  v: 1
+  threadId: string
+  workspace: string | null
+  deletedAt: number
+  tasks: { id: string; at: number }[]
+  records: { at: number; model?: ModelRef; usage: Usage; taskId: string | null }[]
+}
+
+/** Every paid model call of one conversation (compaction summaries included), and the requests they answer. */
+function spendOf(thread: Thread): SpendData {
+  const records: SpendRecord[] = []
+  const tasks: SpendTask[] = []
+  const base = { threadId: thread.id, workspace: thread.workspace }
+  let taskId: string | null = null
+  for (const message of thread.messages) {
+    // A failed check the app sent the model continues the task, it doesn't start one.
+    if (message.role === 'user' && !isAppMessage(message)) {
+      taskId = message.id
+      const text = message.parts.flatMap((part) => (part.type === 'text' && !part.appContext ? [part.text] : [])).join(' ').replace(/\s+/g, ' ').trim()
+      tasks.push({ id: message.id, threadId: thread.id, title: thread.title, text: text.slice(0, 160), at: message.createdAt })
+    } else if (message.role === 'assistant' && message.usage) {
+      records.push({ ...base, at: message.createdAt, model: message.model, usage: message.usage, taskId })
+    }
+  }
+  for (const compaction of thread.compactions ?? []) {
+    if (compaction.usage) records.push({ ...base, at: compaction.createdAt, model: compaction.model, usage: compaction.usage, taskId: null })
+  }
+  return { records, tasks }
+}
+
+/** Token counts and nothing else, whatever else an adapter may have put in `usage`. */
+function usageNumbers(usage: Usage): Usage {
+  const kept: Usage = { input: Number(usage.input) || 0, output: Number(usage.output) || 0 }
+  for (const field of ['cached', 'cacheWrite', 'reasoning'] as const) {
+    if (typeof usage[field] === 'number') kept[field] = usage[field]
+  }
+  return kept
+}
+
 export class ThreadStore {
   private dir: string
+  /** Append-only, one deleted conversation per line. See DeletedSpend. */
+  private ledger: string
   private summaries = new Map<string, ThreadSummary>()
   private cache = new Map<string, Thread>()
   private queues = new Map<string, Promise<void>>()
@@ -248,6 +294,7 @@ export class ThreadStore {
 
   constructor(dir: string) {
     this.dir = path.join(dir, 'threads')
+    this.ledger = path.join(dir, 'spending-deleted.jsonl')
   }
 
   /** Ids reach file paths, and they come from the renderer. */
@@ -256,17 +303,13 @@ export class ThreadStore {
     return path.join(this.dir, `${id}.json`)
   }
 
-  private summaryOf(thread: Thread): ThreadSummary {
-    return { id: thread.id, title: thread.title, updatedAt: thread.updatedAt, workspace: thread.workspace }
-  }
-
   async load(): Promise<void> {
     await mkdir(this.dir, { recursive: true })
     for (const name of await readdir(this.dir)) {
       if (!name.endsWith('.json')) continue
       try {
         const thread = JSON.parse(await readFile(path.join(this.dir, name), 'utf8')) as Thread
-        this.summaries.set(thread.id, this.summaryOf(thread))
+        this.summaries.set(thread.id, summaryOf(thread))
       } catch {
         // A corrupt file costs that one conversation, not the whole app.
       }
@@ -287,30 +330,64 @@ export class ThreadStore {
     return thread
   }
 
-  /** Every paid model call in every saved conversation (compaction summaries included), and the requests they answer. */
+  /**
+   * Every paid model call in every saved conversation, archived ones included, and in every
+   * deleted one: what was paid stays in the totals after the conversation is gone.
+   */
   async spendRecords(): Promise<SpendData> {
     const records: SpendRecord[] = []
     const tasks: SpendTask[] = []
     for (const id of this.summaries.keys()) {
       const thread = await this.get(id).catch(() => null)
       if (!thread) continue
-      const base = { threadId: thread.id, workspace: thread.workspace }
-      let taskId: string | null = null
-      for (const message of thread.messages) {
-        // A failed check the app sent the model continues the task, it doesn't start one.
-        if (message.role === 'user' && !isAppMessage(message)) {
-          taskId = message.id
-          const text = message.parts.flatMap((part) => (part.type === 'text' && !part.appContext ? [part.text] : [])).join(' ').replace(/\s+/g, ' ').trim()
-          tasks.push({ id: message.id, threadId: thread.id, title: thread.title, text: text.slice(0, 160), at: message.createdAt })
-        } else if (message.role === 'assistant' && message.usage) {
-          records.push({ ...base, at: message.createdAt, model: message.model, usage: message.usage, taskId })
-        }
-      }
-      for (const compaction of thread.compactions ?? []) {
-        if (compaction.usage) records.push({ ...base, at: compaction.createdAt, model: compaction.model, usage: compaction.usage, taskId: null })
-      }
+      const spend = spendOf(thread)
+      for (const record of spend.records) records.push(record)
+      for (const task of spend.tasks) tasks.push(task)
+    }
+    for (const entry of await this.deletedSpend()) {
+      // Never counted twice, should a deleted id ever be in use again.
+      if (this.summaries.has(entry.threadId)) continue
+      for (const task of entry.tasks) tasks.push({ id: task.id, threadId: entry.threadId, title: '', text: '', at: task.at, deleted: true })
+      for (const record of entry.records) records.push({ threadId: entry.threadId, workspace: entry.workspace, ...record })
     }
     return { records, tasks }
+  }
+
+  private async deletedSpend(): Promise<DeletedSpend[]> {
+    const text = await readFile(this.ledger, 'utf8').catch(() => '')
+    const entries: DeletedSpend[] = []
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue
+      try {
+        const entry = JSON.parse(line) as DeletedSpend
+        if (typeof entry.threadId === 'string' && Array.isArray(entry.records) && Array.isArray(entry.tasks)) entries.push(entry)
+      } catch {
+        // A broken line costs the numbers of that one conversation.
+      }
+    }
+    return entries
+  }
+
+  /** Writes down what the conversation cost, before it is deleted. Nothing to write when it cost nothing. */
+  private async keepSpend(thread: Thread): Promise<void> {
+    const { records, tasks } = spendOf(thread)
+    if (records.length === 0) return
+    const paid = new Set(records.map((record) => record.taskId))
+    const entry: DeletedSpend = {
+      v: 1,
+      threadId: thread.id,
+      workspace: thread.workspace,
+      deletedAt: Date.now(),
+      tasks: tasks.filter((task) => paid.has(task.id)).map(({ id, at }) => ({ id, at })),
+      records: records.map(({ at, model, usage, taskId }) => ({
+        at,
+        ...(model ? { model: { provider: model.provider, id: model.id } } : {}),
+        usage: usageNumbers(usage),
+        taskId
+      }))
+    }
+    await mkdir(path.dirname(this.ledger), { recursive: true })
+    await appendFile(this.ledger, `${JSON.stringify(entry)}\n`, 'utf8')
   }
 
   async create(workspace: string | null, model: ModelRef | null): Promise<Thread> {
@@ -334,7 +411,7 @@ export class ThreadStore {
 
   save(thread: Thread): Promise<void> {
     if (this.removed.has(thread.id)) return Promise.resolve()
-    this.summaries.set(thread.id, this.summaryOf(thread))
+    this.summaries.set(thread.id, summaryOf(thread))
     const snapshot = JSON.stringify(thread)
     const file = this.fileFor(thread.id)
     const next = (this.queues.get(thread.id) ?? Promise.resolve()).catch(() => undefined).then(() => writeAtomic(file, snapshot))
@@ -346,6 +423,15 @@ export class ThreadStore {
     const file = this.fileFor(id)
     this.removed.add(id)
     await this.queues.get(id)?.catch(() => undefined)
+    // An unreadable file has nothing to keep and is still deleted.
+    const thread = await this.get(id).catch(() => null)
+    try {
+      if (thread) await this.keepSpend(thread)
+    } catch (error) {
+      // Without a record of what it cost, nothing is deleted: the person can try again.
+      this.removed.delete(id)
+      throw error
+    }
     this.summaries.delete(id)
     this.cache.delete(id)
     this.queues.delete(id)

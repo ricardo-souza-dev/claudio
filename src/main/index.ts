@@ -319,6 +319,17 @@ async function start(): Promise<void> {
     await activity.remove(id)
     return threads.list()
   })
+  // Archiving only takes the conversation out of the list: files, activity log and spending stay.
+  handle('threads.setArchived', async (id: string, archived: boolean) => {
+    const thread = await threads.get(id)
+    if (!thread) throw new Error('Conversa não encontrada.')
+    const archive = archived === true
+    if (archive && runner.isRunning(id)) throw new Error('Pare a execução antes de arquivar esta conversa.')
+    if (archive) thread.archivedAt = Date.now()
+    else delete thread.archivedAt
+    await threads.save(thread)
+    return threads.list()
+  })
   handle('threads.rename', async (id: string, title: string) => {
     const thread = await threads.get(id)
     if (!thread || !title.trim()) return
@@ -351,6 +362,8 @@ async function start(): Promise<void> {
     await resolveProjectRoot(thread.workspace)
     if (updates.isInstalling) throw new Error('O Claudio está reiniciando para atualizar. Aguarde a reabertura.')
     if (runner.isRunning(thread.id)) throw new Error('Esta conversa já está em andamento.')
+    // Writing in an archived conversation means it is in use again. The run saves the thread.
+    delete thread.archivedAt
     void runner.send(thread, request).then(() => emit({ type: 'threads', threads: threads.list() }))
   })
   handle('spending.list', () => threads.spendRecords())

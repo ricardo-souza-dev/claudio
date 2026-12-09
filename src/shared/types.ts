@@ -190,6 +190,8 @@ export interface Thread {
   runs?: { assistantIds: string[]; durationMs: number }[]
   /** Last execution outcome, separate from provider messages (which remain append-only). */
   lastRun?: 'completed' | 'aborted' | 'error'
+  /** When the person archived it: out of the project list, with everything kept. Sending a message brings it back. */
+  archivedAt?: number
 }
 
 export interface ThreadSummary {
@@ -197,6 +199,12 @@ export interface ThreadSummary {
   title: string
   updatedAt: number
   workspace: string | null
+  archived?: boolean
+}
+
+/** What the sidebar needs of a conversation. Main and renderer build it the same way. */
+export function summaryOf(thread: Thread): ThreadSummary {
+  return { id: thread.id, title: thread.title, updatedAt: thread.updatedAt, workspace: thread.workspace, ...(thread.archivedAt ? { archived: true } : {}) }
 }
 
 export type PermissionMode = 'ask' | 'auto-edit' | 'read-only' | 'auto' | 'plan' | 'bypass'
@@ -601,7 +609,10 @@ export interface UniApi {
     list(): Promise<ThreadSummary[]>
     get(id: string): Promise<Thread | null>
     create(workspace: string | null, model: ModelRef | null): Promise<Thread>
+    /** Deletes the conversation and its activity log. The numbers of what it cost stay in Gastos. */
     remove(id: string): Promise<ThreadSummary[]>
+    /** Rejects while the conversation runs. */
+    setArchived(id: string, archived: boolean): Promise<ThreadSummary[]>
     rename(id: string, title: string): Promise<void>
     setWorkspace(id: string, workspace: string | null): Promise<Thread>
     setModel(id: string, model: ModelRef): Promise<void>

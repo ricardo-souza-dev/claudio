@@ -19,6 +19,8 @@ export interface SpendTask {
   title: string
   text: string
   at: number
+  /** From a deleted conversation: only when it was and what it cost are left, no text. */
+  deleted?: boolean
 }
 
 export interface SpendData {

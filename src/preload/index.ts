@@ -30,6 +30,7 @@ const api: UniApi = {
     get: call('threads.get'),
     create: call('threads.create'),
     remove: call('threads.remove'),
+    setArchived: call('threads.setArchived'),
     rename: call('threads.rename'),
     setWorkspace: call('threads.setWorkspace'),
     setModel: call('threads.setModel')

@@ -2154,6 +2154,9 @@ button:disabled {
 .sidebar-project:has(.thread-group-toggle[aria-expanded="false"]) + .sidebar-project {
   margin-top: 2px;
 }
+/* Archived conversations sit apart, after every project. */
+.sidebar-archived { padding-top: 10px; }
+.sidebar-archived .thread-group-name { color: var(--ink-2); }
 .sidebar-project:has(.thread-group-toggle[aria-expanded="false"]) .thread-group {
   margin-bottom: 0;
 }
@@ -2327,6 +2330,10 @@ button:disabled {
 .thread-item:has(.thread-rename-input) .thread-open { display: none; }
 .thread-rename { display: inline-flex; flex: none; align-items: center; justify-content: center; min-height: 26px; padding: 5px; color: var(--ink-3); opacity: 0; pointer-events: none; }
 .thread-item:hover .thread-rename, .thread-item:focus-within .thread-rename { opacity: 1; pointer-events: auto; }
+.thread-archive { display: inline-flex; flex: none; align-items: center; justify-content: center; min-height: 26px; padding: 5px; border-radius: 5px; color: var(--ink-3); opacity: 0; pointer-events: none; }
+.thread-archive:hover { background: var(--bg-hover); color: var(--ink); }
+.thread-item:hover .thread-archive, .thread-item:focus-within .thread-archive { opacity: 1; pointer-events: auto; }
+.thread-item:hover .thread-archive:disabled, .thread-item:focus-within .thread-archive:disabled { opacity: 0.4; cursor: not-allowed; }
 .thread-delete {
   display: inline-flex;
   flex: none;
@@ -6677,6 +6684,7 @@ button.chip:hover {
 .spend-ranked th > .spend-name { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; }
 .spend-ranked th > .spend-share { grid-column: 1 / -1; }
 .spend-ranked th:has(.spend-rank) > .spend-name { grid-column: 2; }
+.spend-ranked th > .spend-name.spend-deleted { color: var(--ink-3); font-style: italic; }
 .spend-ranked th:has(.spend-rank) > .spend-share { grid-column: 2; }
 .spend-rank { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; font: 500 11px var(--mono); color: var(--ink-3); background: var(--bg-sunken); border: 1px solid var(--rule); }
 .spend-ranked tr:first-child .spend-rank { color: var(--thread); border-color: color-mix(in srgb, var(--thread) 45%, transparent); background: var(--thread-soft); }

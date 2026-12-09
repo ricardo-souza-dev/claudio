@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import {
+  summaryOf,
   type ApprovalRequest,
   type McpStatus,
   type ModelListing,
@@ -23,6 +24,11 @@ declare global {
 }
 
 export const api = window.uni
+
+/** The most recent conversation that isn't archived. Summaries arrive newest first. */
+export function firstInUse(summaries: ThreadSummary[]): ThreadSummary | undefined {
+  return summaries.find((summary) => !summary.archived)
+}
 
 export interface LiveStream {
   text: string
@@ -116,7 +122,7 @@ function applyEvent(state: AppState, event: UniEvent): AppState {
       // A snapshot holds everything streamed so far, so the live overlay starts over.
       const live = liveOf(state, thread.id)
       const next = withLive(state, thread.id, { ...live, ...EMPTY_STREAM })
-      const summary = { id: thread.id, title: thread.title, updatedAt: thread.updatedAt, workspace: thread.workspace }
+      const summary = summaryOf(thread)
       return {
         ...next,
         thread: state.activeId === thread.id ? thread : state.thread,
@@ -293,10 +299,11 @@ export function useAppStore() {
       if (cancelled) return
       let list = summaries
       let thread: Thread | null = null
-      if (list[0]) {
-        // Back to the conversation that was on screen; a removed or unreadable one falls back to the latest.
+      const latest = firstInUse(list)
+      if (latest) {
+        // Back to the conversation that was on screen; a removed or unreadable one falls back to the latest in use.
         const last = list.some((entry) => entry.id === prefs.lastThreadId) ? await api.threads.get(prefs.lastThreadId!).catch(() => null) : null
-        thread = last ?? (await api.threads.get(list[0].id))
+        thread = last ?? (await api.threads.get(latest.id))
       } else {
         thread = await api.threads.create(null, prefs.lastModel)
         list = [{ id: thread.id, title: thread.title, updatedAt: thread.updatedAt, workspace: null }]
@@ -343,15 +350,33 @@ export function useAppStore() {
     return thread
   }, [])
 
+  /** After the open conversation leaves the list: the latest one in use, or a new one in the same project. */
+  const leave = useCallback(
+    async (summaries: ThreadSummary[], model: ModelRef | null, workspace: string | null) => {
+      const next = firstInUse(summaries)
+      if (next) await openThread(next.id)
+      else await newThread(model, workspace)
+    },
+    [newThread, openThread]
+  )
+
   const removeThread = useCallback(
     async (id: string, activeId: string | null, model: ModelRef | null, workspace: string | null) => {
       const summaries = await api.threads.remove(id)
       dispatch({ type: 'patch', patch: { summaries } })
-      if (id !== activeId) return
-      if (summaries[0]) await openThread(summaries[0].id)
-      else await newThread(model, workspace)
+      if (id === activeId) await leave(summaries, model, workspace)
     },
-    [newThread, openThread]
+    [leave]
+  )
+
+  /** Rejects while the conversation runs, with the reason. */
+  const archiveThread = useCallback(
+    async (id: string, archived: boolean, activeId: string | null, model: ModelRef | null, workspace: string | null) => {
+      const summaries = await api.threads.setArchived(id, archived)
+      dispatch({ type: 'patch', patch: { summaries } })
+      if (archived && id === activeId) await leave(summaries, model, workspace)
+    },
+    [leave]
   )
 
   const patchThread = useCallback((thread: Thread) => dispatch({ type: 'event', event: { type: 'thread', thread } }), [])
@@ -372,5 +397,5 @@ export function useAppStore() {
     })
   }, [])
 
-  return { state, refreshModels, openThread, setPrefs, setProviders, setMcp, newThread, removeThread, patchThread, send }
+  return { state, refreshModels, openThread, setPrefs, setProviders, setMcp, newThread, removeThread, archiveThread, patchThread, send }
 }
