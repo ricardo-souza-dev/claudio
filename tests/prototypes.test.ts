@@ -4,7 +4,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildSystemPrompt, PROTOTYPE_GUIDE } from '../src/main/agent/context'
 import { allowedPreviewUrl, findPrototypeRoots, listPrototypes, PREVIEW_SCHEME, previewType, resolvePreviewRequest } from '../src/main/prototypes'
-import { implementRequest, prototypeInner, prototypeName, prototypePath, prototypePlace, prototypeRoot } from '../src/shared/prototypes'
+import { externalHosts, implementRequest, prototypeInner, prototypeName, prototypePath, prototypePlace, prototypeRoot } from '../src/shared/prototypes'
+import { workspaceTools } from '../src/main/tools/builtin'
 
 describe('prototypePath', () => {
   it('accepts the shapes models write for a screen in prototypes/', () => {
@@ -38,6 +39,40 @@ describe('prototypePath', () => {
   it('names the screen without folder and extension', () => {
     expect(prototypeName('prototypes/tela-login.html')).toBe('tela-login')
     expect(prototypeName('web/prototypes/tela-login.html')).toBe('tela-login')
+  })
+})
+
+describe('externalHosts', () => {
+  it('finds what the page loads from the network, and not plain links or inline data', () => {
+    const html = [
+      '<script src="https://cdn.tailwindcss.com"></script>',
+      '<link rel="preconnect" href="https://fonts.googleapis.com" />',
+      "<link href='//fonts.gstatic.com/x.woff2' rel=preload>",
+      '<img alt="" src=https://images.example.com/a.png>',
+      '<style>@import "https://cdn.jsdelivr.net/npm/x.css"; .a { background: url(https://cdn.jsdelivr.net/b.png) }</style>',
+      '<a href="https://oticket.com.br">site</a>',
+      '<img src="data:image/png;base64,AAAA"> <img src="logo.svg"> <div style="background:url(data:image/svg+xml,abc)"></div>'
+    ].join('\n')
+    expect(externalHosts(html).sort()).toEqual(['cdn.jsdelivr.net', 'cdn.tailwindcss.com', 'fonts.googleapis.com', 'fonts.gstatic.com', 'images.example.com'])
+    expect(externalHosts('<h1>Tudo no arquivo</h1><style>h1{color:red}</style>')).toEqual([])
+  })
+
+  it('warns the model when it writes or edits a prototype that needs the network, and only then', async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), 'claudio-prototype-tools-'))
+    try {
+      const tools = workspaceTools(workspace)
+      const write = tools.find((tool) => tool.name === 'write_file')!
+      const edit = tools.find((tool) => tool.name === 'edit_file')!
+      const page = '<script src="https://cdn.tailwindcss.com"></script><h1 class="text-xl">Reembolso</h1>'
+      const written = await write.run({ path: 'web/prototypes/reembolso.html', content: page }, new AbortController().signal)
+      expect(written.content).toContain('cdn.tailwindcss.com will load')
+      const fixed = await edit.run({ path: 'web/prototypes/reembolso.html', old_string: '<script src="https://cdn.tailwindcss.com"></script>', new_string: '<style>h1{font-size:20px}</style>' }, new AbortController().signal)
+      expect(fixed.content).not.toContain('no network')
+      const other = await write.run({ path: 'web/index.html', content: page }, new AbortController().signal)
+      expect(other.content).not.toContain('no network')
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
   })
 })
 

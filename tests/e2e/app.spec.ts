@@ -1002,6 +1002,12 @@ test('design tab: prototypes open in an isolated preview that reaches no server 
     const titles = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))
     expect(titles.some((title) => /^login\.html · 1440 px/.test(title))).toBe(true)
     expect(titles).not.toContain('Título do HTML')
+    // What the page tried to load from the network is named in the toolbar, as text.
+    const blocked = bar.getByRole('status').filter({ hasText: 'Sem internet' })
+    await expect(blocked).toHaveText('Sem internet: 1 site não carregou')
+    await expect(blocked).toHaveAttribute('title', new RegExp(`não carregou: 127\\.0\\.0\\.1:${new URL(leak).port}\\.`))
+    // The model heard it when it wrote the file.
+    expect(JSON.stringify(llm.last('anthropic')!.body.messages)).toContain('The prototype preview has no network')
 
     // The image, fetch, WebSocket and window.open in the file reached nothing, and neither does this.
     const fetched = await preview.evaluate((url) => fetch(url).then(() => 'saiu', () => 'bloqueado'), `${leak}/evaluate`)

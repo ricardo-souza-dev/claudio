@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/pro
 import path from 'node:path'
 import type { ApprovalPreview } from '../../shared/types'
 import { STATUS_VARIABLE, statusLines, translateForPowerShell } from '../../shared/powershell'
+import { externalHosts, externalResourcesNote, prototypePath } from '../../shared/prototypes'
 import { createHash } from 'node:crypto'
 import { ASK_TOOL, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from './types'
 
@@ -56,6 +57,13 @@ export async function resolveInside(root: string, requested: string): Promise<st
 
 function asString(input: Record<string, unknown>, key: string): string {
   return typeof input[key] === 'string' ? (input[key] as string) : ''
+}
+
+/** A screen in prototypes/ that loads from the network renders unstyled in the preview: the model hears it right away. */
+function prototypeWarning(input: Record<string, unknown>, html: string): string {
+  if (!prototypePath(asString(input, 'path'))) return ''
+  const hosts = externalHosts(html)
+  return hosts.length > 0 ? `\n${externalResourcesNote(hosts)}` : ''
 }
 
 function clip(text: string): string {
@@ -466,7 +474,7 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
         const file = await resolveInside(root, asString(input, 'path'))
         await mkdir(path.dirname(file), { recursive: true })
         const change = await writeTracked(file, asString(input, 'path'), Buffer.from(asString(input, 'content'), 'utf8'), backup)
-        return { content: `Arquivo gravado: ${asString(input, 'path')}`, changes: [change] }
+        return { content: `Arquivo gravado: ${asString(input, 'path')}${prototypeWarning(input, asString(input, 'content'))}`, changes: [change] }
       }
     },
     {
@@ -503,7 +511,7 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
         const newText = asString(input, 'new_string')
         const updated = input.replace_all === true ? current.split(oldText).join(newText) : current.replace(oldText, () => newText)
         const change = await writeTracked(file, asString(input, 'path'), Buffer.from(updated, 'utf8'), backup)
-        return { content: `Arquivo editado: ${asString(input, 'path')} (${count} ${count === 1 ? 'troca' : 'trocas'})`, changes: [change] }
+        return { content: `Arquivo editado: ${asString(input, 'path')} (${count} ${count === 1 ? 'troca' : 'trocas'})${prototypeWarning(input, updated)}`, changes: [change] }
       }
     },
     {

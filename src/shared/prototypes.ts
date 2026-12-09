@@ -58,6 +58,35 @@ export function prototypePlace(path: string): string {
   return folder === PROTOTYPES_DIR ? '' : folder
 }
 
+// What a page loads by itself: scripts, styles, images, frames, media, CSS url() and @import.
+// Plain links (<a href>) are left out: they only matter on a click, and navigation is blocked anyway.
+const LOADED_FROM = [
+  /<(?:script|img|iframe|source|video|audio|embed|track|input)\b[^>]*?\ssrc\s*=\s*["']?((?:https?:)?\/\/[^\s"'>]+)/gi,
+  /<link\b[^>]*?\shref\s*=\s*["']?((?:https?:)?\/\/[^\s"'>]+)/gi,
+  /url\(\s*["']?((?:https?:)?\/\/[^\s"')]+)/gi,
+  /@import\s+["']((?:https?:)?\/\/[^"']+)/gi
+]
+
+/** The hosts a prototype tries to load from. The preview blocks all of them, so the page shows without them. */
+export function externalHosts(html: string): string[] {
+  const hosts = new Set<string>()
+  for (const pattern of LOADED_FROM) {
+    for (const match of html.matchAll(pattern)) {
+      try {
+        hosts.add(new URL(match[1].startsWith('//') ? `https:${match[1]}` : match[1]).host)
+      } catch {
+        // Not a URL after all: nothing loads from it either.
+      }
+    }
+  }
+  return [...hosts]
+}
+
+/** Added to a write_file or edit_file result when the prototype it touched depends on the network. */
+export function externalResourcesNote(hosts: string[]): string {
+  return `[The prototype preview has no network, so nothing from ${hosts.join(', ')} will load and the page shows without it. Replace those resources: write the CSS in the file instead of a CDN or Tailwind's play script, use system fonts or fonts embedded as data:, and inline SVG for icons and images.]`
+}
+
 /** The screen's name as people say it: `prototypes/tela-login.html` is "tela-login". */
 export function prototypeName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1).replace(/\.html?$/i, '')

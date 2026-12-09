@@ -6,6 +6,8 @@ type BarAction = { type: 'width'; width: number } | { type: 'reload' } | { type:
 interface BarState {
   width: number
   zoom: number
+  /** Hosts the prototype tried to load from, all refused. */
+  blocked: string[]
 }
 
 contextBridge.exposeInMainWorld('bar', {

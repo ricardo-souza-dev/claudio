@@ -36,6 +36,8 @@ interface Preview {
   width: number
   zoom: number
   options: PreviewOptions
+  /** Hosts the page tried to load from since it last loaded. */
+  blocked: Set<string>
 }
 
 /** Each window's URL host is a random token that maps to the project's `prototypes/` folder. */
@@ -65,7 +67,23 @@ function previewSession(): Session {
     })
   })
   // Every request that is not the preview's own file is cancelled, WebSocket included.
-  ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowedPreviewUrl(details.url) }))
+  ses.webRequest.onBeforeRequest((details, callback) => {
+    const allowed = allowedPreviewUrl(details.url)
+    callback({ cancel: !allowed })
+    // The toolbar says what didn't load, so an unstyled page has an explanation.
+    if (allowed) return
+    const preview = [...previews.values()].find((entry) => !entry.page.webContents.isDestroyed() && entry.page.webContents.id === details.webContentsId)
+    const host = (() => {
+      try {
+        return new URL(details.url).host
+      } catch {
+        return ''
+      }
+    })()
+    if (!preview || !host || preview.blocked.has(host)) return
+    preview.blocked.add(host)
+    sendState(preview)
+  })
   ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   ses.setPermissionCheckHandler(() => false)
   ses.setDevicePermissionHandler(() => false)
@@ -95,7 +113,7 @@ function layout(preview: Preview): void {
 }
 
 function sendState(preview: Preview): void {
-  if (!preview.window.isDestroyed()) preview.window.webContents.send('prototype-bar:state', { width: preview.width, zoom: preview.zoom })
+  if (!preview.window.isDestroyed()) preview.window.webContents.send('prototype-bar:state', { width: preview.width, zoom: preview.zoom, blocked: [...preview.blocked] })
 }
 
 /** Shows the page at `width` CSS pixels. On a narrower screen it zooms out instead of squeezing the layout. */
@@ -181,7 +199,7 @@ export async function openPrototype(threadId: string, workspace: string, request
   // The browser's own default: a prototype that sets no background is drawn on white.
   page.setBackgroundColor(PAGE_BACKGROUND)
   window.contentView.addChildView(page)
-  const preview: Preview = { window, page, threadId, path: project, width: DEFAULT_WIDTH, zoom: 1, options }
+  const preview: Preview = { window, page, threadId, path: project, width: DEFAULT_WIDTH, zoom: 1, options, blocked: new Set() }
   previews.set(file, preview)
 
   const contents = page.webContents
@@ -195,6 +213,12 @@ export async function openPrototype(threadId: string, workspace: string, request
   window.on('page-title-updated', (event) => event.preventDefault())
   // Zoom belongs to the page: set it again once the page exists, and after each reload.
   contents.on('did-finish-load', () => contents.setZoomFactor(preview.zoom))
+  // Each load starts over: a fixed page no longer warns.
+  contents.on('did-start-loading', () => {
+    if (preview.blocked.size === 0) return
+    preview.blocked.clear()
+    sendState(preview)
+  })
   window.webContents.on('did-finish-load', () => sendState(preview))
   window.on('resize', () => layout(preview))
 
