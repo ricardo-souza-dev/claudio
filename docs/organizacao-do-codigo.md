@@ -42,6 +42,8 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/main/tools/app-tools.ts` | Ferramentas do agente para processos e prévia (ADR 0005) |
 | `src/main/tools/github-tools.ts` | Ferramentas do agente para ler a CI e PRs e rascunhar comentários de revisão (ADR 0006) |
 | `src/main/tools/mcp.ts` | Cliente MCP, inclusive as imagens dos resultados (`mcpResult`) |
+| `src/main/skills.ts`, `src/shared/skills.ts` | Skills (ADR 0007): as pastas e a precedência (`skillFolders`, `discoverSkills`), a leitura do `SKILL.md` (`parseSkillFile`, `skillOf`) e o `/nome` de uma mensagem (`invokedSkill`, `withArguments`); em `shared`, o que a tela vê (`SkillInfo`), as origens (`SKILL_SOURCES`) e o menu `/` (`slashQuery`, `slashMatches`). O índice e o texto que vai aos modelos ficam em `agent/context.ts` |
+| `src/main/tools/skill-tool.ts` | A ferramenta `use_skill`: instruções, pasta e arquivos de uma skill |
 | `src/main/tools/types.ts` | Interface das ferramentas e regra de permissão |
 | `src/preload/index.ts` | Ponte estreita entre a interface e o processo principal |
 | `src/renderer/src/App.tsx` | Estrutura da tela, projetos, fila e modelo automático |
@@ -60,7 +62,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/renderer/src/TerminalPanel.tsx` | Painel de terminais, ao lado do painel do projeto |
 | `src/renderer/src/PreviewPanel.tsx` | Painel Prévia: processos, barra de endereço, larguras e console; a página é a vista nativa que o processo principal põe sobre a área reservada |
 | `src/renderer/src/columns.ts`, `ColumnResizer.tsx` | Largura das colunas laterais arrastando a borda (`prefs.columnWidths`): limites por coluna, conversa com no mínimo 400 px (as colunas alargadas cedem sem mudar o que foi salvo) e, abaixo de metade do mínimo, a barra lateral compacta (`prefs.sidebarCompact`) e os painéis fecham. Painéis flutuantes não têm borda |
-| `src/renderer/src/Settings.tsx`, `Updates.tsx` | Ajustes, MCP e atualizações |
+| `src/renderer/src/Settings.tsx`, `Updates.tsx` | Ajustes, a aba Plugins (conectores MCP e skills) e atualizações |
 | `resources/` | Ícones, gerados por `scripts/make-icons.mjs` |
 | `site/`, `scripts/build-site.mjs`, `vercel.json` | Site estático, com downloads lidos do GitHub Releases |
 | `.github/workflows/` | `release.yml` (instalador Windows por tag `v*`) e `site.yml` (Pages) |

@@ -18,7 +18,8 @@ async function launch(extraEnv: Record<string, string> = {}): Promise<{ app: Ele
   const app = await electron.launch({
     args: [path.resolve('out/main/index.js')],
     // Tests must load the production build, even when launched from the running dev app.
-    env: { ...process.env, ELECTRON_RENDERER_URL: '', CLAUDIO_DATA_DIR: dataDir, CLAUDIO_MODEL_FACTS_URL: `${llm.url}/facts.json`, ...extraEnv } as Record<string, string>
+    // The person's own folder too, so skills in ~/.claude/skills of whoever runs the tests stay out.
+    env: { ...process.env, ELECTRON_RENDERER_URL: '', CLAUDIO_DATA_DIR: dataDir, CLAUDIO_HOME_DIR: path.join(dataDir, 'home'), CLAUDIO_MODEL_FACTS_URL: `${llm.url}/facts.json`, ...extraEnv } as Record<string, string>
   })
   const page = await app.firstWindow()
   const problems: string[] = []
@@ -1436,7 +1437,10 @@ test('MCP: a real server becomes available to any model, with approval', async (
   await openProject(app, page)
 
   await page.getByRole('button', { name: 'Ajustes' }).click()
-  await page.getByRole('button', { name: 'Ferramentas MCP' }).click()
+  await page.getByRole('button', { name: 'Plugins' }).click()
+  await expect(page.getByText('Nenhum conector')).toBeVisible()
+  await page.getByRole('button', { name: 'Adicionar', exact: true }).click()
+  await page.getByRole('menuitem', { name: /Servidor MCP/ }).click()
 
   // One click fills in a browser server, and says what it means for the user's accounts.
   await page.getByRole('button', { name: 'Chrome (seus logins)' }).click()
@@ -1481,11 +1485,72 @@ test('MCP: a real server becomes available to any model, with approval', async (
   await app.close()
   const again = await launch()
   await again.page.getByRole('button', { name: 'Ajustes' }).click()
-  await again.page.getByRole('button', { name: 'Ferramentas MCP' }).click()
+  await again.page.getByRole('button', { name: 'Plugins' }).click()
   await expect(again.page.getByText('2 ferramentas')).toBeVisible({ timeout: 20_000 })
   await again.page.getByRole('button', { name: 'Remover teste' }).click()
   await expect(again.page.getByText('2 ferramentas')).toHaveCount(0)
   await again.app.close()
+})
+
+test('skills: read from the person\'s folders, listed in Plugins, run with /name and loaded by the model', async () => {
+  await seedProviders()
+  const folder = path.join(dataDir, 'home', '.claude', 'skills', 'revisar-pr')
+  await mkdir(folder, { recursive: true })
+  await writeFile(path.join(folder, 'SKILL.md'), '---\nname: revisar-pr\ndescription: Revisa um PR com o checklist da equipe\nargument-hint: "[número]"\n---\n\nRevise o PR $ARGUMENTS com o checklist.\n')
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+
+  // Plugins lists it, with the folder it came from.
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await page.getByRole('button', { name: 'Plugins' }).click()
+  const row = page.locator('.skill-row', { hasText: 'revisar-pr' })
+  await expect(row).toContainText('Revisa um PR com o checklist da equipe')
+  await expect(row).toContainText('~/.claude/skills')
+  await expect(row.getByRole('checkbox', { name: 'Usar revisar-pr' })).toBeChecked()
+  await shot(page, '11b-plugins')
+  await page.getByRole('button', { name: /Voltar à conversa/ }).click()
+
+  // The / menu offers it and puts in the name; the message carries the instructions, with the arguments.
+  await pickModel(page, 'Claude Simulado')
+  const box = page.getByLabel('Mensagem', { exact: true })
+  await box.fill('/rev')
+  const menu = page.getByRole('listbox', { name: 'Skills' })
+  await expect(menu.getByRole('option')).toHaveCount(1)
+  await expect(menu).toContainText('[número]')
+  await shot(page, '11c-slash-menu')
+  await box.press('Enter')
+  await expect(box).toHaveValue('/revisar-pr ')
+  await expect(menu).toHaveCount(0)
+  await box.press('End')
+  await box.pressSequentially('482')
+  await expect(page.locator('.composer-skill')).toContainText('revisar-pr')
+  await box.press('Enter')
+  await idle(page)
+  const turn = page.locator('.turn.user').last()
+  await expect(turn.locator('.skill-command')).toHaveText('/revisar-pr')
+  await turn.getByRole('button', { name: /Instruções da skill enviadas junto/ }).click()
+  await expect(turn.locator('.sent-skill-body')).toContainText('Revise o PR 482 com o checklist.')
+  await shot(page, '11d-skill-sent')
+  expect(JSON.stringify(llm.last('anthropic')!.body)).toContain('Revise o PR 482 com o checklist.')
+  expect(JSON.stringify(llm.last('anthropic')!.body.system)).toContain('- revisar-pr: Revisa um PR com o checklist da equipe')
+
+  // The model loads it on its own, without asking: it only reads.
+  await send(page, 'ferramenta: use_skill {"name":"revisar-pr"}')
+  await idle(page)
+  await expect(page.locator('.tool-group-summary').last()).toContainText('Skill revisar-pr')
+  await expect(page.locator('.approval')).toHaveCount(0)
+
+  // Turned off, it leaves the / menu.
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  await page.getByRole('button', { name: 'Plugins' }).click()
+  await row.getByRole('checkbox', { name: 'Usar revisar-pr' }).uncheck()
+  await expect(row).toHaveClass(/muted/)
+  await page.getByRole('button', { name: /Voltar à conversa/ }).click()
+  await box.fill('/rev')
+  await expect(page.locator('.composer-skill')).toHaveCount(0)
+  await expect(page.getByRole('listbox', { name: 'Skills' })).toHaveCount(0)
+  expect(problems).toEqual([])
+  await app.close()
 })
 
 test('failures: a provider error offers another way forward; refusals stay out of context', async () => {

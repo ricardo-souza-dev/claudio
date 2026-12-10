@@ -28,6 +28,7 @@ Variáveis de ambiente usadas para isolar e testar:
 - `CLAUDIO_DATA_DIR=<pasta>` isola os dados do app, inclusive conversas e chaves.
 - `CLAUDIO_MODEL_FACTS_URL=<url>` troca a origem do catálogo de modelos.
 - `CLAUDIO_GH_COMMAND='["node","script"]'` troca o comando do GitHub CLI.
+- `CLAUDIO_HOME_DIR=<pasta>` troca a pasta pessoal das skills (`~/.claude/skills`).
 - `E2E_SHOTS=<pasta>` faz o `test:e2e` salvar capturas de tela.
 
 Nenhum teste chama API real nem gera custo.
@@ -108,8 +109,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 
 - Um arquivo `activity/<threadId>.jsonl` por conversa, só de acréscimo, fora do JSON da conversa e **nunca enviado a modelos**. Desenho em `docs/adr-0001-registro-de-atividade.md`.
 - Grava decisões (`auto`, `approved`, `approved-always`, `denied`, `blocked`, `invalid`), não conteúdo: textos longos viram `[N caracteres]` e, para risco `sensitive`, só o `path` é gravado. Falha de gravação nunca derruba o agente.
-- Apagar apaga o registro; arquivar o mantém. A aba **Atividade** (painel do projeto) lê as últimas 2000 entradas por `activity.list`: resumo (execuções, ferramentas por decisão, arquivos alterados e desfeitos), custo por modelo com os preços de cada um (inclui a chamada do resumo da compactação) e linha do tempo com filtro para negadas, bloqueadas e erros. Recusas e bloqueios não entram na conta de "erros", porque já têm contagem própria. Conversas anteriores ao registro aparecem vazias.
-- **Cache no resumo:** parte da entrada lida do cache, parte da saída no custo e respostas que perderam o cache (leram menos da metade do prompt anterior, acima de 1024 tokens), com a causa: troca de modelo, compactação, pausa de mais de 5 minutos ou outro motivo. Só contam modelos que já mostraram cache.
+- Apagar apaga o registro; arquivar o mantém. A aba **Atividade** lê as últimas 2000 entradas (`activity.list`). O que ela mostra, inclusive o cache, está no ADR 0001.
 
 ### Pontos de restauração
 
@@ -174,6 +174,15 @@ Desenho em `docs/adr-0005-previa-do-app.md`.
 - `open_preview` abre endereço local sem perguntar; outro é `external`. `read_process`, `read_preview_logs` e `screenshot_preview` entram em `READ_ONLY_TOOLS`. O console mostra só a página atual, e o agente pode pedir as anteriores.
 - **Imagens em resultados de ferramenta** (`ToolResultPart.images`, inclusive de MCP) ficam em `attachments/`. No Chat Completions vão numa mensagem `user` logo depois dos resultados. Modelo que não lê imagem recebe uma nota.
 
+### Skills
+
+Desenho no ADR 0007.
+
+- **O índice congela com o prompt de sistema** (`<available_skills>`, `thread.skills`), com teto fixo (`MAX_SKILL_INDEX_CHARS`), porque o prompt é o mesmo para todo modelo.
+- `use_skill` fica sempre na lista e só lê (`READ_ONLY_TOOLS`). Ela relê as pastas a cada chamada: skill desligada ou apagada fica indisponível.
+- `/nome` grava as instruções na mensagem (`appContext: 'skill'`) uma vez, sem reexpandir depois. O texto digitado abre a tarefa.
+- As pastas da pessoa vencem as do projeto, e `allowed-tools` nunca dispensa confirmação.
+
 ### Execução na tela
 
 - `update_plan` é a lista de tarefas que o modelo mantém. Ela aparece fixa acima da caixa de mensagem, não como ferramenta na conversa, e não volta para os modelos.
@@ -224,7 +233,7 @@ Em ordem de prioridade:
 6. **Distribuição, o que falta.** Assinar o app e validar macOS e Linux.
 7. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.
 8. **Git mais completo.** Merge e rebase com conflitos no painel (hoje só a reaplicação depois do pull tem esse fluxo), responder a comentários de revisão e editar arquivos direto no painel.
-9. **Conectores, skills e plugins** (`docs/adr-0007-conectores-skills-e-plugins.md`), com OAuth para MCP remoto. Nada feito. As skills podem vir junto com o item 1.
+9. **Conectores e plugins** (`docs/adr-0007-conectores-skills-e-plugins.md`): OAuth para MCP remoto, catálogo e plugins. As skills já existem.
 10. **Outros tipos de modelo.** Geração de imagem, áudio e vídeo. Faz parte do pedido original de reunir todos os tipos de modelo.
 11. **Mais conexões nativas.** Amazon Bedrock, Vertex AI e Azure, que hoje dependem de um gateway compatível, além de suporte ao proxy do sistema.
 

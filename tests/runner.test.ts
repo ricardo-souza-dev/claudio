@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -8,6 +8,8 @@ import { createAdapter } from '../src/main/providers/catalog'
 import { textOf } from '../src/main/providers/history'
 import type { ProviderAdapter, ProviderConnection } from '../src/main/providers/types'
 import { runCommand, workspaceTools } from '../src/main/tools/builtin'
+import { skillTool } from '../src/main/tools/skill-tool'
+import { discoverSkills, skillFolders } from '../src/main/skills'
 import { startMockLlm, type MockLlm } from './fixtures/mock-llm'
 
 const CLAUDE: ModelRef = { provider: 'anthropic', id: 'claude-mock' }
@@ -743,5 +745,80 @@ describe('argumentos como texto JSON', () => {
   it('leaves what is not JSON, or not the type asked for, as it came', () => {
     expect(unstringifyArguments(schema, { questions: 'Qual módulo?' })).toEqual({ questions: 'Qual módulo?' })
     expect(unstringifyArguments(schema, { questions: '{"question": "x"}' })).toEqual({ questions: '{"question": "x"}' })
+  })
+})
+
+describe('skills', () => {
+  const SKILL = '---\nname: revisar-pr\ndescription: Revisa um PR com o checklist da equipe\nargument-hint: "[número]"\n---\n\nRevise o PR $ARGUMENTS: testes primeiro.\n'
+  let home: string
+
+  beforeEach(async () => {
+    home = await mkdtemp(path.join(tmpdir(), 'uni-runner-home-'))
+    await mkdir(path.join(workspace, '.claude', 'skills', 'revisar-pr'), { recursive: true })
+    await writeFile(path.join(workspace, '.claude', 'skills', 'revisar-pr', 'SKILL.md'), SKILL)
+  })
+  afterEach(() => rm(home, { recursive: true, force: true }))
+
+  const withSkills = (): Partial<RunnerDeps> => {
+    const skills = () => discoverSkills(skillFolders(path.join(home, 'data'), home, workspace), {})
+    return { skills, toolsFor: () => [...workspaceTools(workspace), skillTool(skills)] }
+  }
+
+  it('lists the skills in the system prompt of the first message, and keeps it frozen', async () => {
+    const h = harness('allow', true, withSkills())
+    const thread = newThread()
+    await h.runner.send(thread, agent(thread, 'Olá', CLAUDE))
+    expect(thread.system).toContain('<available_skills>')
+    expect(thread.system).toContain('- revisar-pr: Revisa um PR com o checklist da equipe')
+    expect(thread.skills).toEqual(['revisar-pr'])
+    const system = thread.system
+
+    await mkdir(path.join(home, '.claude', 'skills', 'nova'), { recursive: true })
+    await writeFile(path.join(home, '.claude', 'skills', 'nova', 'SKILL.md'), '---\ndescription: Nova\n---\nx')
+    await h.runner.send(thread, agent(thread, 'De novo', GPT))
+    expect(thread.system).toBe(system)
+    expect(thread.skills).toEqual(['revisar-pr'])
+    expect(errorsOf(h)).toEqual([])
+  })
+
+  it('sends a skill run with /name along with the message, once, as every later model sees it', async () => {
+    const activity: unknown[] = []
+    const h = harness('allow', true, { ...withSkills(), activity: (_threadId, entry) => activity.push(entry) })
+    const thread = newThread()
+    await h.runner.send(thread, agent(thread, '/revisar-pr 482', CLAUDE))
+    expect(errorsOf(h)).toEqual([])
+
+    const message = thread.messages[0]
+    expect(message.parts.map((part) => (part.type === 'text' ? part.appContext ?? 'text' : part.type))).toEqual(['text', 'skill'])
+    const part = message.parts[1]
+    expect(part).toMatchObject({ type: 'text', appContext: 'skill', skill: 'revisar-pr' })
+    expect(part.type === 'text' && part.text).toContain('Revise o PR 482: testes primeiro.')
+    // The person's own words open the task: Gastos and undo-by-task see "/revisar-pr 482".
+    expect(message.parts[0]).toEqual({ type: 'text', text: '/revisar-pr 482' })
+    expect(JSON.stringify(llm.last('anthropic')!.body.messages)).toContain('Revise o PR 482')
+    expect(activity).toContainEqual({ type: 'skill', name: 'revisar-pr', source: 'project-claude' })
+
+    // Another provider gets the same instructions, from the history rather than the folder.
+    await rm(path.join(workspace, '.claude', 'skills'), { recursive: true, force: true })
+    await h.runner.send(thread, agent(thread, 'Continue', GEMINI))
+    expect(JSON.stringify(llm.last('gemini')!.body.contents)).toContain('Revise o PR 482')
+  })
+
+  it('leaves a /name that is no skill as plain text', async () => {
+    const h = harness('allow', true, withSkills())
+    const thread = newThread()
+    await h.runner.send(thread, agent(thread, '/nao-existe agora', CLAUDE))
+    expect(thread.messages[0].parts).toEqual([{ type: 'text', text: '/nao-existe agora' }])
+  })
+
+  it('lets the model load a skill in Plan mode, without asking', async () => {
+    const h = harness('deny', true, withSkills())
+    const thread = newThread()
+    await h.runner.send(thread, agent(thread, 'ferramenta: use_skill {"name":"revisar-pr"}', CLAUDE, 'plan'))
+    const result = thread.messages.find((message) => message.role === 'tool')!.parts[0]
+    expect(result).toMatchObject({ type: 'tool_result', name: 'use_skill' })
+    expect(result.type === 'tool_result' && result.isError).toBeFalsy()
+    expect(result.type === 'tool_result' && result.content).toContain('Revise o PR $ARGUMENTS: testes primeiro.')
+    expect(h.approvals.filter((approval) => approval.tool !== 'approve_plan')).toEqual([])
   })
 })

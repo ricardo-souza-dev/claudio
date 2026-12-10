@@ -4,6 +4,7 @@ import { chooseAutoModel, estimateTurn, type TaskInfo } from '../../shared/auto-
 import { isAppMessage, modelKey, NEW_THREAD_TITLE, summaryOf, type Compaction, type Effort, type Message, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode, type ThreadSummary } from '../../shared/types'
 import { chooseCut } from '../../shared/compaction'
 import { longConversation } from '../../shared/long-conversation'
+import type { SkillInfo } from '../../shared/skills'
 import { translateForTerminal } from '../../shared/powershell'
 import { promptCacheOf, summarizeUsage } from '../../shared/usage'
 import { ChangesPanel } from './ChangesPanel'
@@ -161,6 +162,7 @@ export function App() {
   // Set only by what opens a particular tab; the rest open on the default one.
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>()
   const [toolCount, setToolCount] = useState(0)
+  const [skills, setSkills] = useState<SkillInfo[]>([])
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState<{ id: string; value: string } | null>(null)
   const titleSaving = useRef(false)
@@ -259,6 +261,16 @@ export function App() {
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
   }, [columnWidths, compactSidebar, columnsLayout, state.ready])
+
+  // For the / menu. Read again when Ajustes closes, where skills are turned on and off.
+  useEffect(() => {
+    if (!thread || settingsOpen) return
+    let current = true
+    api.skills.list(thread.id).then((found) => current && setSkills(found), () => current && setSkills([]))
+    return () => {
+      current = false
+    }
+  }, [thread?.id, thread?.workspace, settingsOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!thread) return
@@ -737,6 +749,7 @@ export function App() {
               running={running}
               asking={asking}
               hasTools={toolCount > 0}
+              skills={skills}
               meter={<ContextMeter messages={thread.messages} models={listing.models} model={modelInfo} effort={prefs.effort}
                 compactions={thread.compactions}
                 compactBlocked={compactBlocked}
@@ -817,6 +830,7 @@ export function App() {
           errors={listing.errors}
           mcp={state.mcp}
           prefs={prefs}
+          threadId={thread.id}
           onProviders={store.setProviders}
           onMcp={store.setMcp}
           onPrefs={store.setPrefs}

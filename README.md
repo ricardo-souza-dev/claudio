@@ -91,9 +91,18 @@ Cada conversa mantém suas próprias sessões. Ocultar o painel ou trocar de con
 
 O terminal é operado por você, separado das ferramentas do agente, e executa comandos com suas permissões, sem sandbox. Chaves de API do ambiente do app não são repassadas ao shell.
 
+## Skills
+
+Uma skill é uma pasta com um `SKILL.md`, no formato aberto [Agent Skills](https://agentskills.io/specification): instruções que o modelo carrega quando o pedido precisa delas. O Claudio lê as que você já tem para o Claude Code e o Codex (`~/.claude/skills` e `~/.agents/skills`), as do projeto (`.claude/skills` e `.agents/skills`, na raiz) e as que você cria em **Ajustes → Plugins → Adicionar → Nova skill**. Com o mesmo nome, a sua vence a do projeto.
+
+- Cada conversa nova recebe a lista das skills, e o modelo carrega a que precisar com a ferramenta `use_skill`, que só lê e não pede confirmação.
+- Digite `/` no começo da mensagem para escolher uma skill. As instruções vão junto com a mensagem, e o que vier depois do nome entra no lugar de `$ARGUMENTS`. Funciona até com modelos sem ferramentas.
+- Em **Ajustes → Plugins**, dá para desligar cada skill e cada pasta. Uma skill nova entra na lista das conversas novas; pelo menu `/`, vale na hora.
+- Os scripts de uma skill rodam por `run_command`, que pede confirmação como qualquer comando. O campo `allowed-tools` é ignorado.
+
 ## Navegador
 
-Em **Ajustes → Ferramentas MCP**, os atalhos de Chrome conectam um servidor de navegador que qualquer modelo com ferramentas pode usar. As ações pedem confirmação pelas regras do modo escolhido; Ignorar permissões dispensa essas perguntas. Use com cuidado: uma página pode tentar dar ordens ao modelo.
+Em **Ajustes → Plugins**, **Adicionar → Servidor MCP** oferece atalhos de Chrome, que conectam um servidor de navegador que qualquer modelo com ferramentas pode usar. As ações pedem confirmação pelas regras do modo escolhido; Ignorar permissões dispensa essas perguntas. Use com cuidado: uma página pode tentar dar ordens ao modelo.
 
 ## Provedores
 

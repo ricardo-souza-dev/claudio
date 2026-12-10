@@ -14,6 +14,7 @@ import {
   type Question,
   type QuestionAnswer,
   type QuestionRequest,
+  type TextPart,
   type Thread,
   type ToolCallPart,
   type ToolResultPart
@@ -906,6 +907,23 @@ function CheckFailure({ text }: { text: string }) {
   )
 }
 
+/** The instructions a /name sent with the person's message, folded: what the model read, one click away. */
+function SentSkill({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const body = /<skill name="[^"]*">\n([\s\S]*)\n<\/skill>$/.exec(text)?.[1] ?? text
+  const lines = body.split('\n').length
+  return (
+    <div className="sent-skill">
+      <button className="sent-skill-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <ChevronRight size={12} className={`chevron${open ? ' rotated' : ''}`} aria-hidden />
+        Instruções da skill enviadas junto · {lines} {lines === 1 ? 'linha' : 'linhas'}
+      </button>
+      <pre id={id} className="sent-skill-body" hidden={!open}>{body}</pre>
+    </div>
+  )
+}
+
 /** Where the older messages stopped being sent to models, with the summary that stands in for them. */
 function CompactionDivider({ summary }: { summary: string }) {
   return (
@@ -960,6 +978,9 @@ export function Transcript({ thread, models, live, running, approvals, questions
       case 'user': {
         const { message } = row
         const text = message.parts.map((part) => (part.type === 'text' && !part.appContext ? part.text : '')).join('')
+        const skill = message.parts.find((part): part is TextPart => part.type === 'text' && part.appContext === 'skill')
+        const command = skill?.skill ? `/${skill.skill}` : null
+        const rest = command && text.startsWith(command) ? text.slice(command.length).trim() : null
         return (
           <article className="turn user" key={message.id}>
             <span className="node hollow" aria-hidden />
@@ -968,7 +989,10 @@ export function Transcript({ thread, models, live, running, approvals, questions
                 {message.parts.flatMap((part) => (part.type === 'attachment' ? [<SentAttachment key={part.ref} part={part} />] : []))}
               </div>
             )}
-            {text && <div className="user-text">{text}</div>}
+            {rest !== null ? (
+              <div className="user-text"><span className="skill-command">{command}</span>{rest && ` ${rest}`}</div>
+            ) : text && <div className="user-text">{text}</div>}
+            {skill && <SentSkill text={skill.text} />}
             {message.parts.some((part) => part.type === 'text' && part.appContext === 'plan') && <div className="turn-note">Modo Plano · investigar e aguardar aprovação antes de executar</div>}
           </article>
         )

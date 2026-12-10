@@ -21,6 +21,7 @@ O que já foi feito e o histórico do que foi verificado, com data. Saiu do `CLA
 - Interrupção que preserva o que já foi escrito e mata a árvore de processos
 - Cliente MCP por stdio e HTTP, com configuração colada no formato `mcpServers`
 - Atalhos de MCP para Chrome, Claude Code e Codex
+- Skills (2026-12-10, fase 1 do ADR 0007): `SKILL.md` lidos da pasta do Claudio, de `~/.agents/skills`, de `~/.claude/skills` e das mesmas pastas do projeto, com as da pessoa vencendo as do projeto; índice congelado no prompt de sistema; ferramenta `use_skill`, só de leitura; menu `/` na caixa de mensagem, que manda as instruções junto com a mensagem; aba Ajustes → Plugins (antes Ferramentas MCP), com busca, filtro, "Nova skill" e botões para desligar cada skill e cada pasta
 
 **Execução**
 - Medidor de contexto com limite máximo, tokens de entrada, saída e cache, e custo estimado

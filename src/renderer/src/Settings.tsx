@@ -1,13 +1,14 @@
-import { ArrowLeft, BellRing, Blocks, Brain, ChevronDown, CircleCheck, Cloud, ExternalLink, Laptop, Leaf, Monitor, Moon, Plus, RefreshCw, Search, SlidersHorizontal, Sun, Trash2, Wallet } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowLeft, BellRing, Blocks, BookOpen, Brain, ChevronDown, CircleCheck, Cloud, ExternalLink, Laptop, Leaf, Monitor, Moon, Plus, RefreshCw, Search, SlidersHorizontal, Sun, Trash2, Wallet, X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { modelKey, type McpStatus, type ModelInfo, type ModelPricing, type Preferences, type Protocol, type ProviderTest, type ProviderView } from '../../shared/types'
+import { SKILL_SOURCE_INFO, SKILL_SOURCES, skillKey, usableSkill, validSkillName, type SkillInfo, type SkillOrigin } from '../../shared/skills'
 import { formatUsd, remoteErrorMessage } from './format'
 import { api } from './store'
 
 import { SpendingTab } from './SpendingTab'
 import { Updates } from './Updates'
 
-export type SettingsTab = 'general' | 'providers' | 'mcp' | 'memory' | 'costs'
+export type SettingsTab = 'general' | 'providers' | 'plugins' | 'memory' | 'costs'
 type Tab = SettingsTab
 
 interface SettingsProps {
@@ -18,6 +19,8 @@ interface SettingsProps {
   errors: Record<string, string>
   mcp: McpStatus[]
   prefs: Preferences
+  /** The conversation on screen: its project's skills are listed with the person's own. */
+  threadId: string | null
   onProviders(providers: ProviderView[]): void
   onMcp(servers: McpStatus[]): void
   onPrefs(patch: Partial<Preferences>): Promise<void>
@@ -272,33 +275,132 @@ function ProvidersTab({ providers, models, errors, onProviders, onClose }: Pick<
   )
 }
 
-function McpTab({ mcp, onMcp }: Pick<SettingsProps, 'mcp' | 'onMcp'>) {
-  const [json, setJson] = useState('')
-  const [problem, setProblem] = useState<string | null>(null)
-  const [presetNote, setPresetNote] = useState<string | null>(null)
+type PluginFilter = 'all' | 'connectors' | 'skills'
 
-  const add = async (): Promise<void> => {
-    setProblem(null)
+/**
+ * Ajustes → Plugins: connectors (MCP servers) and skills, as in ADR 0007. The catalog, the login
+ * and installed plugins come in later phases; for now a connector is added by its JSON.
+ */
+function PluginsTab({ mcp, onMcp, prefs, onPrefs, threadId }: Pick<SettingsProps, 'mcp' | 'onMcp' | 'prefs' | 'onPrefs' | 'threadId'>) {
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<PluginFilter>('all')
+  const [adding, setAdding] = useState<'mcp' | 'skill' | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [skills, setSkills] = useState<SkillInfo[] | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+
+  const reload = useCallback(async (): Promise<void> => {
     try {
-      onMcp(await api.mcp.add(json))
-      setJson('')
+      setSkills(await api.skills.list(threadId))
     } catch (failure) {
       setProblem(remoteErrorMessage(failure))
     }
+  }, [threadId])
+  useEffect(() => {
+    void reload()
+  }, [reload, prefs.disabledSkills, prefs.skillSources])
+
+  const wanted = query.trim().toLowerCase()
+  const matches = (...texts: string[]): boolean => !wanted || texts.some((text) => text.toLowerCase().includes(wanted))
+  const servers = mcp.filter((server) => matches(server.name, server.target))
+  const shownSkills = (skills ?? []).filter((skill) => matches(skill.name, skill.description))
+  const add = (what: 'mcp' | 'skill'): void => {
+    setAdding(what)
+    setMenuOpen(false)
   }
 
   return (
     <>
-      <h2>Ferramentas MCP</h2>
-      <p className="lede">Um servidor conectado aqui fica disponível para todos os modelos, mesmo os que não têm suporte próprio a MCP. Cada uso pede a sua confirmação.</p>
-      {mcp.length === 0 ? (
-        <div className="settings-empty">
-          <span className="cost-card-icon"><Blocks size={16} aria-hidden /></span>
-          <span><strong>Nenhum servidor conectado</strong><small>Comece por um dos atalhos abaixo, ou cole a configuração de outro cliente MCP.</small></span>
+      <h2>Plugins</h2>
+      <p className="lede">Conectores dão aos modelos as ferramentas dos seus serviços, e skills ensinam como você faz uma tarefa. Tudo aqui vale para qualquer modelo, mesmo os que não têm MCP nem skills próprios.</p>
+      <div className="plugins-toolbar">
+        <label className="plugins-search">
+          <Search size={13} aria-hidden />
+          <input aria-label="Procurar" placeholder="Procurar" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        <div className="segmented" role="group" aria-label="Mostrar">
+          {([['all', 'Todos', null], ['connectors', 'Conectores', mcp.length], ['skills', 'Skills', skills?.length ?? 0]] as const).map(([id, label, count]) => (
+            <button key={id} className={filter === id ? 'on' : ''} aria-pressed={filter === id} onClick={() => setFilter(id)}>
+              {label}{count !== null && <span className="segmented-count">{count}</span>}
+            </button>
+          ))}
         </div>
-      ) : (
+        <div
+          className="plugins-add"
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && menuOpen) {
+              event.stopPropagation()
+              setMenuOpen(false)
+            }
+          }}
+        >
+          <button className="button" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+            Adicionar <ChevronDown size={13} aria-hidden />
+          </button>
+          {menuOpen && (
+            <div className="plugins-add-menu" role="menu">
+              <button role="menuitem" onClick={() => add('mcp')}>
+                <Blocks size={15} aria-hidden />
+                <span><strong>Servidor MCP</strong><small>Um atalho pronto, ou o JSON de outro cliente MCP</small></span>
+              </button>
+              <button role="menuitem" onClick={() => add('skill')}>
+                <BookOpen size={15} aria-hidden />
+                <span><strong>Nova skill</strong><small>Um SKILL.md na pasta do Claudio, aberto no seu editor</small></span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {adding === 'mcp' && <McpAddCard onMcp={onMcp} onClose={() => setAdding(null)} />}
+      {adding === 'skill' && (
+        <NewSkillCard
+          onClose={() => setAdding(null)}
+          onCreated={() => {
+            setAdding(null)
+            void reload()
+          }}
+        />
+      )}
+      {problem && <p className="result failed">{problem}</p>}
+
+      {filter !== 'skills' && (
+        <section className="plugins-group" aria-label="Conectores">
+          <div className="plugins-group-label">Conectores <span className="count">{mcp.length}</span></div>
+          <ConnectorList servers={servers} total={mcp.length} onMcp={onMcp} onAdd={() => add('mcp')} />
+        </section>
+      )}
+      {filter !== 'connectors' && (
+        <section className="plugins-group" aria-label="Skills">
+          <div className="plugins-group-label">
+            Skills <span className="count">{skills?.length ?? 0}</span>
+            <span className="aside">O índice entra nas conversas novas; pelo menu /, a skill vale na hora</span>
+          </div>
+          <SkillList skills={skills} shown={shownSkills} prefs={prefs} onPrefs={onPrefs} threadId={threadId} onProblem={setProblem} onAdd={() => add('skill')} />
+          <SkillFolders skills={skills ?? []} prefs={prefs} onPrefs={onPrefs} />
+        </section>
+      )}
+    </>
+  )
+}
+
+function ConnectorList({ servers, total, onMcp, onAdd }: { servers: McpStatus[]; total: number; onMcp(servers: McpStatus[]): void; onAdd(): void }) {
+  if (total === 0) {
+    return (
+      <div className="settings-empty">
+        <span className="cost-card-icon"><Blocks size={16} aria-hidden /></span>
+        <span><strong>Nenhum conector</strong><small>Um servidor MCP conectado aqui fica disponível para todos os modelos. Cada uso pede a sua confirmação.</small></span>
+        <button className="button" onClick={onAdd}>Adicionar servidor MCP</button>
+      </div>
+    )
+  }
+  if (servers.length === 0) return <p className="hint">Nenhum conector com esse nome.</p>
+  return (
         <div className="provider-list">
-          {mcp.map((server) => (
+          {servers.map((server) => (
             <div className="mcp-server" key={server.name}>
               <div className="mcp-head">
                 <span className={`status-dot ${server.status === 'connected' ? 'connected' : server.status === 'error' ? 'error' : 'idle'}`} aria-hidden />
@@ -319,14 +421,33 @@ function McpTab({ mcp, onMcp }: Pick<SettingsProps, 'mcp' | 'onMcp'>) {
             </div>
           ))}
         </div>
-      )}
+  )
+}
+
+function McpAddCard({ onMcp, onClose }: { onMcp(servers: McpStatus[]): void; onClose(): void }) {
+  const [json, setJson] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [presetNote, setPresetNote] = useState<string | null>(null)
+
+  const add = async (): Promise<void> => {
+    setProblem(null)
+    try {
+      onMcp(await api.mcp.add(json))
+      setJson('')
+    } catch (failure) {
+      setProblem(remoteErrorMessage(failure))
+    }
+  }
+
+  return (
       <div className="settings-card mcp-add">
       <div className="settings-card-head">
         <span className="cost-card-icon"><Plus size={16} aria-hidden /></span>
         <div>
-          <h3>Adicionar servidor</h3>
+          <h3>Adicionar servidor MCP</h3>
           <p className="hint">Cole o mesmo JSON que você usaria em outros clientes MCP. Só adicione servidores em que confia: eles rodam com as suas permissões.</p>
         </div>
+        <button className="icon-button card-close" aria-label="Fechar" title="Fechar" onClick={onClose}><X size={14} /></button>
       </div>
       <div className="preset-row">
         {MCP_PRESETS.map((preset) => (
@@ -361,7 +482,159 @@ function McpTab({ mcp, onMcp }: Pick<SettingsProps, 'mcp' | 'onMcp'>) {
         {problem && <span className="result failed">{problem}</span>}
       </div>
       </div>
-    </>
+  )
+}
+
+function NewSkillCard({ onCreated, onClose }: { onCreated(): void; onClose(): void }) {
+  const [name, setName] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const valid = validSkillName(name)
+  const create = async (): Promise<void> => {
+    setBusy(true)
+    setProblem(null)
+    try {
+      await api.skills.create(name)
+      onCreated()
+    } catch (failure) {
+      setProblem(remoteErrorMessage(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="settings-card new-skill">
+      <div className="settings-card-head">
+        <span className="cost-card-icon"><BookOpen size={16} aria-hidden /></span>
+        <div>
+          <h3>Nova skill</h3>
+          <p className="hint">O Claudio cria <code>{name || 'nome'}/SKILL.md</code> na pasta dele e abre no seu editor. Descreva o que a skill faz e quando usar: é isso que os modelos leem para decidir.</p>
+        </div>
+        <button className="icon-button card-close" aria-label="Fechar" title="Fechar" onClick={onClose}><X size={14} /></button>
+      </div>
+      <form className="row-actions" onSubmit={(event) => {
+        event.preventDefault()
+        if (valid && !busy) void create()
+      }}>
+        <input className="skill-name-input" aria-label="Nome da skill" placeholder="revisar-pr" spellCheck={false} value={name} onChange={(event) => setName(event.target.value.toLowerCase())} />
+        <button className="button primary" type="submit" disabled={!valid || busy}>Criar e abrir</button>
+        {name && !valid && <span className="hint">Use letras minúsculas, números e hífens.</span>}
+        {problem && <span className="result failed">{problem}</span>}
+      </form>
+    </div>
+  )
+}
+
+const ORIGIN_LABELS: Record<SkillOrigin, string> = { user: 'Você', project: 'Projeto' }
+
+function SkillList({ skills, shown, prefs, onPrefs, threadId, onProblem, onAdd }: {
+  skills: SkillInfo[] | null
+  shown: SkillInfo[]
+  prefs: Preferences
+  onPrefs(patch: Partial<Preferences>): Promise<void>
+  threadId: string | null
+  onProblem(problem: string | null): void
+  onAdd(): void
+}) {
+  // The switch moves on the click; the saved preference follows a moment later.
+  const [disabled, setDisabled] = useState(prefs.disabledSkills ?? [])
+  useEffect(() => setDisabled(prefs.disabledSkills ?? []), [prefs.disabledSkills])
+  if (skills === null) return <p className="hint">Procurando skills…</p>
+  if (skills.length === 0) {
+    return (
+      <div className="settings-empty">
+        <span className="cost-card-icon"><BookOpen size={16} aria-hidden /></span>
+        <span><strong>Nenhuma skill</strong><small>O Claudio lê as skills do Claude Code e do Codex, e as da pasta <code>.claude/skills</code> ou <code>.agents/skills</code> do projeto.</small></span>
+        <button className="button" onClick={onAdd}>Nova skill</button>
+      </div>
+    )
+  }
+  if (shown.length === 0) return <p className="hint">Nenhuma skill com esse nome.</p>
+  const toggle = (skill: SkillInfo, on: boolean): void => {
+    const key = skillKey(skill)
+    const next = on ? disabled.filter((entry) => entry !== key) : [...disabled, key]
+    setDisabled(next)
+    void onPrefs({ disabledSkills: next })
+  }
+  const open = (skill: SkillInfo): void => {
+    onProblem(null)
+    api.skills.open(threadId, skill.source, skill.name).catch((failure: unknown) => onProblem(remoteErrorMessage(failure)))
+  }
+  return (
+    <div className="provider-list skill-list">
+      {shown.map((skill) => {
+        const folderOn = prefs.skillSources?.[skill.source] !== false
+        const { origin, label } = SKILL_SOURCE_INFO[skill.source]
+        return (
+          <div className={`skill-row${usableSkill(skill) ? '' : ' muted'}`} key={skillKey(skill)}>
+            <span className="skill-mark" aria-hidden><BookOpen size={15} /></span>
+            <div className="skill-body">
+              <div className="skill-name">
+                <code>{skill.name}</code>
+                {skill.problem && <span className="skill-tag warn">Com problema</span>}
+                {skill.shadowedBy && <span className="skill-tag">Substituída: {SKILL_SOURCE_INFO[skill.shadowedBy].label}</span>}
+                {!skill.modelInvocable && <span className="skill-tag">Só pelo menu /</span>}
+                {!skill.userInvocable && <span className="skill-tag">Só o modelo usa</span>}
+              </div>
+              <div className="skill-desc" title={skill.problem ?? skill.description}>{skill.problem ?? skill.description}</div>
+              <div className="skill-meta">
+                Skill · {ORIGIN_LABELS[origin]} · <code>{label}</code>
+                {skill.argumentHint && <> · <code>/{skill.name} {skill.argumentHint}</code></>}
+              </div>
+            </div>
+            <button className="icon-button" aria-label={`Abrir ${skill.name}`} title="Abrir o SKILL.md no seu editor" onClick={() => open(skill)}>
+              <ExternalLink size={13} />
+            </button>
+            <input
+              type="checkbox"
+              className="switch"
+              aria-label={`Usar ${skill.name}`}
+              title={folderOn ? undefined : `A pasta ${label} está desligada`}
+              checked={!disabled.includes(skillKey(skill)) && folderOn}
+              disabled={!folderOn || !!skill.problem}
+              onChange={(event) => toggle(skill, event.target.checked)}
+            />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Which folders are read. All of them, unless turned off here. */
+function SkillFolders({ skills, prefs, onPrefs }: { skills: SkillInfo[]; prefs: Preferences; onPrefs(patch: Partial<Preferences>): Promise<void> }) {
+  const [sources, setSources] = useState(prefs.skillSources ?? {})
+  useEffect(() => setSources(prefs.skillSources ?? {}), [prefs.skillSources])
+  return (
+    <details className="skill-folders">
+      <summary>Pastas onde o Claudio procura skills</summary>
+      <ul>
+        {SKILL_SOURCES.map((source) => {
+          const { origin, label } = SKILL_SOURCE_INFO[source]
+          const count = skills.filter((skill) => skill.source === source).length
+          const on = sources[source] !== false
+          return (
+            <li key={source}>
+              <span>
+                <code>{source === 'claudio' ? 'Pasta do Claudio' : label}</code>
+                <small>{origin === 'user' ? 'Suas, em todo projeto' : 'Do projeto aberto'} · {count} {count === 1 ? 'skill' : 'skills'}</small>
+              </span>
+              <input
+                type="checkbox"
+                className="switch"
+                aria-label={`Ler ${source === 'claudio' ? 'a pasta do Claudio' : label}`}
+                checked={on}
+                onChange={(event) => {
+                  const next = { ...sources, [source]: event.target.checked }
+                  setSources(next)
+                  void onPrefs({ skillSources: next })
+                }}
+              />
+            </li>
+          )
+        })}
+      </ul>
+    </details>
   )
 }
 
@@ -652,7 +925,8 @@ export function Settings(props: SettingsProps) {
   const [tab, setTab] = useState<Tab>(props.initialTab ?? 'providers')
   const { onClose } = props
   const unpriced = props.models.filter((model) => !model.pricing && !props.prefs.priceOverrides?.[modelKey(model)]).length
-  const failing = Object.keys(props.errors).length + props.mcp.filter((server) => server.status === 'error').length
+  const failing = Object.keys(props.errors).length
+  const failingServers = props.mcp.filter((server) => server.status === 'error').length
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -665,13 +939,14 @@ export function Settings(props: SettingsProps) {
   const tabs: [Tab, string, typeof Cloud][] = [
     ['general', 'Geral', SlidersHorizontal],
     ['providers', 'Provedores', Cloud],
-    ['mcp', 'Ferramentas MCP', Blocks],
+    ['plugins', 'Plugins', Blocks],
     ['memory', 'Memória', Brain],
     ['costs', 'Custos', Wallet]
   ]
   // A small mark where something waits: a provider or server failing, models without a price.
   const marks: Partial<Record<Tab, string>> = {
     ...(failing > 0 ? { providers: 'Com erro' } : {}),
+    ...(failingServers > 0 ? { plugins: 'Conector com erro' } : {}),
     ...(unpriced > 0 ? { costs: `${unpriced} sem preço` } : {})
   }
 
@@ -688,7 +963,7 @@ export function Settings(props: SettingsProps) {
           <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id} onClick={() => setTab(id)}>
             <Icon size={15} className="settings-nav-icon" aria-hidden />
             {label}
-            {marks[id] && <span className={`settings-nav-mark ${id === 'providers' ? 'error' : ''}`} title={marks[id]} aria-hidden />}
+            {marks[id] && <span className={`settings-nav-mark ${id === 'providers' || id === 'plugins' ? 'error' : ''}`} title={marks[id]} aria-hidden />}
           </button>
         ))}
       </nav>
@@ -696,7 +971,7 @@ export function Settings(props: SettingsProps) {
         <div className="settings-page">
           {tab === 'general' && <GeneralTab prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'providers' && <ProvidersTab providers={props.providers} models={props.models} errors={props.errors} onProviders={props.onProviders} onClose={onClose} />}
-          {tab === 'mcp' && <McpTab mcp={props.mcp} onMcp={props.onMcp} />}
+          {tab === 'plugins' && <PluginsTab mcp={props.mcp} onMcp={props.onMcp} prefs={props.prefs} onPrefs={props.onPrefs} threadId={props.threadId} />}
           {tab === 'memory' && <MemoryTab prefs={props.prefs} onPrefs={props.onPrefs} />}
           {tab === 'costs' && <CostsTab models={props.models} prefs={props.prefs} onPrefs={props.onPrefs} />}
         </div>

@@ -1,6 +1,6 @@
 # ADR 0001: Registro de atividade e pontos de restauração
 
-Status: aceito (2026-12-07). O registro (parte 1) e o núcleo dos pontos de restauração (parte 2) estão implementados. A tela de desfazer (`ChangesPanel`) também. Falta a aba "Atividade".
+Status: aceito (2026-12-07). O registro (parte 1) e o núcleo dos pontos de restauração (parte 2) estão implementados. A tela de desfazer (`ChangesPanel`) e a aba "Atividade" também (veja "A aba Atividade", no fim).
 
 ## Contexto
 
@@ -52,3 +52,11 @@ Painel de atividade na interface, política por projeto, mascaramento de segredo
 - O formato precisa ser estável: cada linha leva `v: 1`.
 - O espaço cresce com o uso. Contamos com linhas pequenas; limpar registros antigos fica para quando houver painel.
 - **Não verificado ainda:** nenhum modelo real editou arquivo. O formato do evento `tool` está testado só contra o servidor simulado.
+
+## A aba Atividade
+
+Implementada depois deste ADR. O texto veio do `CLAUDE.md` em 2026-12-10, para abrir espaço lá.
+
+- A aba **Atividade** (painel do projeto) lê as últimas 2000 entradas por `activity.list`: resumo (execuções, ferramentas por decisão, arquivos alterados e desfeitos), custo por modelo com os preços de cada um (inclui a chamada do resumo da compactação) e linha do tempo com filtro para negadas, bloqueadas e erros. Recusas e bloqueios não entram na conta de "erros", porque já têm contagem própria. Conversas anteriores ao registro aparecem vazias.
+- **Cache no resumo:** parte da entrada lida do cache, parte da saída no custo e respostas que perderam o cache (leram menos da metade do prompt anterior, acima de 1024 tokens), com a causa: troca de modelo, compactação, pausa de mais de 5 minutos ou outro motivo. Só contam modelos que já mostraram cache.
+- Eventos novos desde então: `change`, `compact`, `revert`, `check` (verificação do projeto) e `skill` (uma skill enviada pelo menu `/`, só o nome e a pasta).

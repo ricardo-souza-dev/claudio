@@ -1,6 +1,7 @@
-import { ArrowUp, ChevronDown, FileText, Paperclip, Square, X } from 'lucide-react'
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
+import { ArrowUp, BookOpen, ChevronDown, FileText, Paperclip, Square, X } from 'lucide-react'
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 import { EFFORT_LEVELS, modelKey, type Effort, type ModelInfo, type ModelRef, type OutgoingAttachment, type PermissionMode } from '../../shared/types'
+import { SKILL_SOURCE_INFO, skillCommand, skillKey, slashMatches, slashQuery, usableSkill, type SkillInfo } from '../../shared/skills'
 import { formatFileSize, modelLabel } from './format'
 import { EffortPicker } from './EffortPicker'
 import { ProfilePicker } from './ProfilePicker'
@@ -46,6 +47,8 @@ interface ComposerProps {
   /** The run waits on a question or a permission, answered in the card above. */
   asking?: boolean
   hasTools: boolean
+  /** Offered by the / menu. A message that starts with /name sends that skill's instructions along. */
+  skills?: SkillInfo[]
   meter: ReactNode
   onPickModel(): void
   onDraftChange(draft: { text: string; hasImages: boolean }): void
@@ -57,6 +60,8 @@ interface ComposerProps {
 }
 
 const MAX_HEIGHT = 240
+/** What the / menu shows at once; typing more of the name narrows it. */
+const MAX_MENU_ITEMS = 8
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(props, ref) {
   const { model, autoModel, models, effort, permission, running, hasTools } = props
@@ -67,6 +72,22 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const nextId = useRef(0)
+  // The / menu: open while the box holds only /part-of-a-name, until Esc for that same text.
+  const menuId = useId()
+  const [menuIndex, setMenuIndex] = useState(0)
+  const [dismissedAt, setDismissedAt] = useState<string | null>(null)
+  const query = slashQuery(text)
+  const offered = useMemo(() => (query === null ? [] : slashMatches(props.skills ?? [], query).slice(0, MAX_MENU_ITEMS)), [query, props.skills])
+  const menuOpen = offered.length > 0 && dismissedAt !== text
+  const active = Math.min(menuIndex, Math.max(0, offered.length - 1))
+  useEffect(() => setMenuIndex(0), [query])
+  const command = skillCommand(text)
+  const recognized = command ? (props.skills ?? []).find((skill) => skill.name === command.name && usableSkill(skill) && skill.userInvocable) : undefined
+  const chooseSkill = (skill: SkillInfo): void => {
+    setText(`/${skill.name} `)
+    setMenuIndex(0)
+    area.current?.focus()
+  }
 
   useImperativeHandle(
     ref,
@@ -158,6 +179,31 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
       >
+        {menuOpen && (
+          <div className="slash-menu" id={menuId} role="listbox" aria-label="Skills">
+            <div className="slash-head"><span>Skills</span><span>↑ ↓ escolhe · Enter insere · Esc fecha</span></div>
+            {offered.map((skill, index) => (
+              <div
+                key={skillKey(skill)}
+                id={`${menuId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                className={`slash-item${index === active ? ' on' : ''}`}
+                onMouseDown={(event) => {
+                  // Keeps the focus in the message box.
+                  event.preventDefault()
+                  chooseSkill(skill)
+                }}
+                onMouseMove={() => setMenuIndex(index)}
+              >
+                <span className="slash-name">/{skill.name}</span>
+                {skill.argumentHint && <span className="slash-arg">{skill.argumentHint}</span>}
+                <span className="slash-desc">{skill.description}</span>
+                <span className="slash-origin">{SKILL_SOURCE_INFO[skill.source].origin === 'project' ? 'Projeto' : 'Você'}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {pending.length > 0 && (
           <ul className="attachments" aria-label="Anexos">
             {pending.map((file) => (
@@ -177,9 +223,31 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           rows={1}
           placeholder={placeholder}
           aria-label="Mensagem"
+          aria-autocomplete="list"
+          aria-controls={menuOpen ? menuId : undefined}
+          aria-activedescendant={menuOpen ? `${menuId}-${active}` : undefined}
           onChange={(event) => setText(event.target.value)}
           onPaste={onPaste}
           onKeyDown={(event) => {
+            if (menuOpen && !event.nativeEvent.isComposing) {
+              const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+              if (step) {
+                event.preventDefault()
+                setMenuIndex((active + step + offered.length) % offered.length)
+                return
+              }
+              if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+                event.preventDefault()
+                chooseSkill(offered[active])
+                return
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                setDismissedAt(text)
+                return
+              }
+            }
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
               submit()
@@ -201,6 +269,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               event.target.value = ''
             }}
           />
+          {recognized && (
+            <span className="composer-skill" title={recognized.description}>
+              <BookOpen size={12} aria-hidden />
+              Vai com a skill {recognized.name}{!command?.args && recognized.argumentHint ? ` · ${recognized.argumentHint}` : ''}
+            </span>
+          )}
           <div className="composer-spacer" />
 
           {running && hasContent ? (
