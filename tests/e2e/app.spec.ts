@@ -1543,6 +1543,12 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await expect(panel.getByLabel('Branch', { exact: true })).toHaveValue('principal')
   await expect(panel.getByText('Tudo em dia', { exact: true })).toBeVisible()
   await expect(panel.getByText('Nenhuma alteração pendente nesta pasta.')).toBeVisible()
+  // History, PRs, CI and issues wait folded in one row under the changes; each opens below it.
+  const commitsItem = panel.getByRole('button', { name: 'Commits recentes' })
+  await expect(commitsItem).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.locator('.commit-list')).toHaveCount(0)
+  await commitsItem.click()
+  await expect(commitsItem).toHaveAttribute('aria-expanded', 'true')
   await expect(panel.getByText('Primeiro commit', { exact: true })).toBeVisible()
   await expect(panel.locator('.section-count')).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Gerar mensagem do commit com IA' })).toBeDisabled()
@@ -1595,7 +1601,13 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await expect(panel.getByRole('button', { name: 'Fazer commit' })).toBeDisabled()
   expect(repo('rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/principal')
 
-  // Pull requests come from the GitHub CLI.
+  // Pull requests come from the GitHub CLI. Closed, the item already says how many are open.
+  const prsItem = panel.getByRole('button', { name: /^PRs\b/ })
+  await expect(prsItem).toHaveAccessibleName('PRs: 2 abertos')
+  await prsItem.click()
+  // One item open at a time: the history folds away.
+  await expect(commitsItem).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.locator('.commit-list')).toHaveCount(0)
   await expect(panel.getByText('Corrige o login')).toBeVisible()
   await expect(panel.getByText('aprovado')).toBeVisible()
   await expect(panel.locator('.pr-tag', { hasText: 'rascunho' })).toBeVisible()
@@ -1648,6 +1660,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   expect(asked).not.toContain('segredo-do-env')
   await rm(path.join(workspace, '.env'))
 
+  await commitsItem.click()
   await panel.getByRole('button', { name: 'Fazer commit' }).click()
   await expect(panel.locator('.commit-subject').first()).toHaveText('feat(painel): adiciona a segunda linha')
   await expect(panel.getByRole('heading', { name: 'Preparadas (0)' })).toHaveCount(0)
@@ -1757,6 +1770,15 @@ test('GitHub: a CI failure goes to the agent, a review is drafted by both and pu
   const panel = page.getByRole('complementary', { name: /^Projeto/ })
   const box = page.getByLabel('Mensagem', { exact: true })
 
+  // Closed, the CI says it failed, so the failure isn't missed with the row folded.
+  const ciItem = panel.getByRole('button', { name: /^CI\b/ })
+  await expect(ciItem).toHaveAccessibleName('CI: falhou')
+  await expect(ciItem).toHaveClass(/\bbad\b/)
+  await expect(ciItem.locator('.check-icon.failure')).toBeVisible()
+  await expect(panel.getByRole('button', { name: /^Issues\b/ })).toHaveAccessibleName('Issues: 2 abertas')
+  await shot(page, '59-linha-do-repositorio')
+  await ciItem.click()
+
   // The newest run of each workflow on this branch; the failed one can go to the agent.
   const runs = panel.getByRole('list', { name: 'Execuções da CI' })
   await expect(runs.locator('.ci-run')).toHaveCount(2)
@@ -1771,6 +1793,8 @@ test('GitHub: a CI failure goes to the agent, a review is drafted by both and pu
   await box.fill('')
 
   // Each PR shows its checks; its row opens the review.
+  await panel.getByRole('button', { name: /^PRs\b/ }).click()
+  await expect(runs).toHaveCount(0)
   const prs = panel.locator('.pr-list').first()
   await expect(prs.locator('.pr', { hasText: '#42' }).locator('.check-icon.success')).toBeVisible()
   await expect(prs.locator('.pr', { hasText: '#43' }).locator('.check-icon.failure')).toBeVisible()
@@ -1821,6 +1845,7 @@ test('GitHub: a CI failure goes to the agent, a review is drafted by both and pu
   await expect(prs.locator('.pr', { hasText: '#42' })).not.toContainText('pendente')
 
   // An issue becomes a branch and a new conversation, with its text waiting to be sent.
+  await panel.getByRole('button', { name: /^Issues\b/ }).click()
   const issues = panel.getByRole('list', { name: 'Issues abertas' })
   await expect(issues).toContainText('Login falha com acentuação')
   await issues.locator('.issue', { hasText: '#12' }).hover()
@@ -1879,8 +1904,19 @@ test('a project with several repositories: each one with its own branch and comm
   await expect(apiBlock.locator('.repo-head .panel-count')).toHaveCount(0)
   await expect(panel.getByRole('tab', { name: /Git/ })).toContainText('1')
 
+  // A repository with work opens by itself, its changes in view; the others stay closed.
+  await expect(webBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'true')
+  await expect(webBlock.locator('.git-file', { hasText: 'base.txt' })).toBeVisible()
+  await expect(apiBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+  // Open, its branch and menu share the header row instead of taking one of their own.
+  const webHead = webBlock.locator('.repo-head')
+  await expect(webHead.getByLabel('Branch', { exact: true })).toHaveValue('principal-web')
+  await expect(webHead.getByRole('button', { name: 'Mais ações do Git' })).toBeVisible()
+  await expect(webBlock.locator('.repo-head .repo-branch')).toHaveCount(0)
+  expect(await panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+
   // Its commit stays in that repository.
-  await webBlock.locator('.repo-toggle').click()
+  await webBlock.getByRole('button', { name: 'Commits recentes' }).click()
   await webBlock.getByRole('button', { name: 'Preparar todas' }).click()
   await webBlock.getByLabel('Texto do commit').fill('Muda o web')
   await webBlock.getByRole('button', { name: 'Fazer commit' }).click()
@@ -1900,6 +1936,7 @@ test('a project with several repositories: each one with its own branch and comm
   await panel.getByRole('tab', { name: /Git/ }).click()
   await expect(webBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'true')
   await expect(apiBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+  await expect(webBlock.getByRole('button', { name: 'Commits recentes' })).toHaveAttribute('aria-expanded', 'true')
 
   // Clicked in the Git tab, the screen opens in the same simulator; the diff is a button away.
   const simulatorTitles = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))
@@ -1967,6 +2004,26 @@ test('a project with several repositories: each one with its own branch and comm
   await rm(colleague, { recursive: true, force: true }).catch(() => undefined)
   await rm(webRemote, { recursive: true, force: true }).catch(() => undefined)
 
+  // Closed by the person, a repository with work stays closed.
+  await webBlock.locator('.repo-toggle').click()
+  await writeFile(path.join(web, 'base.txt'), 'de novo\n')
+  await panel.getByRole('button', { name: 'Atualizar painel' }).click()
+  await expect(webBlock.locator('.repo-head .panel-count')).toHaveText('1')
+  await expect(webBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+
+  // Beside "pull em todos", one button opens every repository, and then closes them all.
+  await panel.getByRole('button', { name: 'Abrir todos os repositórios' }).click()
+  await expect(apiBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'true')
+  await expect(webBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'true')
+  await panel.getByRole('button', { name: 'Fechar todos os repositórios' }).click()
+  await expect(apiBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+  await expect(webBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+  // With only one open, the click closes it: the list gets short first.
+  await apiBlock.locator('.repo-toggle').click()
+  await panel.getByRole('button', { name: 'Fechar todos os repositórios' }).click()
+  await expect(apiBlock.locator('.repo-toggle')).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.getByRole('button', { name: 'Abrir todos os repositórios' })).toBeVisible()
+
   // The file tree covers them all.
   await panel.getByRole('tab', { name: 'Arquivos' }).click()
   await panel.getByLabel('Filtrar arquivos').fill('base.txt')
@@ -2033,7 +2090,8 @@ test('sync with local changes: a warning before Git refuses, set aside and put b
   // Set aside, brought and put back: the same line changed on both sides, so it asks.
   await notice.getByRole('button', { name: 'Guardar, trazer e reaplicar' }).click()
   const conflict = webBlock.getByRole('region', { name: 'Conflito ao reaplicar suas alterações' })
-  await expect(conflict).toBeVisible()
+  // About ten Git commands in a row: on Windows under load they can take more than 5 s.
+  await expect(conflict).toBeVisible({ timeout: 15_000 })
   await expect(webBlock.locator('.repo-tag')).toHaveText('1 conflito')
   await expect(conflict.getByRole('button', { name: 'Concluir' })).toBeDisabled()
   expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Do colega')

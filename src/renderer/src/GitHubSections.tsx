@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { issueBranchName, type CheckState, type CiListing, type IssueListing } from '../../shared/github'
 import type { GitStatus } from '../../shared/types'
 import { remoteErrorMessage } from './format'
-import { Section } from './PanelSection'
+import { ExtraHead } from './PanelSection'
 import { api } from './store'
 
 /** What the GitHub parts of the panel can ask of the conversation. Both leave text for the person to send. */
@@ -14,12 +14,17 @@ export interface GitHubActions {
 
 export const GitHubContext = createContext<GitHubActions>({})
 
+/** The CLI's way of saying the repository isn't on GitHub: there is nothing to show. */
+export function notOnGitHub(error?: string): boolean {
+  return !!error && /no git remotes|known GitHub host|none of the git remotes|not a git repository/i.test(error)
+}
+
 /**
- * Errors these sections keep to themselves: the repository isn't on GitHub, so there is nothing to
- * show, or the CLI isn't logged in, which the pull requests section right beside them already says.
+ * Errors CI and issues keep to themselves: the repository isn't on GitHub, or the CLI isn't
+ * logged in, which the pull requests item right beside them already says.
  */
 export function quietError(error?: string): boolean {
-  return !!error && /no git remotes|known GitHub host|none of the git remotes|not a git repository|gh auth login/i.test(error)
+  return notOnGitHub(error) || (!!error && /gh auth login/i.test(error))
 }
 
 export const CHECK_TEXT: Record<CheckState, string> = { pending: 'rodando', success: 'passou', failure: 'falhou', neutral: 'sem resultado' }
@@ -34,11 +39,9 @@ export function CheckIcon({ state, size = 12 }: { state: CheckState; size?: numb
 
 const RUN_POLL_MS = 15_000
 
-/** The newest result of each workflow on the branch checked out, and a way to hand a failure to the agent. */
-export function CiSection({ threadId, repo, status, onError }: { threadId: string; repo: string; status: GitStatus; onError(message: string | null): void }) {
-  const { askAgent } = useContext(GitHubContext)
+/** The newest result of each workflow on the branch checked out, read again while one runs. */
+export function useCi(threadId: string, repo: string, status: GitStatus): { listing: CiListing | null; load(): Promise<void> } {
   const [listing, setListing] = useState<CiListing | null>(null)
-  const [fixing, setFixing] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     setListing(await api.github.ci(threadId, repo).catch((error: unknown) => ({ available: true, branch: null, runs: [], head: null, error: remoteErrorMessage(error) })))
@@ -59,7 +62,26 @@ export function CiSection({ threadId, repo, status, onError }: { threadId: strin
     return () => clearInterval(timer)
   }, [pending, load])
 
-  if (!listing || !listing.available || !status.hasRemote || !listing.branch || quietError(listing.error)) return null
+  return { listing, load }
+}
+
+/** The CI has something to say here: the CLI is there, the repository is on GitHub and on a branch. */
+export function ciShown(listing: CiListing | null, status: GitStatus): listing is CiListing {
+  return !!listing && listing.available && status.hasRemote && !!listing.branch && !quietError(listing.error)
+}
+
+/** The state of the runs in one word, the worst first: a failure matters more than what passed. */
+export function ciState(listing: CiListing): CheckState | null {
+  for (const state of ['failure', 'pending', 'success', 'neutral'] as const) {
+    if (listing.runs.some((run) => run.state === state)) return state
+  }
+  return null
+}
+
+/** The runs, each a click away from GitHub, and a failure a click away from the agent. */
+export function CiRuns({ threadId, repo, listing, onReload, onError }: { threadId: string; repo: string; listing: CiListing; onReload(): void; onError(message: string | null): void }) {
+  const { askAgent } = useContext(GitHubContext)
+  const [fixing, setFixing] = useState<number | null>(null)
 
   const fix = async (id: number): Promise<void> => {
     if (!askAgent) return
@@ -75,17 +97,12 @@ export function CiSection({ threadId, repo, status, onError }: { threadId: strin
   }
 
   return (
-    <Section
-      title="CI"
-      note={listing.runs.length === 0 && !listing.error ? `nada em ${listing.branch}` : undefined}
-      actions={
-        <span className="panel-section-actions">
-          <button className="icon-button" aria-label="Atualizar CI" title="Atualizar" onClick={() => void load()}>
-            <RefreshCw size={12} />
-          </button>
-        </span>
-      }
-    >
+    <>
+      <ExtraHead note={listing.runs.length === 0 && !listing.error ? `Nenhuma execução em ${listing.branch}` : undefined}>
+        <button className="icon-button" aria-label="Atualizar CI" title="Atualizar" onClick={onReload}>
+          <RefreshCw size={12} />
+        </button>
+      </ExtraHead>
       {listing.error && <p className="panel-empty">{listing.error.split('\n')[0]}</p>}
       {listing.runs.length > 0 && (
         <ul className="ci-list" aria-label="Execuções da CI">
@@ -115,19 +132,15 @@ export function CiSection({ threadId, repo, status, onError }: { threadId: strin
           })}
         </ul>
       )}
-    </Section>
+    </>
   )
 }
 
 const ISSUES_SHOWN = 8
 
-/** Open issues, each one a click away from a branch and a conversation about it. */
-export function IssuesSection({ threadId, repo, status, onStatus, onError }: { threadId: string; repo: string; status: GitStatus; onStatus(status: GitStatus): void; onError(message: string | null): void }) {
-  const { startConversation } = useContext(GitHubContext)
+/** The open issues of the repository, read once when it opens and again on request. */
+export function useIssues(threadId: string, repo: string): { listing: IssueListing | null; load(): Promise<void> } {
   const [listing, setListing] = useState<IssueListing | null>(null)
-  const [confirming, setConfirming] = useState<number | null>(null)
-  const [starting, setStarting] = useState(false)
-  const [all, setAll] = useState(false)
 
   const load = useCallback(async () => {
     setListing(await api.github.issues(threadId, repo).catch((error: unknown) => ({ available: true, issues: [], error: remoteErrorMessage(error) })))
@@ -137,7 +150,20 @@ export function IssuesSection({ threadId, repo, status, onStatus, onError }: { t
     void load()
   }, [load])
 
-  if (!listing || !listing.available || !status.hasRemote || quietError(listing.error)) return null
+  return { listing, load }
+}
+
+/** Issues have something to say here: the CLI is there and the repository is on GitHub. */
+export function issuesShown(listing: IssueListing | null, status: GitStatus): listing is IssueListing {
+  return !!listing && listing.available && status.hasRemote && !quietError(listing.error)
+}
+
+/** Open issues, each one a click away from a branch and a conversation about it. */
+export function IssueList({ threadId, repo, status, listing, onReload, onStatus, onError }: { threadId: string; repo: string; status: GitStatus; listing: IssueListing; onReload(): void; onStatus(status: GitStatus): void; onError(message: string | null): void }) {
+  const { startConversation } = useContext(GitHubContext)
+  const [confirming, setConfirming] = useState<number | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [all, setAll] = useState(false)
 
   const start = async (number: number): Promise<void> => {
     if (!startConversation) return
@@ -157,17 +183,12 @@ export function IssuesSection({ threadId, repo, status, onStatus, onError }: { t
 
   const shown = all ? listing.issues : listing.issues.slice(0, ISSUES_SHOWN)
   return (
-    <Section
-      title="Issues"
-      note={listing.issues.length === 0 && !listing.error ? 'nenhuma aberta' : undefined}
-      actions={
-        <span className="panel-section-actions">
-          <button className="icon-button" aria-label="Atualizar issues" title="Atualizar" onClick={() => void load()}>
-            <RefreshCw size={12} />
-          </button>
-        </span>
-      }
-    >
+    <>
+      <ExtraHead note={listing.issues.length === 0 && !listing.error ? 'Nenhuma issue aberta' : undefined}>
+        <button className="icon-button" aria-label="Atualizar issues" title="Atualizar" onClick={onReload}>
+          <RefreshCw size={12} />
+        </button>
+      </ExtraHead>
       {listing.error && <p className="panel-empty">{listing.error.split('\n')[0]}</p>}
       {shown.length > 0 && (
         <ul className="pr-list" aria-label="Issues abertas">
@@ -215,6 +236,6 @@ export function IssuesSection({ threadId, repo, status, onStatus, onError }: { t
           {all ? 'Mostrar menos' : `Mostrar todas (${listing.issues.length})`}
         </button>
       )}
-    </Section>
+    </>
   )
 }

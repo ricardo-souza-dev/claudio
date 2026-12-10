@@ -16,3 +16,13 @@ export function Section({ title, count, note, actions, children }: { title: stri
     </section>
   )
 }
+
+/** The first line of an item opened from a repository's row: what there is to say, and its actions. */
+export function ExtraHead({ note, children }: { note?: string; children?: ReactNode }) {
+  return (
+    <div className="repo-extra-head">
+      <span className="repo-extra-note">{note}</span>
+      <span className="panel-section-actions">{children}</span>
+    </div>
+  )
+}

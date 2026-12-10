@@ -607,7 +607,7 @@ button:disabled {
 }
 .repo-block.open > .repo-body {
   margin-left: 9px;
-  padding-left: 11px;
+  padding-left: 8px;
   border-left: 1px solid color-mix(in srgb, var(--rule) 60%, transparent);
 }
 /* A worktree hangs from its repository, one level in, on the same guide line as an open body. */
@@ -635,14 +635,19 @@ button:disabled {
 }
 .repo-pull-all {
   margin-left: auto;
+}
+.repo-pull-all,
+.repo-toggle-all {
   padding: 7px;
   color: var(--ink-3);
 }
-.repo-pull-all:disabled {
+.repo-pull-all:disabled,
+.repo-toggle-all:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.repo-pull-all:disabled:hover {
+.repo-pull-all:disabled:hover,
+.repo-toggle-all:disabled:hover {
   background: transparent;
   color: var(--ink-3);
 }
@@ -720,7 +725,7 @@ button:disabled {
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 7px 4px;
+  padding: 4px;
   border-radius: 4px;
   text-align: left;
   font-size: 12.5px;
@@ -748,10 +753,43 @@ button:disabled {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 6px 4px;
+  padding: 3px 4px;
   border-radius: 4px;
   text-align: left;
   font-size: 13px;
+  line-height: 1.5;
+}
+/* An open repository's branch and menu, in its own row: the name keeps priority, the branch
+   shrinks to an ellipsis before it. */
+.repo-head-branch {
+  flex: 0 1 auto;
+  display: flex;
+  min-width: 0;
+  max-width: 45%;
+}
+.repo-head-menu {
+  flex: none;
+  display: flex;
+}
+.repo-head-branch:empty,
+.repo-head-menu:empty {
+  display: none;
+}
+.git-branch.in-head {
+  min-width: 0;
+  padding: 0;
+}
+.git-branch.in-head select {
+  flex: 0 1 auto;
+  field-sizing: content;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.repo-head-menu .icon-button {
+  padding: 4px;
 }
 .repo-toggle:hover {
   background: var(--bg-hover);
@@ -812,7 +850,7 @@ button:disabled {
   align-items: center;
 }
 .repo-body {
-  padding: 2px 0 12px 8px;
+  padding: 0 0 8px;
 }
 /* Commits to bring that touch local changes: the button says so before the click. */
 .sync-button.warn {
@@ -979,13 +1017,73 @@ button:disabled {
   min-width: 0;
 }
 .git-workspace > .panel-section {
-  margin-top: 8px;
+  margin-top: 6px;
   padding-top: 0;
   border-top: 0;
 }
 .git-workspace > .panel-section > .panel-section-head {
   min-height: 20px;
   margin-bottom: 2px;
+}
+/* History, PRs, CI and issues: one quiet row under the changes, each item opening below it.
+   Closed, a repository stays as short as an editor's source control view. */
+.repo-extras {
+  margin-top: 2px;
+}
+.repo-extras-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-left: -2px;
+}
+.repo-extra-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.repo-extra-chip > svg {
+  flex: none;
+}
+.repo-extra-chip:hover {
+  background: var(--bg-hover);
+  color: var(--ink-2);
+}
+.repo-extra-chip[aria-expanded='true'] {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+.repo-extra-chip.bad,
+.repo-extra-chip.bad:hover {
+  color: var(--danger);
+}
+.repo-extra-count {
+  font: 400 10.5px/1 var(--mono);
+}
+.repo-extra-chip.pending .repo-extra-count {
+  color: var(--thread);
+}
+.repo-extra-body {
+  margin-top: 4px;
+}
+.repo-extra-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+.repo-extra-note {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  color: var(--ink-3);
 }
 .git-branch {
   display: flex;
@@ -1056,7 +1154,7 @@ button:disabled {
 .git-branch select optgroup {
   background: var(--bg-raised);
 }
-.git-branch + .panel-input {
+.git-new-branch {
   margin-top: 6px;
   font-family: var(--mono);
   font-size: 12.5px;
@@ -1100,6 +1198,7 @@ button:disabled {
   gap: 6px;
   min-width: 0;
   padding: 2px 4px;
+  line-height: 1.4;
   text-align: left;
 }
 .git-file-open > .git-file-label {
@@ -1168,7 +1267,7 @@ button:disabled {
   color: var(--danger);
 }
 .commit-form {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .commit-box {
   position: relative;
@@ -1222,7 +1321,7 @@ button:disabled {
   width: 100%;
   min-height: 28px;
   justify-content: center;
-  margin-top: 6px;
+  margin-top: 4px;
   border-radius: 7px;
   font-size: 12px;
   font-weight: 500;

@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowDownToLine, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, CloudUpload, ExternalLink, FileCode, FileDiff, GitBranch as BranchIcon, GitPullRequest, Loader2, Minus, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleDot, CloudUpload, ExternalLink, FileCode, FileDiff, GitBranch as BranchIcon, GitPullRequest, History, Loader2, Minus, MinusCircle, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
 import { prototypePath } from '../../shared/prototypes'
 import { ActivityTab } from './ActivityTab'
-import { CHECK_TEXT, CheckIcon, CiSection, GitHubContext, IssuesSection } from './GitHubSections'
-import { Section } from './PanelSection'
+import { CHECK_TEXT, CheckIcon, CiRuns, ciShown, ciState, GitHubContext, IssueList, issuesShown, notOnGitHub, useCi, useIssues } from './GitHubSections'
+import { ExtraHead, Section } from './PanelSection'
 import { ReviewDialog } from './ReviewDialog'
 import { DesignTab } from './DesignTab'
 import { FileIcon, FolderIcon } from './FileIcon'
@@ -262,14 +263,10 @@ function DiscardAll({ files, onAct }: { files: GitFile[]; onAct(action: GitActio
   )
 }
 
-function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId: string; repo: string; status: GitStatus; onStatus(status: GitStatus): void; onError(message: string | null): void }) {
+/** Open pull requests, and how many review comments wait on each one to be published. */
+function usePullRequests(threadId: string, repo: string): { listing: PrListing | null; load(): Promise<void>; drafts: Record<number, number>; loadDrafts(): void } {
   const [listing, setListing] = useState<PrListing | null>(null)
   const [drafts, setDrafts] = useState<Record<number, number>>({})
-  const [reviewing, setReviewing] = useState<number | null>(null)
-  const [creating, setCreating] = useState(false)
-  const [title, setTitle] = useState('')
-  const [body, setBody] = useState('')
-  const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     setListing(await api.project.prs(threadId, repo).catch((error: unknown) => ({ available: true, prs: [], error: remoteErrorMessage(error) })))
@@ -287,6 +284,17 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
       if (event.type === 'review-drafts') loadDrafts()
     })
   }, [loadDrafts])
+
+  return { listing, load, drafts, loadDrafts }
+}
+
+function PullRequests({ threadId, repo, status, listing, drafts, onReload, onDraftsChange, onStatus, onError }: { threadId: string; repo: string; status: GitStatus; listing: PrListing | null; drafts: Record<number, number>; onReload(): Promise<void>; onDraftsChange(): void; onStatus(status: GitStatus): void; onError(message: string | null): void }) {
+  const [reviewing, setReviewing] = useState<number | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = onReload
 
   const create = async (): Promise<void> => {
     setBusy(true)
@@ -317,50 +325,44 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
 
   if (listing && !listing.available) {
     return (
-      <Section title="Pull requests">
-        <p className="panel-empty">
-          Para ver e criar PRs, instale o{' '}
-          <a
-            href="https://cli.github.com"
-            onClick={(event) => {
-              event.preventDefault()
-              void api.system.openExternal('https://cli.github.com')
-            }}
-          >
-            GitHub CLI
-          </a>{' '}
-          e rode <code>gh auth login</code>.
-        </p>
-      </Section>
+      <p className="panel-empty">
+        Para ver e criar PRs, instale o{' '}
+        <a
+          href="https://cli.github.com"
+          onClick={(event) => {
+            event.preventDefault()
+            void api.system.openExternal('https://cli.github.com')
+          }}
+        >
+          GitHub CLI
+        </a>{' '}
+        e rode <code>gh auth login</code>.
+      </p>
     )
   }
 
   const none = listing !== null && !listing.error && listing.prs.length === 0
   return (
-    <Section
-      title="Pull requests"
-      note={none ? 'nenhum aberto' : undefined}
-      actions={
-        <span className="panel-section-actions">
-          <button className="icon-button" aria-label="Atualizar pull requests" title="Atualizar" onClick={() => void load()}>
-            <RefreshCw size={12} />
+    <>
+      <ExtraHead note={none ? 'Nenhum PR aberto' : listing === null ? 'Carregando…' : undefined}>
+        <button className="icon-button" aria-label="Atualizar pull requests" title="Atualizar" onClick={() => void load()}>
+          <RefreshCw size={12} />
+        </button>
+        {status.hasRemote && (
+          <button
+            className="icon-button"
+            aria-label="Criar pull request"
+            title="Criar pull request"
+            aria-expanded={creating}
+            onClick={() => {
+              setTitle((current) => current || status.commits[0]?.subject || '')
+              setCreating(!creating)
+            }}
+          >
+            <Plus size={12} />
           </button>
-          {status.hasRemote && (
-            <button
-              className="icon-button"
-              aria-label="Criar pull request"
-              title="Criar pull request"
-              onClick={() => {
-                setTitle((current) => current || status.commits[0]?.subject || '')
-                setCreating(!creating)
-              }}
-            >
-              <Plus size={12} />
-            </button>
-          )}
-        </span>
-      }
-    >
+        )}
+      </ExtraHead>
       {creating && (
         <div className="pr-form">
           <input aria-label="Título do PR" placeholder="Título" value={title} onChange={(event) => setTitle(event.target.value)} />
@@ -394,8 +396,94 @@ function PullRequests({ threadId, repo, status, onStatus, onError }: { threadId:
           </li>
         ))}
       </ul>}
-      {reviewing !== null && <ReviewDialog threadId={threadId} repo={repo} number={reviewing} onClose={() => { setReviewing(null); loadDrafts() }} />}
-    </Section>
+      {reviewing !== null && <ReviewDialog threadId={threadId} repo={repo} number={reviewing} onClose={() => { setReviewing(null); onDraftsChange() }} />}
+    </>
+  )
+}
+
+/** What a repository has beyond its changes. Each one opens below the row, one at a time. */
+export type RepoExtra = 'commits' | 'prs' | 'ci' | 'issues'
+
+const EXTRA_NAMES: Record<RepoExtra, string> = { commits: 'Commits recentes', prs: 'Pull requests', ci: 'CI', issues: 'Issues' }
+
+const openCount = (count: number, one: string, many: string): string => (count === 0 ? '' : count === 1 ? `1 ${one}` : `${count} ${many}`)
+
+/**
+ * History, pull requests, CI and issues folded into one row, so several repositories fit open at
+ * once with their changes in view, as editors show them. Closed, each item still says its state:
+ * how many are open, and whether the CI passed.
+ */
+function RepoExtras({ threadId, repo, status, open, onOpen, onStatus, onError }: { threadId: string; repo: string; status: GitStatus; open: RepoExtra | null; onOpen(extra: RepoExtra | null): void; onStatus(status: GitStatus): void; onError(message: string | null): void }) {
+  const id = useId()
+  const { listing: ciListing, load: loadCi } = useCi(threadId, repo, status)
+  const { listing: prListing, load: loadPrs, drafts, loadDrafts } = usePullRequests(threadId, repo)
+  const { listing: issueListing, load: loadIssues } = useIssues(threadId, repo)
+  const ci = ciShown(ciListing, status) ? ciListing : null
+  const issues = issuesShown(issueListing, status) ? issueListing : null
+
+  const prs = prListing?.prs ?? []
+  const pendingComments = Object.values(drafts).reduce((sum, count) => sum + count, 0)
+  const ciNow = ci ? ciState(ci) : null
+  const prSummary = !prListing ? '' : !prListing.available ? 'instale o GitHub CLI' : prListing.error ? (/gh auth login/i.test(prListing.error) ? 'faça login no GitHub CLI' : 'erro ao ler') : openCount(prs.length, 'aberto', 'abertos') || 'nenhum aberto'
+  const issueSummary = !issues ? '' : issues.error ? 'erro ao ler' : openCount(issues.issues.length, 'aberta', 'abertas') || 'nenhuma aberta'
+  const ciSummary = !ci ? '' : ci.error ? 'erro ao ler' : ciNow ? CHECK_TEXT[ciNow] : `nada em ${ci.branch}`
+
+  // `label` is what the row shows; the accessible name starts with it, then says the state.
+  const items: { extra: RepoExtra; label: string; summary: string; details?: string[]; icon: ReactNode; count?: number; tone?: string }[] = []
+  if (status.commits.length > 0) items.push({ extra: 'commits', label: 'Commits', summary: '', icon: <History size={12} aria-hidden /> })
+  // Without a remote on GitHub there is no PR to list or create.
+  if (status.hasRemote && !notOnGitHub(prListing?.error)) items.push({
+    extra: 'prs',
+    label: 'PRs',
+    summary: prSummary,
+    details: pendingComments > 0 ? [pendingComments === 1 ? '1 comentário esperando você publicar a revisão' : `${pendingComments} comentários esperando você publicar a revisão`] : [],
+    icon: <GitPullRequest size={12} aria-hidden />,
+    count: prs.length,
+    tone: pendingComments > 0 ? 'pending' : undefined
+  })
+  if (ci) {
+    items.push({
+      extra: 'ci',
+      label: 'CI',
+      summary: ciSummary,
+      details: ci.runs.map((run) => `${run.workflow}: ${CHECK_TEXT[run.state]}`),
+      icon: ciNow ? <CheckIcon state={ciNow} /> : <MinusCircle size={12} className="check-icon" aria-hidden />,
+      tone: ciNow === 'failure' ? 'bad' : undefined
+    })
+  }
+  if (issues) items.push({ extra: 'issues', label: 'Issues', summary: issueSummary, icon: <CircleDot size={12} aria-hidden />, count: issues.issues.length })
+
+  if (items.length === 0) return null
+  // An item that is no longer there (the CI after a switch to a branch without runs) shows closed.
+  const current = open && items.some((item) => item.extra === open) ? open : null
+  return (
+    <div className="repo-extras">
+      <div className="repo-extras-bar">
+        {items.map((item) => (
+          <button
+            key={item.extra}
+            className={`repo-extra-chip${item.tone ? ` ${item.tone}` : ''}`}
+            aria-expanded={current === item.extra}
+            aria-controls={current === item.extra ? `${id}-${item.extra}` : undefined}
+            aria-label={item.extra === 'commits' ? EXTRA_NAMES.commits : item.summary ? `${item.label}: ${item.summary}` : item.label}
+            title={[`${EXTRA_NAMES[item.extra]}${item.summary ? `: ${item.summary}` : ''}`, ...(item.details ?? [])].join('\n')}
+            onClick={() => onOpen(current === item.extra ? null : item.extra)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+            {item.count ? <span className="repo-extra-count">{item.count}</span> : null}
+          </button>
+        ))}
+      </div>
+      {current && (
+        <section id={`${id}-${current}`} className="repo-extra-body" aria-label={EXTRA_NAMES[current]}>
+          {current === 'commits' && <CommitList commits={status.commits} />}
+          {current === 'prs' && <PullRequests threadId={threadId} repo={repo} status={status} listing={prListing} drafts={drafts} onReload={loadPrs} onDraftsChange={loadDrafts} onStatus={onStatus} onError={onError} />}
+          {current === 'ci' && ci && <CiRuns threadId={threadId} repo={repo} listing={ci} onReload={() => void loadCi()} onError={onError} />}
+          {current === 'issues' && issues && <IssueList threadId={threadId} repo={repo} status={status} listing={issues} onReload={() => void loadIssues()} onStatus={onStatus} onError={onError} />}
+        </section>
+      )}
+    </div>
   )
 }
 
@@ -752,6 +840,12 @@ function GitMenu({ status, busy, onAct, onNewBranch }: { status: GitStatus; busy
   )
 }
 
+/** Elements in a repository's header that its Git tab renders into. Null until they mount. */
+interface HeadSlots {
+  branch: HTMLElement | null
+  menu: HTMLElement | null
+}
+
 function GitTab({
   threadId,
   repo,
@@ -759,6 +853,9 @@ function GitTab({
   commitModel,
   withSync,
   agentRunning,
+  extra,
+  onExtra,
+  headSlots,
   onStatus,
   onActionStart,
   onView,
@@ -771,6 +868,11 @@ function GitTab({
   /** Alone in the project: this tab has the sync controls, since there is no block header. */
   withSync: boolean
   agentRunning: boolean
+  /** Which of history, PRs, CI and issues is open, kept by the panel across tabs. */
+  extra: RepoExtra | null
+  onExtra(extra: RepoExtra | null): void
+  /** Places in the block's header for the branch and the menu. Alone, they get a row of their own. */
+  headSlots?: HeadSlots
   onStatus(status: GitStatus): void
   onActionStart(): void
   onView(viewing: Viewing): void
@@ -841,35 +943,50 @@ function GitTab({
     return () => void api.project.openPrototype(threadId, project).then(() => setProblem(null), (error: unknown) => setProblem(remoteErrorMessage(error)))
   }
 
+  const branchPicker = (
+    <>
+      <BranchIcon size={13} aria-hidden />
+      <select aria-label="Branch" value={status.branch ?? ''} disabled={busy !== null} onChange={(event) => void act({ type: 'switch', branch: event.target.value })}>
+        {status.branch === null && <option value="">HEAD destacado</option>}
+        {local.length === 0 && status.branch && <option value={status.branch}>{status.branch}</option>}
+        {local.map((branch) => (
+          <option key={branch.name} value={branch.name}>
+            {branch.name}
+          </option>
+        ))}
+        {remote.length > 0 && (
+          <optgroup label="Remotas">
+            {remote.map((branch) => (
+              <option key={branch.name} value={branch.name}>
+                {branch.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      {status.hasRemote && !status.upstream && <span className="git-local">Só local</span>}
+    </>
+  )
+  const menu = <GitMenu status={status} busy={busy !== null} onAct={(action) => void act(action)} onNewBranch={() => setNewBranch('')} />
+
   return (
     <div className="git-workspace">
-      <div className="git-branch">
-        <BranchIcon size={13} aria-hidden />
-        <select aria-label="Branch" value={status.branch ?? ''} disabled={busy !== null} onChange={(event) => void act({ type: 'switch', branch: event.target.value })}>
-          {status.branch === null && <option value="">HEAD destacado</option>}
-          {local.length === 0 && status.branch && <option value={status.branch}>{status.branch}</option>}
-          {local.map((branch) => (
-            <option key={branch.name} value={branch.name}>
-              {branch.name}
-            </option>
-          ))}
-          {remote.length > 0 && (
-            <optgroup label="Remotas">
-              {remote.map((branch) => (
-                <option key={branch.name} value={branch.name}>
-                  {branch.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-        {status.hasRemote && !status.upstream && <span className="git-local">Só local</span>}
-        {withSync && canSync(status) && !status.reapply && <SyncButton status={status} busy={busy === 'sync' || busy === 'stash-and-sync'} disabled={busy !== null} onSync={() => void sync()} />}
-        <GitMenu status={status} busy={busy !== null} onAct={(action) => void act(action)} onNewBranch={() => setNewBranch('')} />
-      </div>
+      {headSlots ? (
+        // In a block, the branch and the menu sit in the repository's own row, as editors show them.
+        <>
+          {headSlots.branch && createPortal(<div className="git-branch in-head">{branchPicker}</div>, headSlots.branch)}
+          {headSlots.menu && createPortal(menu, headSlots.menu)}
+        </>
+      ) : (
+        <div className="git-branch">
+          {branchPicker}
+          {withSync && canSync(status) && !status.reapply && <SyncButton status={status} busy={busy === 'sync' || busy === 'stash-and-sync'} disabled={busy !== null} onSync={() => void sync()} />}
+          {menu}
+        </div>
+      )}
       {newBranch !== null && (
         <input
-          className="panel-input"
+          className="panel-input git-new-branch"
           autoFocus
           aria-label="Nome da nova branch"
           placeholder="nome-da-branch"
@@ -985,15 +1102,7 @@ function GitTab({
         )}
       </Section>
 
-      <CiSection threadId={threadId} repo={repo} status={status} onError={setProblem} />
-      <PullRequests threadId={threadId} repo={repo} status={status} onStatus={onStatus} onError={setProblem} />
-      <IssuesSection threadId={threadId} repo={repo} status={status} onStatus={onStatus} onError={setProblem} />
-
-      {status.commits.length > 0 && (
-        <Section title="Commits recentes">
-          <CommitList commits={status.commits} />
-        </Section>
-      )}
+      <RepoExtras threadId={threadId} repo={repo} status={status} open={extra} onOpen={onExtra} onStatus={onStatus} onError={setProblem} />
     </div>
   )
 }
@@ -1360,6 +1469,8 @@ function RepoBlock({
   jump,
   open,
   onOpenChange,
+  extra,
+  onExtraChange,
   onStatus,
   onView,
   onAskAgent
@@ -1370,6 +1481,9 @@ function RepoBlock({
   /** Kept by the panel, so a repository stays open across a visit to another tab. */
   open: boolean
   onOpenChange(path: string, open: boolean): void
+  /** The same for the item open under its changes: history, PRs, CI or issues. */
+  extra: RepoExtra | null
+  onExtraChange(path: string, extra: RepoExtra | null): void
   refreshKey: number
   status: GitStatus | undefined
   commitModel: CommitModel | null
@@ -1443,8 +1557,13 @@ function RepoBlock({
     else if ((await run({ type: 'sync' }))?.overlap?.length) setNoticeOpen(true)
   }
 
+  // Open, the branch and the menu move up to the header: one row less per repository.
+  const [branchSlot, setBranchSlot] = useState<HTMLElement | null>(null)
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null)
+  const headSlots = useMemo<HeadSlots>(() => ({ branch: branchSlot, menu: menuSlot }), [branchSlot, menuSlot])
+
   const body = status ? (
-    <GitTab threadId={threadId} repo={repo.path} status={status} commitModel={commitModel} withSync={alone} agentRunning={agentRunning} onStatus={report} onActionStart={invalidate} onView={onView} onAskAgent={onAskAgent} />
+    <GitTab threadId={threadId} repo={repo.path} status={status} commitModel={commitModel} withSync={alone} agentRunning={agentRunning} extra={extra} onExtra={(next) => onExtraChange(repo.path, next)} headSlots={alone ? undefined : headSlots} onStatus={report} onActionStart={invalidate} onView={onView} onAskAgent={onAskAgent} />
   ) : null
   if (alone) return body
 
@@ -1470,13 +1589,15 @@ function RepoBlock({
               {changes}
             </span>
           )}
-          {branch && <span className="repo-branch">{branch}</span>}
+          {branch && !open && <span className="repo-branch">{branch}</span>}
         </button>
+        {open && <span ref={setBranchSlot} className="repo-head-branch" />}
         {status?.reapply
           ? status.reapply.conflicted.length > 0 && (
               <span className="repo-tag">{status.reapply.conflicted.length === 1 ? '1 conflito' : `${status.reapply.conflicted.length} conflitos`}</span>
             )
           : status && canSync(status) && <SyncButton status={status} busy={pending !== null} onSync={() => void sync()} />}
+        {open && <span ref={setMenuSlot} className="repo-head-menu" />}
       </div>
       {problem && <ProblemNote message={problem} />}
       {status && (
@@ -1596,6 +1717,10 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   const setRepoOpen = useCallback((path: string, open: boolean) => {
     setOpenRepos((current) => (current[path] === open ? current : { ...current, [path]: open }))
   }, [])
+  const [openExtras, setOpenExtras] = useState<Record<string, RepoExtra | null>>({})
+  const setRepoExtra = useCallback((path: string, extra: RepoExtra | null) => {
+    setOpenExtras((current) => (current[path] === extra ? current : { ...current, [path]: extra }))
+  }, [])
   const [pullingAll, setPullingAll] = useState(false)
   const [pullReport, setPullReport] = useState<PullAllReport | null>(null)
   // A pull that finishes after the project changed reports to nobody.
@@ -1606,6 +1731,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
     setFilter('')
     setJump(null)
     setOpenRepos({})
+    setOpenExtras({})
     pullRound.current++
     setPullingAll(false)
     setPullReport(null)
@@ -1639,6 +1765,21 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
     return folding && !showClean && groupClean(group)
   }
   const firstClean = folding ? orderedGroups.find(groupClean)?.repo : undefined
+  // A repository with work opens by itself, its changes in view, until the person closes it.
+  const repoOpen = (repo: RepoRef): boolean => openRepos[repo.path] ?? (repo.kind === 'root' || pinned.current.has(repo.path))
+  // One button for the whole list: with anything open it closes everything, to see the list
+  // short; with all closed it opens what is in view. Folded or filtered out stays closed, and
+  // so doesn't start polling.
+  const shown = ordered.filter((repo) => !hiddenRepo(repo))
+  const anyOpen = shown.some(repoOpen)
+  const toggleAll = (): void => {
+    setOpenRepos((current) => {
+      const next = { ...current }
+      if (anyOpen) for (const repo of repos) next[repo.path] = false
+      else for (const repo of shown) next[repo.path] = true
+      return next
+    })
+  }
   const activeTab = hasGit || tab !== 'git' ? tab : 'files'
   // Each tab comes back where it was left, scrolled as it was.
   const body = useRef<HTMLDivElement>(null)
@@ -1813,7 +1954,16 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
               disabled={pullingAll || pullable.length === 0}
               onClick={() => void pullAll()}
             >
-              {pullingAll ? <Loader2 size={13} className="spin" aria-hidden /> : <ArrowDownToLine size={13} aria-hidden />}
+              <RefreshCw size={13} className={pullingAll ? 'spin' : undefined} aria-hidden />
+            </button>
+            <button
+              className="icon-button repo-toggle-all"
+              aria-label={anyOpen ? 'Fechar todos os repositórios' : 'Abrir todos os repositórios'}
+              title={anyOpen ? 'Fechar todos' : query ? 'Abrir os que aparecem no filtro' : 'Abrir todos'}
+              disabled={shown.length === 0}
+              onClick={toggleAll}
+            >
+              {anyOpen ? <ChevronsDownUp size={13} aria-hidden /> : <ChevronsUpDown size={13} aria-hidden />}
             </button>
           </div>
         )}
@@ -1822,7 +1972,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
           <RepoJumpContext.Provider value={jumpTo}>
             {ordered.flatMap((repo) => {
               const block = (
-                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} agentRunning={running} hidden={hiddenRepo(repo)} jump={jump} open={openRepos[repo.path] ?? repo.kind === 'root'} onOpenChange={setRepoOpen} onStatus={reportStatus} onView={setViewing} onAskAgent={onAskAgent} />
+                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} agentRunning={running} hidden={hiddenRepo(repo)} jump={jump} open={repoOpen(repo)} onOpenChange={setRepoOpen} extra={openExtras[repo.path] ?? null} onExtraChange={setRepoExtra} onStatus={reportStatus} onView={setViewing} onAskAgent={onAskAgent} />
               )
               if (repo !== firstClean) return [block]
               return [
