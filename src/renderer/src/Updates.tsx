@@ -1,8 +1,5 @@
-import {
-  ArrowDown, ArrowDownToLine, ArrowUp, Check, ExternalLink, Hand, Hourglass, LoaderCircle, Minus, RefreshCw, RotateCcw, ShieldCheck, Sparkles, X,
-  type LucideIcon
-} from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { ArrowDownToLine, ExternalLink, Hand, Hourglass, LoaderCircle, RefreshCw, RotateCcw, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { UpdateStatus } from '../../shared/types'
 import { api } from './store'
 import { remoteErrorMessage } from './format'
@@ -65,91 +62,103 @@ function useNow(ms: number): number {
   return now
 }
 
-interface CardView {
+/** The pill at the right of the card: the state, and the next step when there is one. */
+interface Pill {
   /** Green when current, orange while a new version waits, blue while checking, red on failure. */
   tone: Tone
-  /** Drawn on the badge over the mark. None leaves a plain dot. */
-  badge?: LucideIcon
+  text: string
+  /** What a click does. Without it, the pill only shows the state. */
+  action?: { run: 'check' | 'download' | 'install'; label: string }
+  /** Filled: the step the person is expected to take. */
+  primary?: boolean
+  icon?: LucideIcon
   spin?: boolean
-  detail: string
+  title: string
 }
 
-/** What the sidebar card says in each state. "Em dia" only after the published version was really read. */
-function cardView(status: UpdateStatus, now: number): CardView {
+/** What the card offers in each state. "Em dia" only after the published version was really read. */
+function pillOf(status: UpdateStatus, now: number, platform: string): Pill {
   switch (status.state) {
     case 'idle':
       return status.checkedAt
-        ? { tone: 'ok', badge: Check, detail: `Em dia · verificado ${sinceText(status.checkedAt, now)}` }
-        : { tone: 'muted', badge: Minus, detail: 'Ainda não verificado' }
+        ? {
+            tone: 'ok', text: 'Em dia', action: { run: 'check', label: 'Em dia. Verificar atualizações de novo' },
+            title: `Verificado ${sinceText(status.checkedAt, now)}, às ${timeOf(status.checkedAt)}. Clique para verificar de novo.`
+          }
+        : { tone: 'muted', text: 'Verificar', icon: RefreshCw, action: { run: 'check', label: 'Verificar atualizações' }, title: 'Procurar uma versão nova agora' }
     case 'checking':
-      return { tone: 'busy', badge: LoaderCircle, spin: true, detail: 'Procurando versão nova…' }
+      return { tone: 'busy', text: 'Verificando', icon: LoaderCircle, spin: true, title: 'Consultando a versão publicada' }
     case 'available':
-      return { tone: 'new', badge: ArrowUp, detail: 'Nova versão disponível' }
+      return { tone: 'new', text: 'Baixar', icon: ArrowDownToLine, primary: true, action: { run: 'download', label: 'Baixar atualização' }, title: `Baixar a versão ${status.version ?? 'nova'}. Você pode continuar trabalhando.` }
     case 'downloading':
-      return { tone: 'new', badge: ArrowDown, detail: `Baixando ${status.percent ?? 0}%` }
+      return { tone: 'new', text: `${status.percent ?? 0}%`, title: 'Baixando a atualização. Você pode continuar trabalhando.' }
     case 'downloaded':
-      return { tone: 'new', badge: Sparkles, detail: 'Pronta para instalar' }
+      return { tone: 'new', text: 'Reiniciar', icon: RotateCcw, primary: true, action: { run: 'install', label: 'Reiniciar e atualizar' }, title: 'Termine as execuções antes: as conversas e os ajustes continuam onde estão.' }
     case 'error':
-      return { tone: 'error', badge: X, detail: 'Não foi possível atualizar' }
+      return { tone: 'error', text: 'Tentar de novo', icon: RefreshCw, action: { run: 'check', label: 'Tentar de novo: verificar atualizações' }, title: status.message ?? 'A verificação falhou.' }
     case 'unavailable':
-      return { tone: 'muted', detail: 'Atualizações só no app instalado' }
+      // Only the installed app for Windows updates itself: there, this means a development run.
+      return platform === 'win32'
+        ? { tone: 'muted', text: 'Desenvolvimento', title: 'Atualizações automáticas só no app instalado. Nesta execução de desenvolvimento, elas estão desativadas.' }
+        : { tone: 'muted', text: 'Manual', title: 'Neste sistema, baixe as versões novas pelo site.' }
   }
 }
 
+const UPDATE_ACTIONS = { check: () => api.updates.check(), download: () => api.updates.download(), install: () => api.updates.install() }
+
 /**
- * The installed version and its updates, as a one-line card at the foot of the sidebar, with the
- * next step at hand: check, download, or restart. The text opens the full view in Ajustes → Geral,
- * which also links to what is new.
+ * The installed version and its updates, as a one-line card at the foot of the sidebar: Claudio's
+ * icon and version on the left, and on the right a pill with the state or the next step (check,
+ * download, restart). The left part opens the full view in Ajustes → Geral, with what is new.
  */
 export function VersionCard({ onOpen }: { onOpen(): void }) {
   const { status, error, run } = useUpdateStatus()
   const now = useNow(30_000)
   if (!status) return null
-  const view = cardView(status, now)
-  const Badge = view.badge
-  const canCheck = status.state === 'idle' || status.state === 'error'
+  const pill = pillOf(status, now, window.uni.platform)
+  const Icon = pill.icon
   const incoming = (status.state === 'available' || status.state === 'downloading' || status.state === 'downloaded') && status.version
   const percent = status.percent ?? 0
+  const content = (
+    <>
+      {status.state === 'downloading' ? (
+        <span className="version-card-ring" role="progressbar" aria-label="Download da atualização" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+          style={{ '--percent': percent } as CSSProperties} />
+      ) : Icon ? (
+        <Icon size={12} strokeWidth={2.25} className={pill.spin ? 'spin' : undefined} aria-hidden />
+      ) : (
+        <span className="version-card-dot" aria-hidden />
+      )}
+      {/* "Em dia" turns into "verify again" under the pointer. */}
+      {pill.tone === 'ok' && pill.action && <RefreshCw size={12} strokeWidth={2.25} className="version-card-again" aria-hidden />}
+      <span>{pill.text}</span>
+    </>
+  )
   return (
-    <section className="version-card" data-tone={view.tone} data-state={status.state} aria-label="Versão e atualizações">
+    <section className="version-card" data-tone={pill.tone} data-state={status.state} aria-label="Versão e atualizações">
       <div className="version-card-row">
-        <span className="version-card-mark" aria-hidden>
-          <Mark size={16} />
-          <span className="version-card-badge">{Badge && <Badge size={9} strokeWidth={3} className={view.spin ? 'spin' : undefined} />}</span>
-        </span>
         <button className="version-card-main" onClick={onOpen} aria-live="polite"
-          title={status.state === 'error' && status.message ? status.message : 'Ver detalhes em Ajustes → Geral'}>
+          title={incoming ? `Versão ${status.version} disponível. Ver novidades em Ajustes → Geral` : 'Ver versão e atualizações em Ajustes → Geral'}>
+          <span className="version-card-icon" aria-hidden>
+            <Mark size={14} />
+          </span>
           <span className="version-card-title">
-            <span className="version-card-name">Claudio</span>{' '}
+            <span className="version-card-name">Claudio</span>
             <span className="version-card-version">
               {status.currentVersion}
               {incoming && <> <span className="version-card-arrow">→</span> <span className="version-card-next">{status.version}</span></>}
             </span>
           </span>
-          <span className="version-card-detail">{view.detail}</span>
         </button>
-        {canCheck && (
-          <button className="version-card-check" aria-label="Verificar atualizações" onClick={() => void run(() => api.updates.check())}
-            title={status.checkedAt ? `Verificado às ${timeOf(status.checkedAt)}. Verificar de novo` : 'Procurar uma versão nova agora'}>
-            <RefreshCw size={12} aria-hidden />
+        {pill.action ? (
+          <button className={`version-card-pill${pill.primary ? ' primary' : ''}`} aria-label={pill.action.label} title={pill.title}
+            onClick={() => void run(UPDATE_ACTIONS[pill.action!.run])}>
+            {content}
           </button>
-        )}
-        {status.state === 'available' && (
-          <button className="version-card-action" aria-label="Baixar atualização" title={`Baixar a versão ${status.version ?? 'nova'}`} onClick={() => void run(() => api.updates.download())}>
-            <ArrowDownToLine size={12} aria-hidden />Baixar
-          </button>
-        )}
-        {status.state === 'downloaded' && (
-          <button className="version-card-action" aria-label="Reiniciar e atualizar" title="Termine as execuções antes: as conversas e os ajustes continuam onde estão" onClick={() => void run(() => api.updates.install())}>
-            <RotateCcw size={12} aria-hidden />Reiniciar
-          </button>
+        ) : (
+          <span className="version-card-pill" title={pill.title}>{content}</span>
         )}
       </div>
-      {status.state === 'downloading' && (
-        <div className="version-card-progress" role="progressbar" aria-label="Download da atualização" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-          <span style={{ width: `${percent}%` }} />
-        </div>
-      )}
       {error && <p className="version-card-alert" role="alert">{error}</p>}
     </section>
   )
