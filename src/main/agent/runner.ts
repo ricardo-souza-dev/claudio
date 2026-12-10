@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import Ajv, { type ValidateFunction } from 'ajv'
 import {
   type ApprovalDecision,
@@ -22,7 +23,7 @@ import {
   type UniEvent
 } from '../../shared/types'
 import { flattenHistory, newId, textOf, toolCallsOf } from '../providers/history'
-import { AbortedError, ProviderError, type ProviderAdapter } from '../providers/types'
+import { AbortedError, ProviderError, type ProviderAdapter, type ToolSpec } from '../providers/types'
 import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
 import { APP_READ_TOOLS } from '../tools/app-tools'
 import { GITHUB_READ_TOOLS } from '../tools/github-tools'
@@ -41,6 +42,12 @@ const COMPACT_RESPONSE_CONTEXT =
 export interface RunnerDeps {
   resolveModel(ref: ModelRef): Promise<{ adapter: ProviderAdapter; info: ModelInfo }>
   toolsFor(workspace: string | null): Tool[]
+  /**
+   * Resolves once tools still being set up (MCP servers connecting) are in `toolsFor`, or after a
+   * limit. A run sent before that goes without them, and the next one, with them, changes the
+   * cached prefix and writes the whole prompt again.
+   */
+  toolsReady?(signal: AbortSignal): Promise<void>
   memory(): string
   emit(event: UniEvent): void
   save(thread: Thread): Promise<void>
@@ -91,6 +98,15 @@ export function errorSignature(tool: string, content: string): string {
 /** Added to a tool result whose error the model already hit REPEATED_ERROR_LIMIT - 1 times in this run. */
 export function repeatedErrorNote(times: number): string {
   return `\n\n[Claudio: this same error has now come back ${times} times in this run. Repeating the approach that causes it won't work. Read the error, then do something different (another tool, another command, or the code in a file you run) or ask the user with ask_user.]`
+}
+
+/**
+ * A short hash of the tool definitions a run sends. They sit in the cached prefix, so the activity
+ * log keeps it per run and a change explains a lost cache (summarizeActivity).
+ */
+export function toolsFingerprint(tools: ToolSpec[]): string {
+  const definitions = tools.map(({ name, description, schema }) => [name, description, schema])
+  return createHash('sha256').update(JSON.stringify(definitions)).digest('hex').slice(0, 12)
 }
 
 /** What the model reads after a failed check. In English, like every instruction to models. */
@@ -251,8 +267,14 @@ export class Runner {
       await deps.save(thread)
       if (request.note) deps.emit({ type: 'notice', threadId: thread.id, text: request.note })
 
-      deps.activity?.(thread.id, { type: 'run', phase: 'start', model: request.model, mode: request.permissionMode })
-      await this.runAgent(thread, request.model, request.permissionMode, request.effort, controller.signal)
+      // Sorted and read once per run, after MCP servers settle: the same list in the same order keeps the cache.
+      await deps.toolsReady?.(controller.signal)
+      const tools = [...deps.toolsFor(thread.workspace)].sort((a, b) => a.name.localeCompare(b.name))
+      deps.activity?.(thread.id, {
+        type: 'run', phase: 'start', model: request.model, mode: request.permissionMode,
+        tools: toolsFingerprint(tools), effort: request.effort ?? null
+      })
+      await this.runAgent(thread, request.model, request.permissionMode, request.effort, tools, controller.signal)
     } catch (error) {
       if (!(error instanceof AbortedError) && !controller.signal.aborted) {
         failed = true
@@ -433,11 +455,10 @@ export class Runner {
     }
   }
 
-  private async runAgent(thread: Thread, ref: ModelRef, mode: PermissionMode, effort: Effort | null | undefined, signal: AbortSignal): Promise<void> {
+  private async runAgent(thread: Thread, ref: ModelRef, mode: PermissionMode, effort: Effort | null | undefined, tools: Tool[], signal: AbortSignal): Promise<void> {
     if (signal.aborted) return
     const { adapter, info } = await this.deps.resolveModel(ref)
     if (signal.aborted) return
-    const tools = [...this.deps.toolsFor(thread.workspace)].sort((a, b) => a.name.localeCompare(b.name))
     let turnTools = tools
     // Files changed since the last check (or since the run began), and fix rounds used.
     let edited = false

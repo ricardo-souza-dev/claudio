@@ -2,11 +2,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import type { ApprovalDecision, ModelInfo, ModelRef, PermissionMode, Thread } from '../src/shared/types'
+import type { ApprovalDecision, Effort, ModelInfo, ModelRef, PermissionMode, Thread } from '../src/shared/types'
 import { ActivityLog, inputForLog, summarizeInput, type ActivityEntry } from '../src/main/activity'
-import { Runner } from '../src/main/agent/runner'
+import { Runner, toolsFingerprint, type RunnerDeps } from '../src/main/agent/runner'
 import { createAdapter } from '../src/main/providers/catalog'
 import { workspaceTools } from '../src/main/tools/builtin'
+import type { Tool } from '../src/main/tools/types'
 import { startMockLlm, type MockLlm } from './fixtures/mock-llm'
 
 const ID = '00000000-0000-4000-8000-000000000002'
@@ -76,7 +77,7 @@ describe('o agente registra o que decidiu', () => {
   })
   afterEach(() => rm(workspace, { recursive: true, force: true }))
 
-  function run(decision: ApprovalDecision, text: string, mode: PermissionMode = 'ask') {
+  function run(decision: ApprovalDecision, text: string, mode: PermissionMode = 'ask', options: { effort?: Effort | null; deps?: Partial<RunnerDeps> } = {}) {
     const info: ModelInfo = { ...COMPAT, label: 'chat-mock', providerName: 'Compat' }
     const runner = new Runner({
       resolveModel: async () => ({
@@ -88,12 +89,15 @@ describe('o agente registra o que decidiu', () => {
       emit: () => undefined,
       save: async () => undefined,
       requestApproval: async () => decision,
-      activity: (_id, entry) => { log.push({ v: 1, at: Date.now(), ...entry } as ActivityEntry) }
+      activity: (_id, entry) => { log.push({ v: 1, at: Date.now(), ...entry } as ActivityEntry) },
+      ...options.deps
     })
     const now = Date.now()
     const thread: Thread = { id: ID, title: 'x', createdAt: now, updatedAt: now, workspace, model: null, system: null, contextFiles: [], allowedTools: [], messages: [] }
-    return runner.send(thread, { threadId: ID, text, model: COMPAT, permissionMode: mode })
+    return runner.send(thread, { threadId: ID, text, model: COMPAT, permissionMode: mode, ...(options.effort !== undefined ? { effort: options.effort } : {}) })
   }
+
+  const sorted = (tools: Tool[]) => [...tools].sort((a, b) => a.name.localeCompare(b.name))
 
   const tools = () => log.flatMap((entry) => (entry.type === 'tool' ? [entry] : []))
 
@@ -135,6 +139,41 @@ describe('o agente registra o que decidiu', () => {
     expect(change).toMatchObject({ tool: 'write_file', path: 'a.txt', restorable: false })
     expect(change).toMatchObject({ before: expect.stringMatching(/^[a-f0-9]{64}$/), after: expect.stringMatching(/^[a-f0-9]{64}$/) })
     expect(JSON.stringify(change)).not.toContain('depois')
+  })
+
+  it('records the tool list and the strength each run starts with, so a lost cache can be explained', async () => {
+    await run('allow', 'oi')
+    const fingerprint = toolsFingerprint(sorted(workspaceTools(workspace)))
+    expect(fingerprint).toMatch(/^[a-f0-9]{12}$/)
+    expect(log[0]).toMatchObject({ type: 'run', phase: 'start', tools: fingerprint, effort: null })
+    log = []
+    await run('allow', 'oi', 'ask', { effort: 'high' })
+    expect(log[0]).toMatchObject({ type: 'run', phase: 'start', tools: fingerprint, effort: 'high' })
+  })
+
+  it('fingerprints names, descriptions and schemas, which are what the cached prefix carries', () => {
+    const tools = sorted(workspaceTools(workspace))
+    expect(toolsFingerprint(sorted(workspaceTools(workspace)))).toBe(toolsFingerprint(tools))
+    expect(toolsFingerprint(tools.slice(1))).not.toBe(toolsFingerprint(tools))
+    expect(toolsFingerprint(tools.map((tool, index) => (index === 0 ? { ...tool, description: `${tool.description}.` } : tool)))).not.toBe(toolsFingerprint(tools))
+    expect(toolsFingerprint(tools.map((tool, index) => (index === 0 ? { ...tool, schema: { ...tool.schema, additionalProperties: true } } : tool)))).not.toBe(toolsFingerprint(tools))
+  })
+
+  it('waits for tools still connecting, so the first run already sends them and the next one keeps the cache', async () => {
+    let ready = false
+    const late: Tool = {
+      name: 'mcp__tarde__ping', description: 'Responde pong.', schema: { type: 'object', properties: {} },
+      risk: () => 'external', preview: () => ({ kind: 'json', json: '{}' }), run: async () => ({ content: 'pong' })
+    }
+    const deps: Partial<RunnerDeps> = {
+      toolsReady: () => new Promise((resolve) => setTimeout(() => { ready = true; resolve() }, 20)),
+      toolsFor: () => [...workspaceTools(workspace), ...(ready ? [late] : [])]
+    }
+    const sent = llm.requests.length
+    await run('allow', 'oi', 'ask', { deps })
+    expect(log[0]).toMatchObject({ type: 'run', phase: 'start', tools: toolsFingerprint(sorted([...workspaceTools(workspace), late])) })
+    const names = llm.requests.slice(sent).flatMap((request) => (request.body.tools ?? []).map((tool: { function: { name: string } }) => tool.function.name))
+    expect(names).toContain('mcp__tarde__ping')
   })
 
   it('never records what was inside a sensitive file write', async () => {

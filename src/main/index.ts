@@ -36,6 +36,12 @@ const LIGHT = { background: '#f7f7f7', symbols: '#1a1a1a' }
 const TITLE_BAR_HEIGHT = 40
 /** A full typecheck or test run of a large project can take minutes. */
 const PROJECT_CHECK_TIMEOUT_MS = 5 * 60_000
+/**
+ * How long a send waits for MCP servers still connecting, so the run gets their tools and the next
+ * one doesn't rewrite the cache. Only right after opening the app or changing servers; a server
+ * that takes longer (a first `npx` download, say) is left out of that run, as before.
+ */
+const MCP_SETTLE_MS = 15_000
 /** Panel actions that set local changes aside or put them back. */
 const SETS_ASIDE = new Set<GitAction['type'] | undefined>(['stash-and-sync', 'take', 'finish-reapply', 'cancel-reapply'])
 const ICON = join(__dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
@@ -226,6 +232,7 @@ async function start(): Promise<void> {
   const runner = new Runner({
     resolveModel: (ref) => models.resolve(ref),
     toolsFor,
+    toolsReady: (signal) => mcp.settled(MCP_SETTLE_MS, signal),
     memory: () => settings.prefs().memory,
     emit: emitAndNotify,
     save: (thread) => threads.save(thread),
