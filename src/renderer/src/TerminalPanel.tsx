@@ -24,6 +24,18 @@ function TerminalView({ session, active, onError }: { session: TerminalSession; 
     const fit = new FitAddon()
     terminal.loadAddon(fit)
     terminal.open(host.current)
+    // xterm sends Ctrl+C to the shell as ^C, and the app has no Edit menu to copy the selection.
+    // With a selection, Ctrl+C copies it; Ctrl+Shift+C and Ctrl+Insert always copy.
+    terminal.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown') return true
+      const key = event.key.toLowerCase()
+      const copyKey = ((event.ctrlKey || event.metaKey) && key === 'c' && (event.shiftKey || terminal.hasSelection())) ||
+        (event.ctrlKey && key === 'insert')
+      if (!copyKey) return true
+      const text = terminal.getSelection()
+      if (text) void api.system.copyText(text).catch((error) => errorRef.current(remoteErrorMessage(error)))
+      return false
+    })
     terminal.textarea?.setAttribute('aria-label', `Entrada do terminal ${session.title}`)
     instance.current = { terminal, fit }
     let disposed = false
