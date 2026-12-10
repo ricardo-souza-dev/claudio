@@ -7,9 +7,12 @@ import { api } from './store'
 import { SpendingTab } from './SpendingTab'
 import { Updates } from './Updates'
 
-type Tab = 'general' | 'providers' | 'mcp' | 'memory' | 'costs'
+export type SettingsTab = 'general' | 'providers' | 'mcp' | 'memory' | 'costs'
+type Tab = SettingsTab
 
 interface SettingsProps {
+  /** The tab it opens on. Providers, by default. */
+  initialTab?: SettingsTab
   providers: ProviderView[]
   models: ModelInfo[]
   errors: Record<string, string>
@@ -646,7 +649,7 @@ function MemoryTab({ prefs, onPrefs }: Pick<SettingsProps, 'prefs' | 'onPrefs'>)
 }
 
 export function Settings(props: SettingsProps) {
-  const [tab, setTab] = useState<Tab>('providers')
+  const [tab, setTab] = useState<Tab>(props.initialTab ?? 'providers')
   const { onClose } = props
   const unpriced = props.models.filter((model) => !model.pricing && !props.prefs.priceOverrides?.[modelKey(model)]).length
   const failing = Object.keys(props.errors).length + props.mcp.filter((server) => server.status === 'error').length

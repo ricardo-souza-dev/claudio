@@ -55,6 +55,21 @@ describe('update policy', () => {
     service.install()
     expect(engine.quitAndInstall).toHaveBeenCalledTimes(1)
   })
+  it('says when it last read the published version, and keeps it through the next states', async () => {
+    const { service, engine } = setup()
+    expect(service.status().checkedAt).toBeUndefined()
+    engine.checkForUpdates.mockImplementationOnce(async () => { engine.emit('update-not-available') })
+    const before = Date.now()
+    const checked = await service.check()
+    expect(checked.state).toBe('idle')
+    expect(checked.checkedAt).toBeGreaterThanOrEqual(before)
+    engine.checkForUpdates.mockImplementationOnce(async () => { engine.emit('update-available', { version: '0.2.0' }) })
+    await service.check()
+    const found = service.status().checkedAt!
+    await service.download()
+    engine.emit('download-progress', { percent: 10 })
+    expect(service.status()).toMatchObject({ state: 'downloading', checkedAt: found, currentVersion: '0.1.0' })
+  })
   it('recovers from offline checks without exposing internal errors', async () => {
     const { service, engine } = setup()
     engine.checkForUpdates.mockRejectedValueOnce(new Error('private URL'))

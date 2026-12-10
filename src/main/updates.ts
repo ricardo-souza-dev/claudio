@@ -22,8 +22,8 @@ export class UpdateService {
     engine.autoDownload = false
     engine.autoInstallOnAppQuit = false
     engine.allowPrerelease = false
-    engine.on('update-available', (info: { version: string }) => this.set({ state: 'available', version: info.version }))
-    engine.on('update-not-available', () => this.set({ state: 'idle' }))
+    engine.on('update-available', (info: { version: string }) => this.set({ state: 'available', version: info.version, checkedAt: Date.now() }))
+    engine.on('update-not-available', () => this.set({ state: 'idle', checkedAt: Date.now() }))
     engine.on('download-progress', (progress: { percent: number }) => this.set({ state: 'downloading', version: this.current.version, percent: Math.max(0, Math.min(100, Math.round(progress.percent))) }))
     engine.on('update-downloaded', (info: { version: string }) => this.set({ state: 'downloaded', version: info.version }))
     engine.on('error', () => this.fail())
@@ -32,7 +32,9 @@ export class UpdateService {
   status(): UpdateStatus { return { ...this.current } }
 
   private set(patch: Partial<UpdateStatus>): void {
-    this.current = { currentVersion: this.current.currentVersion, ...patch } as UpdateStatus
+    // The installed version and the last check outlive every change of state.
+    const { currentVersion, checkedAt } = this.current
+    this.current = { currentVersion, ...(checkedAt ? { checkedAt } : {}), ...patch } as UpdateStatus
     this.emit(this.status())
   }
 

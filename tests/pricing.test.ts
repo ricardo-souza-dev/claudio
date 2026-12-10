@@ -87,6 +87,19 @@ describe('estimativa com o cache da conversa', () => {
     // Staying with the dearer model that holds the cache costs less than switching to the cheaper one.
     expect(estimateTurn(opus, task(now - 60_000), now).cost!).toBeLessThan(switched)
   })
+
+  it('keeps OpenAI’s cache warm for 30 minutes from GPT-5.6 on, and 5 for older models', () => {
+    const price = { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 }
+    const gpt = (id: string): ModelInfo => ({ id, provider: 'openai', label: id, providerName: 'OpenAI', pricing: price })
+    const after = (id: string, minutes: number) =>
+      estimateTurn(gpt(id), { text: 'oi', contextTokens: 72_000, cache: { model: { provider: 'openai', id }, at: now - minutes * 60_000, tokens: 70_000 } }, now).cost!
+    // Losing the cache writes again, at 1.25, the 70k it would have read at 0.05.
+    const rewrite = (70_000 * (1.25 - 0.05)) / 1_000_000
+    expect(after('gpt-6.1-terra', 20)).toBeCloseTo(after('gpt-6.1-terra', 1), 10)
+    expect(after('gpt-6.1-terra', 31) - after('gpt-6.1-terra', 1)).toBeCloseTo(rewrite, 6)
+    expect(after('gpt-5.6', 20)).toBeCloseTo(after('gpt-5.6', 1), 10)
+    expect(after('gpt-5.5', 20) - after('gpt-5.5', 1)).toBeCloseTo(rewrite, 6)
+  })
 })
 
 describe('cache da conversa', () => {

@@ -125,11 +125,46 @@ interface Connection {
 
 export class McpManager {
   private connections = new Map<string, Connection>()
+  /** Called on every status change, by those waiting for connections to settle. */
+  private waiters = new Set<() => void>()
 
   constructor(private onChange: (servers: McpStatus[]) => void) {}
 
   status(): McpStatus[] {
     return [...this.connections.values()].map((connection) => connection.status)
+  }
+
+  /** Servers still starting: their tools are not in `tools()` yet. */
+  connecting(): string[] {
+    return [...this.connections.values()].filter((connection) => connection.status.status === 'connecting').map((connection) => connection.config.name)
+  }
+
+  /**
+   * Resolves once no server is still connecting (each one connected or failed), after `ms`, or on
+   * abort, whichever comes first. A request sent meanwhile would go without those tools, and the
+   * next one, with them, would change the cached prefix.
+   */
+  settled(ms: number, signal?: AbortSignal): Promise<void> {
+    if (this.connecting().length === 0 || signal?.aborted) return Promise.resolve()
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer)
+        this.waiters.delete(check)
+        signal?.removeEventListener('abort', done)
+        resolve()
+      }
+      const check = (): void => {
+        if (this.connecting().length === 0) done()
+      }
+      const timer = setTimeout(done, ms)
+      this.waiters.add(check)
+      signal?.addEventListener('abort', done, { once: true })
+    })
+  }
+
+  private changed(): void {
+    this.onChange(this.status())
+    for (const wake of [...this.waiters]) wake()
   }
 
   tools(): Tool[] {
@@ -158,7 +193,7 @@ export class McpManager {
       }
     }
     this.connections.set(config.name, connection)
-    this.onChange(this.status())
+    this.changed()
     void this.open(connection)
   }
 
@@ -166,7 +201,7 @@ export class McpManager {
     const connection = this.connections.get(name)
     this.connections.delete(name)
     await connection?.client?.close().catch(() => undefined)
-    this.onChange(this.status())
+    this.changed()
   }
 
   async closeAll(): Promise<void> {
@@ -180,7 +215,7 @@ export class McpManager {
   private update(connection: Connection, patch: Partial<McpStatus>): void {
     if (!this.isCurrent(connection)) return
     connection.status = { ...connection.status, ...patch }
-    this.onChange(this.status())
+    this.changed()
   }
 
   private async open(connection: Connection): Promise<void> {

@@ -615,6 +615,25 @@ describe('MCP', () => {
     expect(changes).toContain('connected')
   }, 25_000)
 
+  it('waits for servers still connecting, up to a limit, so a send gets their tools', async () => {
+    const manager = new McpManager(() => undefined)
+    await manager.settled(10) // nothing connecting: returns at once
+    manager.connect({ name: 'teste', transport: 'stdio', command: process.execPath, args: [FIXTURE] })
+    expect(manager.connecting()).toEqual(['teste'])
+    await manager.settled(15_000)
+    expect(manager.connecting()).toEqual([])
+    expect(manager.tools().map((tool) => tool.name)).toContain('mcp__teste__somar')
+    // A stop gives up waiting, and so does the limit.
+    manager.connect({ name: 'teste', transport: 'stdio', command: process.execPath, args: [FIXTURE] })
+    const stop = new AbortController()
+    stop.abort()
+    await manager.settled(15_000, stop.signal)
+    const startedAt = Date.now()
+    await manager.settled(1)
+    expect(Date.now() - startedAt).toBeLessThan(1000)
+    await manager.closeAll()
+  })
+
   it('reports a server that cannot start, without affecting others', async () => {
     const manager = new McpManager(() => undefined)
     manager.connect({ name: 'quebrado', transport: 'stdio', command: 'comando-que-nao-existe-xyz', args: [] })

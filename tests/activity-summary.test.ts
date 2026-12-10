@@ -84,7 +84,7 @@ describe('cache nas respostas', () => {
 
   it('finds the answers that sent again, without the cache, what the previous one had cached, and why', () => {
     expect(cache.lost).toBe(4)
-    expect(cache.byCause).toEqual({ pause: 1, other: 1, model: 1, compact: 1 })
+    expect(cache.byCause).toEqual({ pause: 1, other: 1, model: 1, compact: 1, tools: 0, effort: 0 })
     // What each should have read: 12k, 13k minus the 1k read, 14k, and the 3k of the compacted prompt.
     expect(cache.tokens).toBe(12_000 + 12_000 + 14_000 + 3000)
     expect(cache.extraCost).toBeCloseTo((41_000 * (3.75 - 0.3)) / 1_000_000, 8)
@@ -94,6 +94,36 @@ describe('cache nas respostas', () => {
     expect(cache.read).toBe(11_000)
     expect(cache.input).toBe(10_000 + 12_000 + 13_000 + 14_000 + 15_000 + 3000 + 50_000 + 60_000)
     expect(outputCost).toBeCloseTo((600 * 15) / 1_000_000, 8)
+  })
+
+  it('blames the tool list or the strength when a new run changed them, before blaming the pause', () => {
+    const start = (minute: number, extra: Record<string, unknown>): ActivityEntry => ({ v: 1, at: minute * MIN, type: 'run', phase: 'start', model: CLAUDE, mode: 'ask', ...extra }) as unknown as ActivityEntry
+    const log: ActivityEntry[] = [
+      start(0, { tools: 'aaa', effort: 'high' }),
+      turn(0, CLAUDE, { input: 10_000, output: 100, cacheWrite: 10_000 }),
+      start(1, { tools: 'bbb', effort: 'high' }), // a server connected: the definitions changed
+      turn(1, CLAUDE, { input: 11_000, output: 100, cacheWrite: 11_000 }),
+      start(20, { tools: 'bbb', effort: 'low' }), // 19 minutes later, and the strength changed too
+      turn(20, CLAUDE, { input: 12_000, output: 100, cacheWrite: 12_000 }),
+      start(40, { tools: 'bbb', effort: 'low' }), // only time went by
+      turn(40, CLAUDE, { input: 13_000, output: 100, cacheWrite: 13_000 }),
+      { v: 1, at: 41 * MIN, type: 'run', phase: 'start', model: CLAUDE, mode: 'ask' }, // an older log says nothing
+      turn(41, CLAUDE, { input: 14_000, output: 100, cacheWrite: 14_000 })
+    ]
+    expect(summarizeActivity(log, priced).cache.byCause).toEqual({ tools: 1, effort: 1, pause: 1, other: 1, model: 0, compact: 0 })
+  })
+
+  it('gives OpenAI from GPT-5.6 on its 30-minute cache before calling a gap a pause', () => {
+    const GPT: ModelRef = { provider: 'openai', id: 'gpt-6.1-terra' }
+    const OLD: ModelRef = { provider: 'openai', id: 'gpt-4o' }
+    const log = (model: ModelRef, gap: number): ActivityEntry[] => [
+      turn(0, model, { input: 10_000, output: 100, cacheWrite: 10_000 }),
+      turn(gap, model, { input: 11_000, output: 100, cacheWrite: 11_000 })
+    ]
+    const causes = (model: ModelRef, gap: number) => summarizeActivity(log(model, gap), [info(GPT, cachePrice), info(OLD, cachePrice)]).cache.byCause
+    expect(causes(GPT, 13)).toMatchObject({ pause: 0, other: 1 })
+    expect(causes(GPT, 31)).toMatchObject({ pause: 1, other: 0 })
+    expect(causes(OLD, 13)).toMatchObject({ pause: 1, other: 0 })
   })
 
   it('leaves the extra cost unknown when a model without a price lost its cache', () => {
@@ -123,6 +153,7 @@ describe('describeEntry', () => {
 
   it('describes run ends, reverts and compactions, and skips turns, run starts and per-file changes', () => {
     expect(describeEntry(e({ type: 'run', phase: 'end', outcome: 'error', durationMs: 2000 }))).toMatchObject({ label: 'Execução com erro', detail: '2s', attention: true })
+    expect(describeEntry(e({ type: 'run', phase: 'end', outcome: 'completed', durationMs: 3000, stop: 'step-limit' }))).toMatchObject({ label: 'Execução parou no limite de passos', tone: 'warn', attention: false })
     expect(describeEntry(e({ type: 'revert', id: 'x', path: 'a.txt', status: 'changed-since' }))!.detail).toContain('mudou depois')
     expect(describeEntry(e({ type: 'compact', upTo: 2, summarized: 2, model: CLAUDE }))!.detail).toBe('2 mensagens resumidas')
     expect(describeEntry(e({ type: 'turn', model: CLAUDE }))).toBeNull()

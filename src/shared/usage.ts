@@ -69,6 +69,27 @@ export function summarizeUsage(messages: Message[], models: ModelInfo[], compact
   return summary
 }
 
+/** Anthropic's default cache life, and the shortest known: assumed for providers that don't say. */
+const SHORT_CACHE_LIFE_MS = 5 * 60_000
+/** OpenAI's minimum cache life from GPT-5.6 on, refreshed by each read. Older models keep 5 to 10 minutes. */
+const OPENAI_CACHE_LIFE_MS = 30 * 60_000
+
+/** GPT-5.6, GPT-6 and later: `gpt-` followed by a version at or above 5.6. */
+function isGpt56OrLater(id: string): boolean {
+  const version = /^gpt-(\d+)(?:\.(\d+))?/.exec(id)
+  if (!version) return false
+  const major = Number(version[1])
+  return major > 5 || (major === 5 && Number(version[2] ?? 0) >= 6)
+}
+
+/**
+ * How long a provider keeps a prompt cache after it is used. After this, the next request is
+ * expected to write the whole prompt again. Only OpenAI's own service is known to keep it longer.
+ */
+export function cacheLifeMs(model: ModelRef): number {
+  return model.provider === 'openai' && isGpt56OrLater(model.id) ? OPENAI_CACHE_LIFE_MS : SHORT_CACHE_LIFE_MS
+}
+
 /** What the next request can read from a provider's cache: the prompt of the last answer. */
 export interface PromptCache {
   /** Caches belong to one model: another model starts without it. */

@@ -16,10 +16,10 @@ import { LivePanel, type QueuedMessage } from './LivePanel'
 import { LongConversationNotice } from './LongConversationNotice'
 import { ModelPicker } from './ModelPicker'
 import { ProjectPanel } from './ProjectPanel'
-import { Settings } from './Settings'
+import { Settings, type SettingsTab } from './Settings'
 import { api, useAppStore } from './store'
 import { Transcript } from './Transcript'
-import { Updates } from './Updates'
+import { VersionCard } from './Updates'
 import { TerminalPanel } from './TerminalPanel'
 import { PreviewPanel } from './PreviewPanel'
 import { Welcome, WelcomeLayout } from './Welcome'
@@ -166,6 +166,8 @@ export function App() {
   }), [])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // Set only by what opens a particular tab; the rest open on the default one.
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>()
   const [toolCount, setToolCount] = useState(0)
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState<{ id: string; value: string } | null>(null)
@@ -590,7 +592,6 @@ export function App() {
           )}
         </nav>
         <div className="sidebar-footer">
-          <Updates compact />
           <div className="sidebar-footer-controls">
             <button className="sidebar-settings" onClick={() => setSettingsOpen(true)}>
               <SettingsIcon size={15} aria-hidden /> Ajustes
@@ -607,6 +608,10 @@ export function App() {
               ))}
             </div>
           </div>
+          <VersionCard onOpen={() => {
+            setSettingsTab('general')
+            setSettingsOpen(true)
+          }} />
         </div>
       </aside>
 
@@ -814,6 +819,7 @@ export function App() {
 
       {settingsOpen && (
         <Settings
+          initialTab={settingsTab}
           providers={state.providers}
           models={listing.models}
           errors={listing.errors}
@@ -824,6 +830,7 @@ export function App() {
           onPrefs={store.setPrefs}
           onClose={() => {
             setSettingsOpen(false)
+            setSettingsTab(undefined)
             composer.current?.focus()
           }}
         />

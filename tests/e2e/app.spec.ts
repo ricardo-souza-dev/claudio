@@ -2862,7 +2862,16 @@ test('conversation management: new, switch, delete, shortcuts, narrow window, li
 })
 
 test('update settings show installed version without network access in development', async () => {
-  const { app, page } = await launch()
+  const { app, page, problems } = await launch()
+  // A card at the foot of the sidebar says which version runs and what became of updates.
+  const installed = (JSON.parse(await readFile('package.json', 'utf8')) as { version: string }).version
+  const card = page.getByRole('region', { name: 'Versão e atualizações' })
+  const title = card.locator('.version-card-title')
+  const detail = card.locator('.version-card-detail')
+  await expect(title).toHaveText(`Claudio ${installed}`)
+  await expect(detail).toHaveText('Atualizações só no app instalado')
+  await expect(card).toHaveAttribute('data-tone', 'muted')
+  await expect(card.getByRole('button', { name: 'Verificar atualizações' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
   // Updates live in the General tab.
   await page.getByRole('button', { name: 'Geral', exact: true }).click()
@@ -2872,16 +2881,53 @@ test('update settings show installed version without network access in developme
   const status = await page.evaluate(() => window.uni.updates.check())
   expect(status.state).toBe('unavailable')
   await page.getByRole('button', { name: 'Voltar à conversa', exact: false }).click()
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].webContents.send('uni:event', { type: 'update', status: { state: 'available', currentVersion: '0.1.0', version: '0.2.0' } })
-  })
-  await expect(page.getByRole('button', { name: 'Baixar atualização', exact: true })).toBeVisible()
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0].webContents.send('uni:event', { type: 'update', status: { state: 'downloaded', currentVersion: '0.1.0', version: '0.2.0' } })
-  })
-  await page.getByRole('button', { name: 'Reiniciar e atualizar', exact: true }).click()
+  const sendStatus = (status: Record<string, unknown>) => app.evaluate(({ BrowserWindow }, update) => {
+    BrowserWindow.getAllWindows()[0].webContents.send('uni:event', { type: 'update', status: update })
+  }, status)
+  // The card takes the state's color from the theme: the icon is painted with it.
+  const painted = (variable: string) => card.evaluate((element, name) => {
+    const probe = document.createElement('span')
+    probe.style.color = `var(${name})`
+    document.body.append(probe)
+    const expected = getComputedStyle(probe).color
+    probe.remove()
+    return getComputedStyle(element.querySelector('.version-card-icon')!).color === expected
+  }, variable)
+  // "Em dia" only once the published version was really read.
+  await sendStatus({ state: 'idle', currentVersion: '0.1.0' })
+  await expect(detail).toHaveText('Ainda não verificado')
+  await expect(card.getByRole('button', { name: 'Verificar atualizações' })).toBeVisible()
+  await sendStatus({ state: 'idle', currentVersion: '0.1.0', checkedAt: Date.now() })
+  await expect(title).toHaveText('Claudio 0.1.0')
+  await expect(detail).toHaveText(/^Em dia · verificado às \d\d:\d\d$/)
+  await expect(card).toHaveAttribute('data-tone', 'ok')
+  expect(await painted('--ok')).toBe(true)
+  await shot(page, 'versao-em-dia')
+  await sendStatus({ state: 'available', currentVersion: '0.1.0', version: '0.2.0' })
+  await expect(title).toHaveText('Versão 0.2.0 disponível')
+  await expect(detail).toHaveText('Você está na 0.1.0')
+  await expect(card).toHaveAttribute('data-tone', 'new')
+  expect(await painted('--update')).toBe(true)
+  await expect(card.getByRole('button', { name: 'Ver novidades da versão 0.2.0' })).toBeVisible()
+  await shot(page, 'versao-nova')
+  // The text opens the updates, already on the General tab.
+  await card.locator('.version-card-main').click()
+  await expect(page.getByRole('heading', { name: 'Atualizações', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Voltar à conversa', exact: false }).click()
+  await expect(card.getByRole('button', { name: 'Baixar atualização', exact: true })).toBeVisible()
+  await sendStatus({ state: 'downloading', currentVersion: '0.1.0', version: '0.2.0', percent: 42 })
+  await expect(detail).toHaveText('42% · pode continuar trabalhando')
+  await expect(card.getByRole('progressbar', { name: 'Download da atualização' })).toHaveAttribute('aria-valuenow', '42')
+  await sendStatus({ state: 'downloaded', currentVersion: '0.1.0', version: '0.2.0' })
+  await expect(title).toHaveText('Versão 0.2.0 pronta')
+  await card.getByRole('button', { name: 'Reiniciar e atualizar', exact: true }).click()
   // Synthetic UI events cannot bypass the main process download requirement.
-  await expect(page.getByRole('alert')).toContainText('Baixe a atualização antes de instalar.')
+  await expect(card.getByRole('alert')).toContainText('Baixe a atualização antes de instalar.')
+  // The narrowest sidebar keeps the card inside it.
+  await page.setViewportSize({ width: 760, height: 520 })
+  await expect(card).toBeInViewport()
+  expect(await page.locator('.sidebar').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  expect(problems).toEqual([])
   await app.close()
 })
 

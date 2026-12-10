@@ -190,9 +190,17 @@ export interface Thread {
   runs?: { assistantIds: string[]; durationMs: number }[]
   /** Last execution outcome, separate from provider messages (which remain append-only). */
   lastRun?: 'completed' | 'aborted' | 'error'
+  /** Why a completed run stopped before the model said it was done. Cleared by the next run. */
+  lastRunStop?: RunStop
   /** When the person archived it: out of the project list, with everything kept. Sending a message brings it back. */
   archivedAt?: number
 }
+
+/** Model turns one run may take before it stops and waits for the person. */
+export const MAX_AGENT_STEPS = 40
+
+/** A run that ended well but before the model finished: it used all of MAX_AGENT_STEPS. */
+export type RunStop = 'step-limit'
 
 export interface ThreadSummary {
   id: string
@@ -277,6 +285,8 @@ export type SendRequest = {
 export interface UpdateStatus {
   state: 'unavailable' | 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'error'
   currentVersion: string
+  /** When the published version was last read, in this session. Without it, "idle" says nothing yet. */
+  checkedAt?: number
   version?: string
   percent?: number
   message?: string
@@ -312,8 +322,8 @@ export type UniEvent =
   | { type: 'update'; status: UpdateStatus }
   | { type: 'thread'; thread: Thread }
   | { type: 'threads'; threads: ThreadSummary[] }
-  /** `outcome` comes with `running: false` for a conversation run (not for compaction). */
-  | { type: 'run'; threadId: string; running: boolean; outcome?: 'completed' | 'aborted' | 'error' }
+  /** `outcome` comes with `running: false` for a conversation run (not for compaction), and `stop` when it ended early. */
+  | { type: 'run'; threadId: string; running: boolean; outcome?: 'completed' | 'aborted' | 'error'; stop?: RunStop }
   /** Asks the screen to open a conversation, e.g. after a click on a system notification. */
   | { type: 'open-thread'; threadId: string }
   /** Opens the conversation and leaves `text` in its message box, unsent (from a prototype window). */

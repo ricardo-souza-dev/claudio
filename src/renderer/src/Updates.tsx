@@ -1,4 +1,7 @@
-import { ArrowDownToLine, ExternalLink, Hand, Hourglass, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react'
+import {
+  ArrowDownToLine, CircleArrowUp, CircleCheck, CircleDashed, ExternalLink, Hand, Hourglass, Info, LoaderCircle, RefreshCw, RotateCcw, ShieldCheck, Sparkles, TriangleAlert,
+  type LucideIcon
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { UpdateStatus } from '../../shared/types'
 import { api } from './store'
@@ -25,8 +28,10 @@ const PROMISES = [
   { icon: Hourglass, title: 'Espera os agentes', text: 'A instalação é recusada enquanto alguma conversa estiver trabalhando.' }
 ]
 
-/** `compact`: the banner in the sidebar, only when there is something to do. `embedded`: a section of Ajustes → Geral. */
-export function Updates({ compact = false, embedded = false }: { compact?: boolean; embedded?: boolean }) {
+const timeOf = (at: number): string => new Date(at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+/** The update status as the main process reports it, kept current by its events. */
+function useUpdateStatus() {
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -38,18 +43,103 @@ export function Updates({ compact = false, embedded = false }: { compact?: boole
     setError('')
     try { await action() } catch (failure) { setError(remoteErrorMessage(failure)) }
   }
+  return { status, error, run }
+}
 
-  if (compact) {
-    if (!status || !['available', 'downloading', 'downloaded'].includes(status.state)) return null
-    return (
-      <section className="update-banner" aria-label="Atualizações" aria-live="polite">
-        {status.state === 'available' && <><span>Claudio {status.version} disponível. </span><button className="button" onClick={() => void run(() => api.updates.download())}>Baixar atualização</button></>}
-        {status.state === 'downloading' && <span>Baixando atualização… {status.percent ?? 0}%</span>}
-        {status.state === 'downloaded' && <><span>Atualização pronta. Termine suas execuções antes de reiniciar. </span><button className="button" onClick={() => void run(() => api.updates.install())}>Reiniciar e atualizar</button></>}
-        {error && <p role="alert">{error}</p>}
-      </section>
-    )
+interface CardView {
+  /** Green when current, orange while a new version waits, red on failure. */
+  tone: Tone
+  icon: LucideIcon
+  spin?: boolean
+  title: string
+  detail: string
+}
+
+/** What the sidebar card says in each state. "Em dia" only after the published version was really read. */
+function cardView(status: UpdateStatus): CardView {
+  const installed = `Claudio ${status.currentVersion}`
+  const next = status.version ?? 'nova'
+  switch (status.state) {
+    case 'idle':
+      return status.checkedAt
+        ? { tone: 'ok', icon: CircleCheck, title: installed, detail: `Em dia · verificado às ${timeOf(status.checkedAt)}` }
+        : { tone: 'muted', icon: CircleDashed, title: installed, detail: 'Ainda não verificado' }
+    case 'checking':
+      return { tone: 'busy', icon: LoaderCircle, spin: true, title: installed, detail: 'Procurando versão nova…' }
+    case 'available':
+      return { tone: 'new', icon: CircleArrowUp, title: `Versão ${next} disponível`, detail: `Você está na ${status.currentVersion}` }
+    case 'downloading':
+      return { tone: 'new', icon: ArrowDownToLine, title: `Baixando a versão ${next}`, detail: `${status.percent ?? 0}% · pode continuar trabalhando` }
+    case 'downloaded':
+      return { tone: 'new', icon: Sparkles, title: `Versão ${next} pronta`, detail: 'Termine as execuções e reinicie' }
+    case 'error':
+      return { tone: 'error', icon: TriangleAlert, title: installed, detail: 'Não foi possível atualizar' }
+    case 'unavailable':
+      return { tone: 'muted', icon: Info, title: installed, detail: 'Atualizações só no app instalado' }
   }
+}
+
+/**
+ * The installed version and its updates, as a card at the foot of the sidebar, with the next step
+ * at hand: check, download, or restart. The text opens the full view in Ajustes → Geral.
+ */
+export function VersionCard({ onOpen }: { onOpen(): void }) {
+  const { status, error, run } = useUpdateStatus()
+  if (!status) return null
+  const view = cardView(status)
+  const Icon = view.icon
+  const canCheck = status.state === 'idle' || status.state === 'error'
+  const percent = status.percent ?? 0
+  const notes = status.version ? `${RELEASES_URL}/tag/v${status.version}` : null
+  return (
+    <section className="version-card" data-tone={view.tone} data-state={status.state} aria-label="Versão e atualizações">
+      <div className="version-card-row">
+        <span className="version-card-icon" aria-hidden>
+          <Icon size={15} className={view.spin ? 'spin' : undefined} />
+        </span>
+        <button className="version-card-main" onClick={onOpen} aria-live="polite"
+          title={status.state === 'error' && status.message ? status.message : 'Ver detalhes em Ajustes → Geral'}>
+          <span className="version-card-title">{view.title}</span>
+          <span className="version-card-detail">{view.detail}</span>
+        </button>
+        {canCheck && (
+          <button className="version-card-check" aria-label="Verificar atualizações" onClick={() => void run(() => api.updates.check())}
+            title={status.checkedAt ? `Verificado às ${timeOf(status.checkedAt)}. Verificar de novo` : 'Procurar uma versão nova agora'}>
+            <RefreshCw size={13} aria-hidden />
+          </button>
+        )}
+      </div>
+      {status.state === 'downloading' && (
+        <div className="version-card-progress" role="progressbar" aria-label="Download da atualização" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+          <span style={{ width: `${percent}%` }} />
+        </div>
+      )}
+      {(status.state === 'available' || status.state === 'downloaded') && (
+        <div className="version-card-actions">
+          {status.state === 'available' ? (
+            <button className="version-card-action" onClick={() => void run(() => api.updates.download())}>
+              <ArrowDownToLine size={13} aria-hidden />Baixar atualização
+            </button>
+          ) : (
+            <button className="version-card-action" onClick={() => void run(() => api.updates.install())}>
+              <RotateCcw size={13} aria-hidden />Reiniciar e atualizar
+            </button>
+          )}
+          {notes && (
+            <button className="version-card-notes" aria-label={`Ver novidades da versão ${status.version}`} title="Ver novidades" onClick={() => void api.system.openExternal(notes)}>
+              <ExternalLink size={13} aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+      {error && <p className="version-card-alert" role="alert">{error}</p>}
+    </section>
+  )
+}
+
+/** A section of Ajustes → Geral, or a page of its own. */
+export function Updates({ embedded = false }: { embedded?: boolean }) {
+  const { status, error, run } = useUpdateStatus()
 
   return (
     <section className="update-settings" aria-label="Atualizações">
@@ -70,7 +160,7 @@ export function Updates({ compact = false, embedded = false }: { compact?: boole
 }
 
 function UpdateCard({ status, run }: { status: UpdateStatus; run(action: () => Promise<unknown>): Promise<void> }) {
-  const badge = BADGES[status.state]
+  const badge = status.state === 'idle' && !status.checkedAt ? { text: 'Não verificada', tone: 'muted' as const } : BADGES[status.state]
   const incoming = ['available', 'downloading', 'downloaded'].includes(status.state)
   const percent = status.percent ?? 0
   const canCheck = ['idle', 'error', 'available'].includes(status.state)
@@ -120,7 +210,9 @@ function UpdateCard({ status, run }: { status: UpdateStatus; run(action: () => P
 
       <p className={`update-message ${status.state === 'error' ? 'failed' : ''}`} role={status.state === 'error' ? 'alert' : undefined}>
         {status.state === 'unavailable' && 'Atualizações automáticas estão disponíveis no app instalado para Windows. Nesta execução de desenvolvimento, elas estão desativadas.'}
-        {status.state === 'idle' && 'Nenhuma atualização pendente. Verifique para consultar a versão publicada.'}
+        {status.state === 'idle' && (status.checkedAt
+          ? `Você está na versão mais recente. Última verificação às ${timeOf(status.checkedAt)}.`
+          : 'Ainda não verificado nesta sessão. Verifique para consultar a versão publicada.')}
         {status.state === 'checking' && 'Consultando a versão publicada…'}
         {status.state === 'available' && `Claudio ${status.version} disponível. O download acontece em segundo plano e você pode continuar trabalhando.`}
         {status.state === 'downloading' && 'Baixando atualização… Você pode continuar trabalhando enquanto isso.'}

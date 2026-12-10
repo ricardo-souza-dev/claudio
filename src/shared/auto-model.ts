@@ -1,4 +1,4 @@
-import { effectivePrice, type EffectivePrice, type PromptCache } from './usage'
+import { cacheLifeMs, effectivePrice, type EffectivePrice, type PromptCache } from './usage'
 import { modelKey, type ModelInfo, type ModelRef } from './types'
 
 export type TaskWeight = 'light' | 'normal' | 'heavy'
@@ -39,8 +39,6 @@ const CONTEXT_MARGIN = 0.8
 /** A typical answer for each kind of task, for estimates only. */
 const OUTPUT_GUESS: Record<TaskWeight, number> = { light: 300, normal: 1500, heavy: 5000 }
 const CHARS_PER_TOKEN = 4
-/** The shortest cache life among the providers (Anthropic's default): after it, assume the cache is gone. */
-const CACHE_WARM_MS = 5 * 60_000
 
 function weightOfText(text: string): TaskWeight {
   const trimmed = text.trim()
@@ -98,10 +96,10 @@ export interface TurnEstimate {
   seconds: number | null
 }
 
-/** Prompt tokens the next request should read from this model's cache: none after a switch or a pause. */
+/** Prompt tokens the next request should read from this model's cache: none after a switch or a pause longer than the cache lives. */
 function cachedTokensFor(model: ModelInfo, task: TaskInfo, now: number): number {
   const cache = task.cache
-  if (!cache || modelKey(cache.model) !== modelKey(model) || now - cache.at >= CACHE_WARM_MS) return 0
+  if (!cache || modelKey(cache.model) !== modelKey(model) || now - cache.at >= cacheLifeMs(model)) return 0
   return Math.min(cache.tokens, inputTokensOf(task))
 }
 
