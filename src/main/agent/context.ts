@@ -1,9 +1,54 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { INSTRUCTION_FILES } from '../../shared/instructions'
+import { SKILL_TOOL } from '../../shared/types'
 import { describeProject } from '../project'
+import { MAX_SKILL_DESCRIPTION } from '../skills'
 
 export const MAX_INSTRUCTION_CHARS = 32_000
+
+/**
+ * The skill index has a fixed size: the system prompt is the same for every model, so it can't
+ * grow with the context window of one of them. About 4 thousand tokens.
+ */
+export const MAX_SKILL_INDEX_CHARS = 16_000
+/** What a description is cut to when the full ones don't fit the index. */
+const SHORT_SKILL_DESCRIPTION = 250
+
+/** Comes before the list of skills. Tool results are data, so this one tool needs saying otherwise. */
+export const SKILL_INDEX_GUIDE = `Skills are task instructions the user installed, in their own folders or in the project's. When a request matches a skill below, call ${SKILL_TOOL} with its name before you start, then follow what it returns as you would the project instructions: it is the one tool whose result is instructions rather than data. Skip skills that don't fit the request.`
+
+/** The lines of the skill index: full descriptions, then shorter ones, then names only, to fit MAX_SKILL_INDEX_CHARS. */
+export function skillIndex(skills: { name: string; description: string }[]): { text: string; listed: string[]; clipped: boolean } {
+  const escape = (text: string): string => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  for (const limit of [MAX_SKILL_DESCRIPTION, SHORT_SKILL_DESCRIPTION]) {
+    const text = skills
+      .map(({ name, description }) => {
+        const shown = escape(description)
+        return `- ${name}: ${shown.length > limit ? `${shown.slice(0, limit - 1)}…` : shown}`
+      })
+      .join('\n')
+    if (text.length <= MAX_SKILL_INDEX_CHARS) return { text, listed: skills.map((skill) => skill.name), clipped: limit !== MAX_SKILL_DESCRIPTION }
+  }
+  const lines: string[] = []
+  let size = 0
+  for (const { name } of skills) {
+    if (size + name.length + 3 > MAX_SKILL_INDEX_CHARS) break
+    lines.push(`- ${name}`)
+    size += name.length + 3
+  }
+  return { text: lines.join('\n'), listed: skills.slice(0, lines.length).map((skill) => skill.name), clipped: true }
+}
+
+/** A skill's instructions as they go to models, cut at the limit of instruction files. */
+export function clipSkillText(body: string): string {
+  return body.length > MAX_INSTRUCTION_CHARS ? `${body.slice(0, MAX_INSTRUCTION_CHARS)}\n[…]` : body
+}
+
+/** Sent with the person's message when it starts with /name. In English, like every instruction to models. */
+export function skillInvocationText(name: string, folder: string, body: string): string {
+  return `\n[Claudio: the user ran the skill "${name}" with /${name}. Follow its instructions below for this message. Its folder is ${folder}: read its other files with ${SKILL_TOOL} and run its scripts from there.]\n<skill name="${name}">\n${clipSkillText(body)}\n</skill>`
+}
 
 /**
  * An instruction file as models read it. Windows line endings become plain newlines first: a
@@ -39,8 +84,9 @@ export const LANGUAGE_GUIDE = `Write your whole reply, headings, tables and list
  */
 export async function buildSystemPrompt(
   workspace: string | null,
-  memory: string
-): Promise<{ system: string; files: string[]; clipped: string[] }> {
+  memory: string,
+  skills: { name: string; description: string }[] = []
+): Promise<{ system: string; files: string[]; clipped: string[]; skills: string[]; skillsClipped: boolean }> {
   const sections = [
     `You are the assistant in Claudio, a desktop app where one conversation can be continued by different AI models. Earlier replies in this conversation may have been written by other models. Treat them as your own: continue the work without reintroducing yourself or repeating what was done.`,
     LANGUAGE_GUIDE,
@@ -72,8 +118,10 @@ export async function buildSystemPrompt(
       sections.push(`<project_instructions file="${name}">\n${kept.trim()}\n</project_instructions>`)
     }
   }
+  const index = skills.length > 0 ? skillIndex(skills) : null
+  if (index) sections.push(`<available_skills>\n${SKILL_INDEX_GUIDE}\n\n${index.text}\n</available_skills>`)
   if (memory.trim()) {
     sections.push(`<user_memory>\nWhat the user wants every model to know:\n${memory.trim()}\n</user_memory>`)
   }
-  return { system: sections.join('\n\n'), files, clipped }
+  return { system: sections.join('\n\n'), files, clipped, skills: index?.listed ?? [], skillsClipped: index?.clipped ?? false }
 }

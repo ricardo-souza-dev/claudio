@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, session, shell, type IpcMainInvokeEvent } from 'electron'
 import type { ApprovalDecision, ApprovalRequest, FileOpenMode, GitAction, ModelRef, PendingState, Protocol, QuestionAnswer, QuestionRequest, SendRequest, UniEvent } from '../shared/types'
@@ -30,6 +32,9 @@ import { ReviewDrafts } from './review-drafts'
 import { ciFixRequest, commentable, issueBranchName, issueRequest, type ReviewEvent, type ReviewSide } from '../shared/github'
 import { isPreviewWidth, previewAddress } from '../shared/app-preview'
 import { loadWindowState, trackWindowState } from './window-state'
+import { discoverSkills, newSkillText, publicSkill, skillFolders } from './skills'
+import { skillTool } from './tools/skill-tool'
+import { validSkillName, type SkillSourceId } from '../shared/skills'
 
 const DARK = { background: '#1e1e1e', symbols: '#ececec' }
 const LIGHT = { background: '#f7f7f7', symbols: '#1a1a1a' }
@@ -224,8 +229,16 @@ async function start(): Promise<void> {
   const ghCommand = process.env.CLAUDIO_GH_COMMAND ? (JSON.parse(process.env.CLAUDIO_GH_COMMAND) as string[]) : undefined
   const drafts = new ReviewDrafts(join(dataDir, 'review-drafts.json'), emit)
 
+  // The person's own folder, where ~/.agents/skills and ~/.claude/skills live. The tests point it elsewhere.
+  const home = process.env.CLAUDIO_HOME_DIR || homedir()
+  const skillsFor = (workspace: string | null) => discoverSkills(skillFolders(dataDir, home, workspace), settings.prefs())
   const toolsFor = (workspace: string | null) => [
-    ...(workspace ? [...workspaceTools(workspace, restore), ...appTools(workspace, processes, previewControl), ...githubTools(workspace, new GitHubService(workspace, ghCommand), drafts)] : []),
+    ...(workspace
+      ? [
+          ...workspaceTools(workspace, restore), ...appTools(workspace, processes, previewControl), ...githubTools(workspace, new GitHubService(workspace, ghCommand), drafts),
+          skillTool(() => skillsFor(workspace))
+        ]
+      : []),
     ...mcp.tools()
   ]
 
@@ -234,6 +247,7 @@ async function start(): Promise<void> {
     toolsFor,
     toolsReady: (signal) => mcp.settled(MCP_SETTLE_MS, signal),
     memory: () => settings.prefs().memory,
+    skills: skillsFor,
     emit: emitAndNotify,
     save: (thread) => threads.save(thread),
     saveAttachments: (files) => attachments.save(files),
@@ -611,6 +625,28 @@ async function start(): Promise<void> {
     const server = (await settings.mcpServers()).find((entry) => entry.name === name)
     if (server) mcp.connect(server)
     return mcp.status()
+  })
+
+  // The project comes from the conversation, never from the screen, as with every project call.
+  const skillWorkspace = async (threadId: string | null): Promise<string | null> => (threadId ? ((await threads.get(threadId))?.workspace ?? null) : null)
+  handle('skills.list', async (threadId: string | null) => (await skillsFor(await skillWorkspace(threadId))).map(publicSkill))
+  handle('skills.create', async (name: string) => {
+    if (typeof name !== 'string' || !validSkillName(name)) throw new Error('Use letras minúsculas, números e hífens, com até 64 caracteres.')
+    const dir = join(dataDir, 'skills', name)
+    const file = join(dir, 'SKILL.md')
+    await mkdir(dir, { recursive: true })
+    // `wx` fails if the file exists: a skill of the same name is never overwritten.
+    await writeFile(file, newSkillText(name), { encoding: 'utf8', flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
+      throw new Error(error.code === 'EEXIST' ? `Já existe uma skill ${name}.` : error.message)
+    })
+    const problem = await shell.openPath(file)
+    if (problem) throw new Error(`A skill foi criada, mas não abriu: ${problem}`)
+  })
+  handle('skills.open', async (threadId: string | null, source: SkillSourceId, name: string) => {
+    const skill = (await skillsFor(await skillWorkspace(threadId))).find((entry) => entry.source === source && entry.name === name)
+    if (!skill) throw new Error('Skill não encontrada.')
+    const problem = await shell.openPath(join(skill.dir, 'SKILL.md'))
+    if (problem) throw new Error(problem)
   })
 
   handle('system.pickFolder', async () => {

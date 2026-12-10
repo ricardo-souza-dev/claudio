@@ -17,6 +17,7 @@ import {
   type QuestionAnswer,
   type QuestionRequest,
   type SendRequest,
+  type TextPart,
   type Thread,
   type ToolCallPart,
   type ToolResultPart,
@@ -24,17 +25,19 @@ import {
 } from '../../shared/types'
 import { flattenHistory, newId, textOf, toolCallsOf } from '../providers/history'
 import { AbortedError, ProviderError, type ProviderAdapter, type ToolSpec } from '../providers/types'
-import { ASK_TOOL, permissionFor, PLAN_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
+import { ASK_TOOL, permissionFor, PLAN_TOOL, SKILL_TOOL, type FileChange, type Tool, type ToolResult } from '../tools/types'
 import { APP_READ_TOOLS } from '../tools/app-tools'
 import { GITHUB_READ_TOOLS } from '../tools/github-tools'
 import { inputForLog, type ActivityInput, type ToolDecision } from '../activity'
-import { buildSystemPrompt, MAX_INSTRUCTION_CHARS } from './context'
+import { buildSystemPrompt, MAX_INSTRUCTION_CHARS, skillInvocationText } from './context'
+import { invokedSkill, skillInstructions, withArguments, type Skill } from '../skills'
+import { usableSkill } from '../../shared/skills'
 import { chooseCut, compactionOf } from '../../shared/compaction'
 import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcriptOf, viewOf } from './compaction'
 
 const MAX_AGENT_STEPS = 40
 /** What may run in the Plan and read-only modes: nothing that changes files, runs commands or reaches out. */
-const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, ...APP_READ_TOOLS, ...GITHUB_READ_TOOLS]
+const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, SKILL_TOOL, ...APP_READ_TOOLS, ...GITHUB_READ_TOOLS]
 const TITLE_LENGTH = 60
 const COMPACT_RESPONSE_CONTEXT =
   '\n[Claudio mode: Compact response. Answer like a terse technical agent: no greetings, no courtesy, no obvious narration, no recap unless needed. Prefer bullets and short sentences. Preserve code, commands, API names, file paths and error messages exactly.]'
@@ -49,6 +52,11 @@ export interface RunnerDeps {
    */
   toolsReady?(signal: AbortSignal): Promise<void>
   memory(): string
+  /**
+   * The skills found for the project and the person's folders, read at the first message (for the
+   * index frozen in the system prompt) and when a message starts with /name.
+   */
+  skills?(workspace: string | null): Promise<Skill[]>
   emit(event: UniEvent): void
   save(thread: Thread): Promise<void>
   requestApproval(threadId: string, request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalDecision>
@@ -232,6 +240,11 @@ export class Runner {
     try {
       const text = request.text.trim()
       const attachments = request.attachments?.length && deps.saveAttachments ? await deps.saveAttachments(request.attachments) : []
+      // Read once for this message: the index of the first one, and the skill a /name runs.
+      const skills: Skill[] = thread.system === null || text.startsWith('/')
+        ? await Promise.resolve(deps.skills?.(thread.workspace) ?? []).catch(() => [])
+        : []
+      const skillPart = await this.skillPart(thread.id, skills, text)
       if (text || attachments.length > 0) {
         if (thread.messages.length === 0) {
           const title = text || attachments.map((part) => part.name).join(', ')
@@ -245,21 +258,31 @@ export class Runner {
           parts: [
             ...attachments,
             ...(text ? [{ type: 'text' as const, text }] : []),
+            ...(skillPart ? [skillPart.part] : []),
             ...(request.compactResponse ? [{ type: 'text' as const, appContext: 'compact' as const, text: COMPACT_RESPONSE_CONTEXT }] : []),
             ...(request.permissionMode === 'plan' ? [{ type: 'text' as const, appContext: 'plan' as const, text: '\n[Claudio mode: Plan. Investigate using read-only tools and present your proposed plan as your final answer. Do not edit files, run commands, or use external tools. The app will ask the user to approve the plan before execution. Do not request approval through ask_user.]' }] : [])
           ],
           createdAt: Date.now()
         })
+        if (skillPart) deps.activity?.(thread.id, { type: 'skill', name: skillPart.skill.name, source: skillPart.skill.source })
       } else if (thread.messages.at(-1)?.role === 'assistant' && !thread.messages.at(-1)?.excluded) {
         return
       }
       if (thread.system === null) {
-        const { system, files, clipped } = await buildSystemPrompt(thread.workspace, deps.memory())
+        const indexed = skills.filter((skill) => usableSkill(skill) && skill.modelInvocable)
+        const { system, files, clipped, skills: listed, skillsClipped } = await buildSystemPrompt(thread.workspace, deps.memory(), indexed)
         thread.system = system
         thread.contextFiles = files
+        thread.skills = listed
         if (clipped.length > 0) {
           const verb = clipped.length > 1 ? 'passam' : 'passa'
           deps.emit({ type: 'notice', threadId: thread.id, text: `${clipped.join(' e ')} ${verb} de ${MAX_INSTRUCTION_CHARS / 1000} mil caracteres: o fim não vai para os modelos nesta conversa.` })
+        }
+        if (skillsClipped) {
+          const left = indexed.length - listed.length
+          deps.emit({ type: 'notice', threadId: thread.id, text: left > 0
+            ? `Há skills demais para o índice: ${left} ficaram de fora nesta conversa, mas continuam no menu /.`
+            : 'Há skills demais para o índice: as descrições foram encurtadas nesta conversa.' })
         }
       }
       thread.model = request.model
@@ -336,6 +359,24 @@ export class Runner {
 
   private publish(thread: Thread): void {
     this.deps.emit({ type: 'thread', thread })
+  }
+
+  /**
+   * The instructions of the skill a message runs with /name, as a part of that message. They are
+   * written into the history once, so every later model gets the same bytes. Null when the message
+   * names no skill the person can run.
+   */
+  private async skillPart(threadId: string, skills: Skill[], text: string): Promise<{ part: TextPart; skill: Skill } | null> {
+    const invoked = invokedSkill(skills, text)
+    if (!invoked) return null
+    const { skill, args } = invoked
+    try {
+      const body = withArguments(await skillInstructions(skill), args)
+      return { skill, part: { type: 'text', appContext: 'skill', skill: skill.name, text: skillInvocationText(skill.name, skill.dir, body) } }
+    } catch {
+      this.deps.emit({ type: 'notice', threadId, text: `Não foi possível ler a skill ${skill.name}, então a mensagem foi sem ela.` })
+      return null
+    }
   }
 
   /** Streams one model turn. If the model turns out not to accept tools, reruns without them. */
@@ -649,21 +690,26 @@ export class Runner {
     }
     const risk = tool.risk(input)
     trace.risk = risk
-    const permission = permissionFor(risk, mode, thread.allowedTools.includes(tool.name))
+    const serverAllowed = tool.server !== undefined && (thread.allowedServers ?? []).includes(tool.server)
+    const permission = permissionFor(risk, mode, serverAllowed || thread.allowedTools.includes(tool.name))
     if (permission === 'deny') {
       trace.decision = 'blocked'
       return { ...this.errorResult(call, mode === 'plan' ? 'Bloqueado: apresente um plano e aguarde a aprovação antes de executar ações.' : 'Bloqueado: esta conversa está no modo somente leitura.'), denied: true }
     }
     if (permission === 'ask') {
-      const approval: ApprovalRequest = { id: newId('a_'), callId: call.id, tool: tool.name, risk, preview: tool.preview(input) }
+      const approval: ApprovalRequest = {
+        id: newId('a_'), callId: call.id, tool: tool.name, risk, preview: tool.preview(input),
+        ...(tool.server !== undefined ? { server: tool.server } : {})
+      }
       const decision = await this.deps.requestApproval(thread.id, approval, signal)
       if (decision === 'deny') {
         trace.decision = 'denied'
         return { ...this.errorResult(call, signal.aborted ? 'Cancelado pelo usuário.' : 'O usuário negou esta ação.'), denied: true }
       }
       if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
-      trace.decision = decision === 'allow-always' ? 'approved-always' : 'approved'
+      trace.decision = decision === 'allow-always' || decision === 'allow-server' ? 'approved-always' : 'approved'
       if (decision === 'allow-always') thread.allowedTools.push(tool.name)
+      if (decision === 'allow-server' && tool.server !== undefined) thread.allowedServers = [...new Set([...(thread.allowedServers ?? []), tool.server])]
     }
     if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
     if (tool.name === PLAN_TOOL) thread.plan = (input as { items: PlanItem[] }).items

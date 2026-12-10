@@ -1,7 +1,7 @@
 import type { ApprovalPreview, PermissionMode, Risk } from '../../shared/types'
 import type { ToolSpec } from '../providers/types'
 
-export { ASK_TOOL, PLAN_TOOL } from '../../shared/types'
+export { ASK_TOOL, PLAN_TOOL, SKILL_TOOL } from '../../shared/types'
 
 /** A file the tool changed. Hashes are of the bytes; null means the file did not exist. */
 export interface FileChange {
@@ -29,6 +29,8 @@ export interface ToolResult {
 export interface Tool extends ToolSpec {
   /** Set locally only for the recognized Playwright MCP navigation tool, never from server annotations. */
   explicitNavigation?: true
+  /** The MCP server the tool comes from, by its configured name. Absent for the app's own tools. */
+  server?: string
   risk(input: Record<string, unknown>): Risk
   preview(input: Record<string, unknown>): ApprovalPreview
   /** `onOutput` receives output as it is produced, for the screen only: the model gets `content`. */

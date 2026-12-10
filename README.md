@@ -67,6 +67,8 @@ O menu **Modo**, abaixo da mensagem, oferece:
 - **Plano:** permite investigar com ferramentas de leitura e apresenta um plano. **Aprovar e executar** libera as edições daquela execução; comandos e ferramentas externas seguem as regras do Automático. Negar ou interromper não libera a execução. A próxima mensagem continua no modo Plano.
 - **Ignorar permissões:** exige um aviso de ativação e dispensa confirmações comuns, inclusive de comandos e ferramentas externas. Não oferece sandbox; comandos rodam com suas permissões.
 
+Num pedido de ferramenta externa, **Sempre nesta conversa** libera só aquela ferramenta. **Tudo de _servidor_ nesta conversa** libera todas as ferramentas desse servidor MCP, inclusive as que o modelo ainda não usou. As duas autorizações ficam salvas na conversa e não valem no modo Plano.
+
 Arquivos sensíveis acessados pelas ferramentas de arquivo continuam pedindo confirmação em todos os modos. O limite da pasta dessas ferramentas também permanece. O modo fica salvo e só pode ser trocado entre execuções. Os atalhos **1–4** funcionam com o menu aberto.
 
 Automático e Aceitar edições têm, nesta versão, as mesmas regras de autorização. Preferências antigas de Somente leitura continuam funcionando, mas esse modo não é oferecido no novo menu.

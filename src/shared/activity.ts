@@ -22,6 +22,8 @@ export type ActivityEntry =
   /** The project's check after the agent edited files. The command is the person's, never output. */
   | (Base & { type: 'check'; command: string; passed: boolean; round: number; durationMs: number })
   | (Base & { type: 'tool'; callId: string; tool: string; risk?: Risk; decision: ToolDecision; input?: unknown; isError: boolean; durationMs: number })
+  /** The person ran a skill with /name: which one and from which folder, never its instructions. */
+  | (Base & { type: 'skill'; name: string; source: string })
 
 /** What callers pass in: version and time are added when it is written. */
 export type ActivityInput = ActivityEntry extends infer E ? (E extends Base ? Omit<E, 'v' | 'at'> : never) : never
@@ -261,7 +263,7 @@ function clip(text: string): string {
 export function inputDetail(input: unknown): string {
   if (!input || typeof input !== 'object') return ''
   const record = input as Record<string, unknown>
-  for (const key of ['path', 'command', 'pattern', 'url']) {
+  for (const key of ['path', 'command', 'pattern', 'url', 'name']) {
     if (typeof record[key] === 'string') return clip(record[key] as string)
   }
   const json = JSON.stringify(input)
@@ -289,6 +291,8 @@ export function describeEntry(entry: ActivityEntry): TimelineItem | null {
       return { at: entry.at, tone: 'neutral', label: 'Conversa compactada', detail: `${entry.summarized} mensagens resumidas`, attention: false }
     case 'check':
       return { at: entry.at, tone: entry.passed ? 'ok' : 'warn', label: entry.passed ? 'Verificação passou' : 'Verificação falhou', detail: clip(entry.command), attention: !entry.passed }
+    case 'skill':
+      return { at: entry.at, tone: 'neutral', label: 'Skill enviada pelo menu /', detail: clip(entry.name), attention: false }
     default:
       return null
   }

@@ -210,7 +210,7 @@ O que já foi feito, o histórico do que foi verificado e as falhas intermitente
 - **Workflow de site, e atualizador entre versões instaladas:** nunca conferidos; o de release já rodou no GitHub (histórico e falhas em `docs/estado-do-projeto.md`). O app não é assinado.
 - **Terminais no macOS e Linux:** o painel foi pensado para PowerShell, e o `node-pty` só foi exercitado pelos testes.
 - **Processos e prévia:** nenhum modelo real usou as ferramentas novas nem recebeu imagem em resultado de ferramenta. No Windows, só os testes da CI, sem uso manual.
-- **Cache com APIs reais:** `cache_write_tokens` da OpenAI, o sistema como mensagem `developer` e as medições de cache da aba Atividade só rodaram contra o servidor simulado, que não informa cache.
+- **Cache com APIs reais:** só a OpenAI (GPT-6 e 6.1) foi medida, em conversas reais e por script, não pela aba Atividade (`docs/estado-do-projeto.md`). Anthropic e Gemini, nunca.
 
 ## O que falta
 

@@ -6,6 +6,7 @@ import type { PreviewLog, PreviewState } from './app-preview'
 import type { ProcessInfo } from './processes'
 import type { CheckState, CiListing, IssueListing, PrReview, ReviewComment, ReviewEvent, ReviewSide } from './github'
 import type { PrototypeListing } from './prototypes'
+import type { SkillInfo, SkillSourceId } from './skills'
 import type { SpendData } from './spending'
 
 export type Protocol = 'anthropic' | 'openai-responses' | 'openai-chat' | 'gemini'
@@ -87,7 +88,9 @@ export type StopReason = 'end' | 'tool_use' | 'length' | 'refusal' | 'aborted' |
 
 export interface TextPart {
   /** App-authored mode context; render a localized label, but replay the original text. */
-  appContext?: 'plan' | 'compact' | 'check'
+  appContext?: 'plan' | 'compact' | 'check' | 'skill'
+  /** With `appContext: 'skill'`: the skill the person ran with /name, whose instructions are the text. */
+  skill?: string
   type: 'text'
   text: string
 }
@@ -181,6 +184,10 @@ export interface Thread {
   contextFiles: string[]
   /** Tools the user allowed for the rest of this conversation. */
   allowedTools: string[]
+  /** MCP servers whose every tool the user allowed for the rest of this conversation. Absent in older ones. */
+  allowedServers?: string[]
+  /** The skills listed in `system`, frozen with it. Absent in conversations older than skills. */
+  skills?: string[]
   messages: Message[]
   /** Oldest first, the last one in force. See Compaction. */
   compactions?: Compaction[]
@@ -217,7 +224,8 @@ export function summaryOf(thread: Thread): ThreadSummary {
 
 export type PermissionMode = 'ask' | 'auto-edit' | 'read-only' | 'auto' | 'plan' | 'bypass'
 export type Risk = 'read' | 'sensitive' | 'write' | 'exec' | 'external'
-export type ApprovalDecision = 'allow' | 'allow-always' | 'deny'
+/** `allow-server`: every tool of the request's MCP server, for the rest of the conversation. */
+export type ApprovalDecision = 'allow' | 'allow-always' | 'allow-server' | 'deny'
 
 export type ApprovalPreview =
   | { kind: 'command'; command: string; cwd?: string }
@@ -231,6 +239,8 @@ export interface ApprovalRequest {
   id: string
   callId: string
   tool: string
+  /** The MCP server the tool comes from, when it is one: lets the person allow all of its tools. */
+  server?: string
   risk: Risk
   preview: ApprovalPreview
 }
@@ -348,6 +358,8 @@ export const NEW_THREAD_TITLE = 'Nova conversa'
 export const PLAN_TOOL = 'update_plan'
 /** Questions with options to click. The interface draws a card, and the answer is the tool's result. */
 export const ASK_TOOL = 'ask_user'
+/** Loads a skill's instructions or one of its files. Read-only, and always on the list. */
+export const SKILL_TOOL = 'use_skill'
 
 export interface ProviderView {
   id: string
@@ -606,6 +618,10 @@ export interface Preferences {
    * project folder exactly as the conversation stores it. Typed in by the person, so it runs without asking.
    */
   projectChecks?: Record<string, string>
+  /** Folders the app reads skills from, by `SkillSourceId`. A missing one is read. */
+  skillSources?: Partial<Record<SkillSourceId, boolean>>
+  /** Skills turned off, by `skillKey` (`source/name`). */
+  disabledSkills?: string[]
 }
 
 /** Everything the renderer may ask of the main process. Secrets only ever flow inward. */
@@ -697,6 +713,14 @@ export interface UniApi {
     add(json: string): Promise<McpStatus[]>
     remove(name: string): Promise<McpStatus[]>
     reconnect(name: string): Promise<McpStatus[]>
+  }
+  skills: {
+    /** Every skill found for the conversation's project and the person's own folders, turned off ones included. */
+    list(threadId: string | null): Promise<SkillInfo[]>
+    /** Creates `<name>/SKILL.md` in the app's own skills folder and opens it in the default editor. */
+    create(name: string): Promise<void>
+    /** Opens a skill's SKILL.md in the default editor. */
+    open(threadId: string | null, source: SkillSourceId, name: string): Promise<void>
   }
   terminal: {
     list(): Promise<TerminalSession[]>

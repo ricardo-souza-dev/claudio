@@ -1,6 +1,6 @@
 # Desempenho e consumo de tokens
 
-Situação em 2026-12-08. Lista do que foi avaliado para gastar menos tokens e responder mais rápido, com o que já foi feito, o que depende de medição e o que ficou de fora. O desenho de subagentes está à parte, em `docs/adr-0003-subagentes.md`.
+Situação em 2026-12-10. Lista do que foi avaliado para gastar menos tokens e responder mais rápido, com o que já foi feito, o que depende de medição e o que ficou de fora. O desenho de subagentes está à parte, em `docs/adr-0003-subagentes.md`.
 
 ## Por que o cache vem primeiro
 
@@ -18,6 +18,8 @@ A base já ajuda o cache: o prompt de sistema é congelado, o histórico só cre
 - **Menos turnos.** O prompt de sistema pede que chamadas de ferramenta independentes saiam no mesmo turno. Vale só para conversas novas, e o efeito ainda não foi medido.
 - **Aviso de conversa longa** (`shared/long-conversation.ts`, `LongConversationNotice.tsx`). Acima de 80 mil tokens de contexto, entre uma resposta e outra, aparece um aviso acima da caixa de mensagem. Ele diz quantas vezes a conversa já é maior que o primeiro pedido dela, quanto cada resposta paga para reler o histórico a preço de cache, e oferece "Nova conversa" e "Compactar". Dispensado, só volta depois de mais 40 mil tokens. O limite vem de conversas reais com o GPT-6.1 em 2026-12-09: com 76 mil tokens, a releitura já era 42% do custo de cada resposta, e com 120 mil chegava a 82%.
 - **Releitura de histórico, raciocínio e tokens novos por resposta** podem ser medidos com o registro `activity/<id>.jsonl` (`usage.reasoning` desde 2026-12-09) e com a conversa salva.
+- **Esperar os servidores MCP antes de enviar** (2026-12-10, versão 1.4.3). O envio espera até 15 s (`MCP_SETTLE_MS`) pelos servidores que ainda estão conectando (`McpManager.settled`). Antes, uma mensagem enviada logo depois de abrir o app ia sem as ferramentas deles, e a execução seguinte, já com elas, mudava o começo do prompt e escrevia o cache inteiro de novo. Um servidor mais lento que isso fica de fora daquela execução, como antes.
+- **Ferramentas e força no registro** (2026-12-10, versão 1.4.3). O início de cada execução grava `tools` (hash de 12 caracteres dos nomes, descrições e esquemas, `toolsFingerprint`) e `effort` (a força pedida, `null` sem ajuste). A aba Atividade já sabia atribuir a perda de cache a essas causas, mas o Runner não gravava os campos, e essas perdas apareciam como "outro motivo". Registros anteriores continuam sem eles.
 
 ## Decidir com os números da aba Atividade
 

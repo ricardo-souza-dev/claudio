@@ -188,7 +188,7 @@ function ApprovalCard({ threadId, approval }: { threadId: string; approval: Appr
   const { preview } = approval
   const isPlan = preview.kind === 'plan'
   const title = isPlan ? 'Aprovar este plano?' : TOOL_TITLE[approval.tool] ?? RISK_TITLE[approval.risk]
-  const server = /^mcp__(.+?)__/.exec(approval.tool)?.[1]
+  const { server } = approval
   const head = isPlan
     ? { label: 'Plano', Icon: ListChecks }
     : approval.risk === 'external' && server
@@ -231,6 +231,15 @@ function ApprovalCard({ threadId, approval }: { threadId: string; approval: Appr
         {!isPlan && approval.risk !== 'sensitive' && (
           <button className="button" onClick={() => respond('allow-always')}>
             Sempre nesta conversa
+          </button>
+        )}
+        {!isPlan && approval.risk !== 'sensitive' && server && (
+          <button
+            className="button"
+            title={`Permite qualquer ferramenta de ${server}, inclusive as que ainda não foram usadas, até o fim desta conversa.`}
+            onClick={() => respond('allow-server')}
+          >
+            Tudo de {server} nesta conversa
           </button>
         )}
         <button className="button quiet" onClick={() => respond('deny')}>
