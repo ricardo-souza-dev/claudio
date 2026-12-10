@@ -9,8 +9,24 @@ import type { LiveTurn } from './store'
 const CHARS_PER_TOKEN = 4
 
 function Plan({ items, running }: { items: PlanItem[]; running: boolean }) {
+  const list = useRef<HTMLUListElement>(null)
+  // The task being worked on, else the first pending one, else the last.
+  const current = (() => {
+    const active = items.findIndex((item) => item.status === 'in_progress')
+    if (active >= 0) return active
+    const pending = items.findIndex((item) => item.status !== 'completed')
+    return pending >= 0 ? pending : items.length - 1
+  })()
+  useEffect(() => {
+    const box = list.current
+    const row = box?.children[current] as HTMLElement | undefined
+    if (!box || !row) return
+    // Scroll only the list itself, never the page around it.
+    const top = row.offsetTop - box.offsetTop
+    box.scrollTop = Math.max(0, top - (box.clientHeight - row.offsetHeight) / 2)
+  }, [current, items.length])
   return (
-    <ul className="plan" aria-label={running ? 'Tarefas em andamento' : 'Tarefas pendentes'}>
+    <ul ref={list} className="plan" aria-label={running ? 'Tarefas em andamento' : 'Tarefas pendentes'}>
       {items.map((item, index) => (
         <li key={index} className={`plan-item ${item.status}`}>
           <span className="plan-mark" aria-hidden>
