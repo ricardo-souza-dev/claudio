@@ -4,7 +4,8 @@
 
 - Site estático em `site/`, sem backend, com apresentação, perguntas frequentes e downloads consultados no GitHub Releases.
 - Instalador NSIS para **Windows x64**, por usuário, sem exigir Node.js instalado.
-- Atualizador com `electron-updater`. O app verifica 20 segundos depois de abrir e a cada seis horas. Também existe **Ajustes → Atualizações**.
+- Atualizador com `electron-updater`. O app verifica 20 segundos depois de abrir e a cada seis horas. Também existe **Ajustes → Geral → Atualizações**.
+- **Cartão da versão** (`VersionCard` em `Updates.tsx`), no rodapé da barra lateral, numa linha só: a versão instalada e o estado, em verde quando está em dia e em laranja quando há versão nova (`--update`). "Em dia" só aparece depois de uma consulta de verdade (`UpdateStatus.checkedAt`); antes disso, o cartão diz "Ainda não verificado". Tem o botão de verificar e, conforme o estado, "Baixar" ou "Reiniciar". O progresso do download corre na borda de baixo, e o texto abre os Ajustes já na aba Geral, onde ficam as novidades da versão.
 - Download e instalação dependem de cliques separados. Não instala ao fechar o app nem reinicia sozinho. A instalação é recusada enquanto qualquer agente estiver trabalhando, inclusive durante a gravação final da conversa.
 - Rascunhos e releases marcadas como pré-lançamento não entram no canal atual. A prévia usa versões numéricas, como `0.1.0`, publicadas como releases normais e identificadas como versão de testes no texto.
 

@@ -20,6 +20,7 @@ import { Settings, type SettingsTab } from './Settings'
 import { api, useAppStore } from './store'
 import { Transcript } from './Transcript'
 import { VersionCard } from './Updates'
+import { Mark } from './Mark'
 import { TerminalPanel } from './TerminalPanel'
 import { PreviewPanel } from './PreviewPanel'
 import { Welcome, WelcomeLayout } from './Welcome'
@@ -35,15 +36,6 @@ function taskFrom(messages: Message[], models: ModelInfo[], text: string, hasIma
   const recentToolCalls = messages.slice(-RECENT_MESSAGES).reduce((sum, message) => sum + message.parts.filter((part) => part.type === 'tool_call').length, 0)
   const contextTokens = summarizeUsage(messages, models, compactions).context || BASELINE_CONTEXT_TOKENS
   return { text, hasImages, recentToolCalls, contextTokens, cache: promptCacheOf(messages, compactions) }
-}
-
-function Mark() {
-  return (
-    <svg className="mark" width="18" height="18" viewBox="0 0 18 18" aria-hidden>
-      <path d="M9 0v18" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="9" cy="9" r="4" fill="currentColor" />
-    </svg>
-  )
 }
 
 interface ProjectGroup {

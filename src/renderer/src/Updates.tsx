@@ -1,11 +1,12 @@
 import {
-  ArrowDownToLine, CircleArrowUp, CircleCheck, CircleDashed, ExternalLink, Hand, Hourglass, Info, LoaderCircle, RefreshCw, RotateCcw, ShieldCheck, Sparkles, TriangleAlert,
+  ArrowDown, ArrowDownToLine, ArrowUp, Check, ExternalLink, Hand, Hourglass, LoaderCircle, Minus, RefreshCw, RotateCcw, ShieldCheck, Sparkles, X,
   type LucideIcon
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { UpdateStatus } from '../../shared/types'
 import { api } from './store'
 import { remoteErrorMessage } from './format'
+import { Mark } from './Mark'
 
 /** Where the installers and the update feed live (electron-builder.yml). */
 const RELEASES_URL = 'https://github.com/ricardo-souza-dev/claudio/releases'
@@ -46,90 +47,107 @@ function useUpdateStatus() {
   return { status, error, run }
 }
 
+/** "agora mesmo", "há 12 min", "há 3 h": how long ago, in the words of a status line. */
+function sinceText(at: number, now: number): string {
+  const minutes = Math.floor(Math.max(0, now - at) / 60_000)
+  if (minutes < 1) return 'agora mesmo'
+  if (minutes < 60) return `há ${minutes} min`
+  return `há ${Math.floor(minutes / 60)} h`
+}
+
+/** The current time, refreshed every `ms`, so relative times stay true while the window is open. */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), ms)
+    return () => clearInterval(timer)
+  }, [ms])
+  return now
+}
+
 interface CardView {
-  /** Green when current, orange while a new version waits, red on failure. */
+  /** Green when current, orange while a new version waits, blue while checking, red on failure. */
   tone: Tone
-  icon: LucideIcon
+  /** Drawn on the badge over the mark. None leaves a plain dot. */
+  badge?: LucideIcon
   spin?: boolean
-  title: string
   detail: string
 }
 
 /** What the sidebar card says in each state. "Em dia" only after the published version was really read. */
-function cardView(status: UpdateStatus): CardView {
-  const installed = `Claudio ${status.currentVersion}`
-  const next = status.version ?? 'nova'
+function cardView(status: UpdateStatus, now: number): CardView {
   switch (status.state) {
     case 'idle':
       return status.checkedAt
-        ? { tone: 'ok', icon: CircleCheck, title: installed, detail: `Em dia · verificado às ${timeOf(status.checkedAt)}` }
-        : { tone: 'muted', icon: CircleDashed, title: installed, detail: 'Ainda não verificado' }
+        ? { tone: 'ok', badge: Check, detail: `Em dia · verificado ${sinceText(status.checkedAt, now)}` }
+        : { tone: 'muted', badge: Minus, detail: 'Ainda não verificado' }
     case 'checking':
-      return { tone: 'busy', icon: LoaderCircle, spin: true, title: installed, detail: 'Procurando versão nova…' }
+      return { tone: 'busy', badge: LoaderCircle, spin: true, detail: 'Procurando versão nova…' }
     case 'available':
-      return { tone: 'new', icon: CircleArrowUp, title: `Versão ${next} disponível`, detail: `Você está na ${status.currentVersion}` }
+      return { tone: 'new', badge: ArrowUp, detail: 'Nova versão disponível' }
     case 'downloading':
-      return { tone: 'new', icon: ArrowDownToLine, title: `Baixando a versão ${next}`, detail: `${status.percent ?? 0}% · pode continuar trabalhando` }
+      return { tone: 'new', badge: ArrowDown, detail: `Baixando ${status.percent ?? 0}%` }
     case 'downloaded':
-      return { tone: 'new', icon: Sparkles, title: `Versão ${next} pronta`, detail: 'Termine as execuções e reinicie' }
+      return { tone: 'new', badge: Sparkles, detail: 'Pronta para instalar' }
     case 'error':
-      return { tone: 'error', icon: TriangleAlert, title: installed, detail: 'Não foi possível atualizar' }
+      return { tone: 'error', badge: X, detail: 'Não foi possível atualizar' }
     case 'unavailable':
-      return { tone: 'muted', icon: Info, title: installed, detail: 'Atualizações só no app instalado' }
+      return { tone: 'muted', detail: 'Atualizações só no app instalado' }
   }
 }
 
 /**
- * The installed version and its updates, as a card at the foot of the sidebar, with the next step
- * at hand: check, download, or restart. The text opens the full view in Ajustes → Geral.
+ * The installed version and its updates, as a one-line card at the foot of the sidebar, with the
+ * next step at hand: check, download, or restart. The text opens the full view in Ajustes → Geral,
+ * which also links to what is new.
  */
 export function VersionCard({ onOpen }: { onOpen(): void }) {
   const { status, error, run } = useUpdateStatus()
+  const now = useNow(30_000)
   if (!status) return null
-  const view = cardView(status)
-  const Icon = view.icon
+  const view = cardView(status, now)
+  const Badge = view.badge
   const canCheck = status.state === 'idle' || status.state === 'error'
+  const incoming = (status.state === 'available' || status.state === 'downloading' || status.state === 'downloaded') && status.version
   const percent = status.percent ?? 0
-  const notes = status.version ? `${RELEASES_URL}/tag/v${status.version}` : null
   return (
     <section className="version-card" data-tone={view.tone} data-state={status.state} aria-label="Versão e atualizações">
       <div className="version-card-row">
-        <span className="version-card-icon" aria-hidden>
-          <Icon size={15} className={view.spin ? 'spin' : undefined} />
+        <span className="version-card-mark" aria-hidden>
+          <Mark size={16} />
+          <span className="version-card-badge">{Badge && <Badge size={9} strokeWidth={3} className={view.spin ? 'spin' : undefined} />}</span>
         </span>
         <button className="version-card-main" onClick={onOpen} aria-live="polite"
           title={status.state === 'error' && status.message ? status.message : 'Ver detalhes em Ajustes → Geral'}>
-          <span className="version-card-title">{view.title}</span>
+          <span className="version-card-title">
+            <span className="version-card-name">Claudio</span>{' '}
+            <span className="version-card-version">
+              {status.currentVersion}
+              {incoming && <> <span className="version-card-arrow">→</span> <span className="version-card-next">{status.version}</span></>}
+            </span>
+          </span>
           <span className="version-card-detail">{view.detail}</span>
         </button>
         {canCheck && (
           <button className="version-card-check" aria-label="Verificar atualizações" onClick={() => void run(() => api.updates.check())}
             title={status.checkedAt ? `Verificado às ${timeOf(status.checkedAt)}. Verificar de novo` : 'Procurar uma versão nova agora'}>
-            <RefreshCw size={13} aria-hidden />
+            <RefreshCw size={12} aria-hidden />
+          </button>
+        )}
+        {status.state === 'available' && (
+          <button className="version-card-action" aria-label="Baixar atualização" title={`Baixar a versão ${status.version ?? 'nova'}`} onClick={() => void run(() => api.updates.download())}>
+            <ArrowDownToLine size={12} aria-hidden />Baixar
+          </button>
+        )}
+        {status.state === 'downloaded' && (
+          <button className="version-card-action" aria-label="Reiniciar e atualizar" title="Termine as execuções antes: as conversas e os ajustes continuam onde estão" onClick={() => void run(() => api.updates.install())}>
+            <RotateCcw size={12} aria-hidden />Reiniciar
           </button>
         )}
       </div>
       {status.state === 'downloading' && (
         <div className="version-card-progress" role="progressbar" aria-label="Download da atualização" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
           <span style={{ width: `${percent}%` }} />
-        </div>
-      )}
-      {(status.state === 'available' || status.state === 'downloaded') && (
-        <div className="version-card-actions">
-          {status.state === 'available' ? (
-            <button className="version-card-action" onClick={() => void run(() => api.updates.download())}>
-              <ArrowDownToLine size={13} aria-hidden />Baixar atualização
-            </button>
-          ) : (
-            <button className="version-card-action" onClick={() => void run(() => api.updates.install())}>
-              <RotateCcw size={13} aria-hidden />Reiniciar e atualizar
-            </button>
-          )}
-          {notes && (
-            <button className="version-card-notes" aria-label={`Ver novidades da versão ${status.version}`} title="Ver novidades" onClick={() => void api.system.openExternal(notes)}>
-              <ExternalLink size={13} aria-hidden />
-            </button>
-          )}
         </div>
       )}
       {error && <p className="version-card-alert" role="alert">{error}</p>}

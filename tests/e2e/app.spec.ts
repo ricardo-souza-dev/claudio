@@ -2864,11 +2864,11 @@ test('conversation management: new, switch, delete, shortcuts, narrow window, li
 test('update settings show installed version without network access in development', async () => {
   const { app, page, problems } = await launch()
   // A card at the foot of the sidebar says which version runs and what became of updates.
-  const installed = (JSON.parse(await readFile('package.json', 'utf8')) as { version: string }).version
+  // Started from out/main here, Electron reports its own version: the installed app reports Claudio's.
   const card = page.getByRole('region', { name: 'Versão e atualizações' })
   const title = card.locator('.version-card-title')
   const detail = card.locator('.version-card-detail')
-  await expect(title).toHaveText(`Claudio ${installed}`)
+  await expect(title).toHaveText(/^Claudio \d+\.\d+\.\d+$/)
   await expect(detail).toHaveText('Atualizações só no app instalado')
   await expect(card).toHaveAttribute('data-tone', 'muted')
   await expect(card.getByRole('button', { name: 'Verificar atualizações' })).toHaveCount(0)
@@ -2884,42 +2884,58 @@ test('update settings show installed version without network access in developme
   const sendStatus = (status: Record<string, unknown>) => app.evaluate(({ BrowserWindow }, update) => {
     BrowserWindow.getAllWindows()[0].webContents.send('uni:event', { type: 'update', status: update })
   }, status)
-  // The card takes the state's color from the theme: the icon is painted with it.
+  // The card takes the state's color from the theme: the badge on the mark is painted with it.
   const painted = (variable: string) => card.evaluate((element, name) => {
     const probe = document.createElement('span')
-    probe.style.color = `var(${name})`
+    probe.style.backgroundColor = `var(${name})`
     document.body.append(probe)
-    const expected = getComputedStyle(probe).color
+    const expected = getComputedStyle(probe).backgroundColor
     probe.remove()
-    return getComputedStyle(element.querySelector('.version-card-icon')!).color === expected
+    return getComputedStyle(element.querySelector('.version-card-badge')!).backgroundColor === expected
   }, variable)
+  // One line in every state, whatever it offers.
+  const height = () => card.evaluate((element) => element.getBoundingClientRect().height)
+  const oneLine = await height()
+  expect(oneLine).toBeLessThanOrEqual(42)
   // "Em dia" only once the published version was really read.
   await sendStatus({ state: 'idle', currentVersion: '0.1.0' })
   await expect(detail).toHaveText('Ainda não verificado')
   await expect(card.getByRole('button', { name: 'Verificar atualizações' })).toBeVisible()
   await sendStatus({ state: 'idle', currentVersion: '0.1.0', checkedAt: Date.now() })
   await expect(title).toHaveText('Claudio 0.1.0')
-  await expect(detail).toHaveText(/^Em dia · verificado às \d\d:\d\d$/)
+  await expect(detail).toHaveText('Em dia · verificado agora mesmo')
+  await expect(card.getByRole('button', { name: 'Verificar atualizações' })).toHaveAttribute('title', /^Verificado às \d\d:\d\d\./)
   await expect(card).toHaveAttribute('data-tone', 'ok')
   expect(await painted('--ok')).toBe(true)
   await shot(page, 'versao-em-dia')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  expect(await painted('--ok')).toBe(true)
+  await shot(page, 'versao-em-dia-escuro')
+  await page.emulateMedia({ colorScheme: 'light' })
   await sendStatus({ state: 'available', currentVersion: '0.1.0', version: '0.2.0' })
-  await expect(title).toHaveText('Versão 0.2.0 disponível')
-  await expect(detail).toHaveText('Você está na 0.1.0')
+  await expect(title).toHaveText('Claudio 0.1.0 → 0.2.0')
+  await expect(detail).toHaveText('Nova versão disponível')
   await expect(card).toHaveAttribute('data-tone', 'new')
   expect(await painted('--update')).toBe(true)
-  await expect(card.getByRole('button', { name: 'Ver novidades da versão 0.2.0' })).toBeVisible()
+  expect(await height()).toBe(oneLine)
   await shot(page, 'versao-nova')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  expect(await painted('--update')).toBe(true)
+  await shot(page, 'versao-nova-escuro')
+  await page.emulateMedia({ colorScheme: 'light' })
   // The text opens the updates, already on the General tab.
   await card.locator('.version-card-main').click()
   await expect(page.getByRole('heading', { name: 'Atualizações', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Voltar à conversa', exact: false }).click()
   await expect(card.getByRole('button', { name: 'Baixar atualização', exact: true })).toBeVisible()
   await sendStatus({ state: 'downloading', currentVersion: '0.1.0', version: '0.2.0', percent: 42 })
-  await expect(detail).toHaveText('42% · pode continuar trabalhando')
+  await expect(detail).toHaveText('Baixando 42%')
   await expect(card.getByRole('progressbar', { name: 'Download da atualização' })).toHaveAttribute('aria-valuenow', '42')
+  expect(await height()).toBe(oneLine)
   await sendStatus({ state: 'downloaded', currentVersion: '0.1.0', version: '0.2.0' })
-  await expect(title).toHaveText('Versão 0.2.0 pronta')
+  await expect(title).toHaveText('Claudio 0.1.0 → 0.2.0')
+  await expect(detail).toHaveText('Pronta para instalar')
+  expect(await height()).toBe(oneLine)
   await card.getByRole('button', { name: 'Reiniciar e atualizar', exact: true }).click()
   // Synthetic UI events cannot bypass the main process download requirement.
   await expect(card.getByRole('alert')).toContainText('Baixe a atualização antes de instalar.')

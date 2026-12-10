@@ -2633,7 +2633,7 @@ button:disabled {
   background: var(--bg-hover);
 }
 /*
- * The installed version and its updates, as a card under Ajustes. `--tone` carries the state:
+ * The installed version and its updates, one line under Ajustes. `--tone` carries the state:
  * green when current, orange while a new version waits, blue while checking, red on failure.
  */
 .version-card {
@@ -2642,20 +2642,21 @@ button:disabled {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 6px;
   min-width: 0;
-  margin: 0 12px 12px;
-  padding: 9px;
-  border: 1px solid var(--rule);
-  border-radius: 11px;
+  margin: 0 12px 10px;
+  padding: 5px 6px;
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--rule));
+  border-radius: 10px;
   background:
-    radial-gradient(130% 150% at 0% 0%, color-mix(in srgb, var(--tone) 12%, transparent), transparent 60%),
+    linear-gradient(100deg, color-mix(in srgb, var(--tone) 9%, transparent), transparent 55%),
     var(--bg-raised);
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    0 8px 20px -14px color-mix(in srgb, var(--tone) 70%, transparent);
+    inset 0 1px 0 color-mix(in srgb, #ffffff 6%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.1),
+    0 6px 16px -12px color-mix(in srgb, var(--tone) 80%, transparent);
   overflow: hidden;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.2s ease;
 }
 /* A fine light along the top edge, in the state's color. */
 .version-card::before {
@@ -2663,54 +2664,73 @@ button:disabled {
   position: absolute;
   inset: 0 0 auto;
   height: 1px;
-  background: linear-gradient(90deg, transparent 5%, color-mix(in srgb, var(--tone) 60%, transparent), transparent 95%);
+  background: linear-gradient(90deg, transparent 8%, color-mix(in srgb, var(--tone) 55%, transparent), transparent 92%);
   pointer-events: none;
 }
-.version-card[data-tone='ok'] { --tone: var(--ok); border-color: color-mix(in srgb, var(--ok) 32%, var(--rule)); }
-.version-card[data-tone='new'] { --tone: var(--update); border-color: color-mix(in srgb, var(--update) 55%, var(--rule)); }
+.version-card[data-tone='ok'] { --tone: var(--ok); }
+.version-card[data-tone='new'] { --tone: var(--update); border-color: color-mix(in srgb, var(--update) 50%, var(--rule)); }
 .version-card[data-tone='busy'] { --tone: var(--thread); }
-.version-card[data-tone='error'] { --tone: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--rule)); }
-.version-card[data-tone='muted'] { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
-.version-card:has(.version-card-main:hover) { border-color: color-mix(in srgb, var(--tone) 60%, var(--rule-strong)); }
+.version-card[data-tone='error'] { --tone: var(--danger); }
+.version-card[data-tone='muted'] { box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 5%, transparent), 0 1px 2px rgba(0, 0, 0, 0.1); }
+.version-card:has(.version-card-main:hover) { border-color: color-mix(in srgb, var(--tone) 55%, var(--rule-strong)); }
 .version-card-row {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
-.version-card-icon {
+/* Claudio's mark in a small tile, with the state as a badge on its corner. */
+.version-card-mark {
   position: relative;
   flex: none;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  color: var(--tone);
-  background: color-mix(in srgb, var(--tone) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent);
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--thread) 22%, transparent), transparent 70%),
+    var(--bg-sunken);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--thread) 22%, var(--rule));
 }
+.version-card-mark .mark {
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--thread) 50%, transparent));
+}
+.version-card-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  color: var(--bg-raised);
+  background: var(--tone);
+  box-shadow: 0 0 0 2px var(--bg-raised);
+}
+.version-card[data-tone='muted'] .version-card-badge { width: 9px; height: 9px; right: -2px; bottom: -2px; }
 /* A slow beacon while a new version waits for the person. */
-.version-card[data-tone='new'] .version-card-icon::after {
+.version-card[data-tone='new'] .version-card-badge::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  animation: version-beacon 2.6s ease-out infinite;
+  animation: version-beacon 2.4s ease-out infinite;
 }
 @keyframes version-beacon {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--update) 45%, transparent); }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--update) 55%, transparent); }
   70%,
-  100% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 6px transparent; }
 }
 .version-card-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 1px 2px;
-  border-radius: 6px;
+  gap: 1px;
+  padding: 0 2px;
+  border-radius: 5px;
   text-align: left;
 }
 .version-card-title,
@@ -2721,27 +2741,41 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 .version-card-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
+  font-size: 12px;
+  line-height: 14px;
   color: var(--ink);
 }
-.version-card-detail {
+.version-card-name {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.version-card-version {
+  font-family: var(--mono);
   font-size: 11px;
+  color: var(--ink-2);
+}
+.version-card-arrow { color: var(--ink-3); }
+.version-card-next {
+  font-weight: 600;
+  color: var(--update);
+}
+.version-card-detail {
+  font-size: 10.5px;
+  line-height: 12px;
   color: var(--ink-3);
 }
 .version-card[data-tone='ok'] .version-card-detail,
 .version-card[data-tone='new'] .version-card-detail,
 .version-card[data-tone='error'] .version-card-detail {
-  color: color-mix(in srgb, var(--tone) 82%, var(--ink-2));
+  color: color-mix(in srgb, var(--tone) 80%, var(--ink-2));
 }
 .version-card-check {
   flex: none;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   color: var(--ink-3);
 }
 .version-card-check svg { transition: transform 0.35s ease; }
@@ -2750,64 +2784,49 @@ button:disabled {
   color: var(--ink);
 }
 .version-card-check:hover svg { transform: rotate(120deg); }
-.version-card-actions {
-  display: flex;
-  gap: 6px;
-}
+/* The next step, as a small pill on the same line. */
 .version-card-action {
-  flex: 1;
-  min-width: 0;
+  flex: none;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   color: var(--on-update);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--update) 86%, #ffffff), var(--update));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--update) 84%, #ffffff), var(--update));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 4px 12px -6px var(--update);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 3px 10px -5px var(--update);
   transition: filter 0.15s ease, transform 0.15s ease;
 }
-.version-card-action:hover { filter: brightness(1.07); }
+.version-card-action:hover { filter: brightness(1.08); }
 .version-card-action:active { transform: translateY(1px); }
-.version-card-notes {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  border: 1px solid color-mix(in srgb, var(--update) 35%, var(--rule));
-  border-radius: 8px;
-  color: var(--update);
-  background: var(--update-soft);
-}
-.version-card-notes:hover { border-color: var(--update); }
+/* The download runs along the bottom edge, without a line of its own. */
 .version-card-progress {
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--update) 18%, transparent);
-  overflow: hidden;
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--update) 16%, transparent);
 }
 .version-card-progress span {
   display: block;
   height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--update) 65%, #ffffff), var(--update));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--update) 60%, #ffffff), var(--update));
+  box-shadow: 0 0 6px var(--update);
   transition: width 0.3s ease;
 }
 .version-card-alert {
-  margin: 0;
-  font-size: 11px;
+  margin: 0 2px;
+  font-size: 10.5px;
   line-height: 1.4;
   color: var(--danger);
 }
 @media (prefers-reduced-motion: reduce) {
-  .version-card[data-tone='new'] .version-card-icon::after { animation: none; }
+  .version-card[data-tone='new'] .version-card-badge::after { animation: none; }
   .version-card-check svg,
   .version-card-progress span { transition: none; }
 }
