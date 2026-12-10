@@ -191,8 +191,39 @@ export function killTree(pid: number | undefined): Promise<void> {
 
 const IMPORTANT_COMMAND_LINE = /\b(error|erro|failed|failure|fatal|exception|traceback|warning|warn|denied|not found|cannot|não|código de saída|exit code)\b|:\d+:\d+/i
 
-function compactCommandOutput(text: string): string {
-  const normalized = text.replace(/\r(?!\n)/g, '\n')
+/**
+ * When old_string matches nothing, points at where its first meaningful line sits (ignoring
+ * indentation), so the model fixes the text in one try rather than reading the file again.
+ */
+export function closestLineHint(content: string, requested: string): string {
+  const first = requested.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length >= 3)
+  if (!first) return ''
+  const lines = content.split(/\r?\n/)
+  const found: number[] = []
+  for (let index = 0; index < lines.length && found.length < 3; index++) {
+    if (lines[index].trim() === first) found.push(index)
+  }
+  if (found.length === 0) return ' Nenhuma linha dele existe no arquivo: leia o trecho de novo com read_file antes de editar.'
+  const at = found[0]
+  const excerpt = lines.slice(at, at + 3).join('\n')
+  return ` A primeira linha aparece na linha ${found.map((index) => index + 1).join(', ')}, mas o resto difere (espaços, quebras de linha ou texto). Trecho real a partir dali:\n${excerpt.length > 400 ? excerpt.slice(0, 400) : excerpt}`
+}
+
+const NATIVE_ERROR_HEADER = /^(?:No linha:\d+ caractere:\d+|At line:\d+ char:\d+)\r?\n(?:[^\r\n]*\r?\n){0,8}?[ \t]*\+ FullyQualifiedErrorId : NativeCommandError[^\r\n]*\r?\n?/gm
+
+/**
+ * Windows PowerShell 5.1 wraps a program's stderr (`npx ... 2>&1`, say) in an error record, which
+ * puts about 600 characters of position and category before the real text. It says nothing about
+ * the command, so the model only pays for it and may read a harmless notice as a failure.
+ */
+export function stripNativeErrorNoise(text: string): string {
+  if (!NATIVE_ERROR_HEADER.test(text)) return text
+  NATIVE_ERROR_HEADER.lastIndex = 0
+  return text.replace(NATIVE_ERROR_HEADER, '').replace(/^\S+\.exe : (?=\S)/gm, '')
+}
+
+export function compactCommandOutput(text: string): string {
+  const normalized = stripNativeErrorNoise(text).replace(/\r(?!\n)/g, '\n')
   const rawLines = normalized.split('\n')
   const collapsed: string[] = []
   let previous: string | null = null
@@ -527,7 +558,7 @@ export function workspaceTools(root: string, backup?: BackupSink): Tool[] {
           oldText = withEol(requested, eol)
           count = occurrences(current, oldText)
         }
-        if (count === 0) throw new ToolFailure('old_string não foi encontrado no arquivo.')
+        if (count === 0) throw new ToolFailure(`old_string não foi encontrado no arquivo.${closestLineHint(current, requested)}`)
         if (count > 1 && input.replace_all !== true) {
           throw new ToolFailure(`old_string aparece ${count} vezes. Inclua mais contexto ou use replace_all.`)
         }
@@ -567,6 +598,7 @@ function guard(run: Tool['run']): Tool['run'] {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code === 'ENOENT') return { content: 'Arquivo ou pasta não encontrado.', isError: true }
+      if (code === 'EISDIR') return { content: 'O caminho é uma pasta, não um arquivo. Use list_dir para ver o conteúdo dela.', isError: true }
       return { content: (error as Error).message, isError: true }
     }
   }

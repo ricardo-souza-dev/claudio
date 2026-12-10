@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto'
-import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { access, appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { SpendData, SpendRecord, SpendTask } from '../shared/spending'
-import { isAppMessage, modelKey, NEW_THREAD_TITLE, summaryOf, type ModelRef, type ModelSpeed, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary, type Usage } from '../shared/types'
+import { isAppMessage, modelKey, NEW_THREAD_TITLE, summaryOf, type ModelRef, type ModelSpeed, type Message, type Preferences, type Protocol, type ProviderView, type Thread, type ThreadSummary, type Usage } from '../shared/types'
 import { PROVIDER_CATALOG } from './providers/catalog'
 import type { ProviderConnection } from './providers/types'
 import type { McpServerConfig } from './tools/mcp'
@@ -284,6 +284,10 @@ function usageNumbers(usage: Usage): Usage {
 
 export class ThreadStore {
   private dir: string
+  /** Provider-specific replay data (`raw`), one file per message, named by content. */
+  private rawDir: string
+  /** The same raw object always has the same reference, so a save doesn't hash it again. */
+  private rawRefs = new WeakMap<object, string>()
   /** Append-only, one deleted conversation per line. See DeletedSpend. */
   private ledger: string
   private summaries = new Map<string, ThreadSummary>()
@@ -294,6 +298,7 @@ export class ThreadStore {
 
   constructor(dir: string) {
     this.dir = path.join(dir, 'threads')
+    this.rawDir = path.join(dir, 'raw')
     this.ledger = path.join(dir, 'spending-deleted.jsonl')
   }
 
@@ -306,6 +311,11 @@ export class ThreadStore {
   async load(): Promise<void> {
     await mkdir(this.dir, { recursive: true })
     for (const name of await readdir(this.dir)) {
+      // Left by writeAtomic when the app was killed mid-write. Nothing writes yet at startup.
+      if (/\.json\.[a-f0-9-]{36}\.tmp$/.test(name)) {
+        await rm(path.join(this.dir, name), { force: true }).catch(() => undefined)
+        continue
+      }
       if (!name.endsWith('.json')) continue
       try {
         const thread = JSON.parse(await readFile(path.join(this.dir, name), 'utf8')) as Thread
@@ -326,10 +336,59 @@ export class ThreadStore {
     const text = await readFile(this.fileFor(id), 'utf8').catch(() => null)
     if (!text) return null
     const thread = JSON.parse(text) as Thread
+    await this.restoreRaw(thread)
     this.cache.set(id, thread)
     return thread
   }
 
+  private rawFile(ref: string): string {
+    if (!/^[a-f0-9]{64}$/.test(ref)) throw new Error('Referência inválida.')
+    return path.join(this.rawDir, `${ref}.json`)
+  }
+
+  /** Puts back what save() moved out. A missing file only costs the cache and signed reasoning of that message. */
+  private async restoreRaw(thread: Thread): Promise<void> {
+    await Promise.all(thread.messages.map(async (message) => {
+      if (!message.rawRef) return
+      const ref = message.rawRef
+      delete message.rawRef
+      try {
+        message.raw = JSON.parse(await readFile(this.rawFile(ref), 'utf8')) as Message['raw']
+        if (message.raw) this.rawRefs.set(message.raw, ref)
+      } catch {
+        // The conversation still replays from its canonical parts.
+      }
+    }))
+  }
+
+  /** The conversation as it goes to disk: raw replay data in files of its own, the rest inline. */
+  private externalize(thread: Thread): { json: string; blobs: Map<string, string> } {
+    const blobs = new Map<string, string>()
+    const messages = thread.messages.map((message) => {
+      if (!message.raw) return message
+      let ref = this.rawRefs.get(message.raw)
+      if (!ref) {
+        const text = JSON.stringify(message.raw)
+        ref = createHash('sha256').update(text).digest('hex')
+        this.rawRefs.set(message.raw, ref)
+        blobs.set(ref, text)
+      }
+      const { raw: _raw, ...rest } = message
+      void _raw
+      return { ...rest, rawRef: ref }
+    })
+    return { json: JSON.stringify({ ...thread, messages }), blobs }
+  }
+
+  private async writeBlobs(blobs: Map<string, string>): Promise<void> {
+    if (blobs.size === 0) return
+    await mkdir(this.rawDir, { recursive: true })
+    for (const [ref, text] of blobs) {
+      const file = this.rawFile(ref)
+      if (await access(file).then(() => true, () => false)) continue
+      await writeAtomic(file, text)
+    }
+  }
   /**
    * Every paid model call in every saved conversation, archived ones included, and in every
    * deleted one: what was paid stays in the totals after the conversation is gone.
@@ -412,9 +471,13 @@ export class ThreadStore {
   save(thread: Thread): Promise<void> {
     if (this.removed.has(thread.id)) return Promise.resolve()
     this.summaries.set(thread.id, summaryOf(thread))
-    const snapshot = JSON.stringify(thread)
+    const { json: snapshot, blobs } = this.externalize(thread)
     const file = this.fileFor(thread.id)
-    const next = (this.queues.get(thread.id) ?? Promise.resolve()).catch(() => undefined).then(() => writeAtomic(file, snapshot))
+    // Blobs first: a thread file never points at one that isn't on disk.
+    const next = (this.queues.get(thread.id) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      await this.writeBlobs(blobs)
+      await writeAtomic(file, snapshot)
+    })
     this.queues.set(thread.id, next)
     return next
   }
@@ -431,6 +494,10 @@ export class ThreadStore {
       // Without a record of what it cost, nothing is deleted: the person can try again.
       this.removed.delete(id)
       throw error
+    }
+    for (const message of thread?.messages ?? []) {
+      const ref = message.raw ? this.rawRefs.get(message.raw) : undefined
+      if (ref) await rm(this.rawFile(ref), { force: true }).catch(() => undefined)
     }
     this.summaries.delete(id)
     this.cache.delete(id)

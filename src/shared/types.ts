@@ -150,6 +150,8 @@ export interface Message {
    * what the canonical parts cannot: signed thinking and encrypted reasoning.
    */
   raw?: { provider: string; model: string; data: unknown }
+  /** Only in the saved file: where `raw` lives (`raw/<ref>.json`). The store puts it back on load. */
+  rawRef?: string
   /** A refused turn is shown to the user but never replayed to any model. */
   excluded?: boolean
 }

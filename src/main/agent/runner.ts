@@ -36,6 +36,39 @@ import { chooseCut, compactionOf } from '../../shared/compaction'
 import { COMPACTION_SYSTEM, compactionRequestText, estimateContextAfter, transcriptOf, viewOf } from './compaction'
 
 const MAX_AGENT_STEPS = 40
+/** How many blocks of MAX_AGENT_STEPS one run may use when every last tool batch succeeded. */
+const MAX_STEP_SEGMENTS = 3
+
+/** Below this, repeating a read costs less than the note that replaces it. */
+const MIN_REPEATED_READ_CHARS = 1500
+
+/**
+ * A read_file whose result is byte-for-byte what the model already has in view gets a short note
+ * instead of the same text again. Checked against viewOf, so after a compaction the content
+ * is sent again. Only the saved result changes; earlier messages are never touched.
+ */
+export function withoutRepeatedRead(thread: Thread, call: ToolCallPart, result: ToolResultPart): ToolResultPart {
+  if (call.name !== 'read_file' || result.isError || result.images?.length || typeof result.content !== 'string' || result.content.length < MIN_REPEATED_READ_CHARS) return result
+  const wanted = String((call.input as { path?: unknown } | undefined)?.path ?? '')
+  const paths = new Map<string, string>()
+  for (const message of viewOf(thread)) {
+    for (const part of message.parts) {
+      if (part.type === 'tool_call' && part.name === 'read_file') paths.set(part.id, String((part.input as { path?: unknown } | undefined)?.path ?? ''))
+      if (part.type === 'tool_result' && part.name === 'read_file' && !part.isError && paths.get(part.callId) === wanted && part.content === result.content) {
+        return { ...result, content: `[Claudio: ${wanted} is identical to your earlier read of it, which is still above in this conversation. The repeated text was left out to save tokens.]` }
+      }
+    }
+  }
+  return result
+}
+
+/** True when the newest messages are tool results and none of them failed. */
+export function lastBatchSucceeded(thread: Thread): boolean {
+  const last = thread.messages[thread.messages.length - 1]
+  if (!last || last.role !== 'tool') return false
+  return !last.parts.some((part) => part.type === 'tool_result' && part.isError)
+}
+
 /** What may run in the Plan and read-only modes: nothing that changes files, runs commands or reaches out. */
 const READ_ONLY_TOOLS = ['read_file', 'list_dir', 'search', PLAN_TOOL, ASK_TOOL, SKILL_TOOL, ...APP_READ_TOOLS, ...GITHUB_READ_TOOLS]
 const TITLE_LENGTH = 60
@@ -507,7 +540,15 @@ export class Runner {
     // How many times each tool error came back in this run.
     const errors = new Map<string, number>()
 
-    for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+    let stepLimit = MAX_AGENT_STEPS
+    for (let step = 0; ; step++) {
+      if (step >= stepLimit) {
+        // A run that is still working cleanly keeps going; one that just failed, or has used its
+        // extensions, stops and waits for the person.
+        if (stepLimit >= MAX_AGENT_STEPS * MAX_STEP_SEGMENTS || !lastBatchSucceeded(thread)) break
+        stepLimit += MAX_AGENT_STEPS
+        this.deps.emit({ type: 'notice', threadId: thread.id, text: `Passo ${step}: o trabalho segue sem erros, então continuo sozinho.` })
+      }
       const outcome = await this.streamTurn({
         info,
         adapter,
@@ -595,7 +636,7 @@ export class Runner {
       await this.deps.save(thread)
       if (signal.aborted) return
     }
-    this.deps.emit({ type: 'notice', threadId: thread.id, text: `Parei após ${MAX_AGENT_STEPS} passos seguidos. Peça para continuar se fizer sentido.` })
+    this.deps.emit({ type: 'notice', threadId: thread.id, text: `Parei após ${stepLimit} passos seguidos. Peça para continuar se fizer sentido.` })
   }
 
   private errorResult(call: ToolCallPart, content: string): ToolResultPart {
@@ -713,7 +754,7 @@ export class Runner {
     }
     if (signal.aborted) return this.errorResult(call, 'Cancelado pelo usuário.')
     if (tool.name === PLAN_TOOL) thread.plan = (input as { items: PlanItem[] }).items
-    return this.run(thread.id, tool, call, input, signal, trace)
+    return withoutRepeatedRead(thread, call, await this.run(thread.id, tool, call, input, signal, trace))
   }
 
   private checkCall(call: ToolCallPart, tools: Tool[]): { tool: Tool; input: Record<string, unknown> } | { error: string } {
