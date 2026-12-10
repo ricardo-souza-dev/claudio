@@ -178,13 +178,46 @@ describe('alterações', () => {
     const files = await service.listFiles()
     expect(files).toEqual(['.gitignore', 'binario.bin', 'README.md', 'src/a.ts'].sort((a, b) => a.localeCompare(b)))
 
-    expect(await service.read('src/a.ts')).toEqual({ text: 'conteúdo', truncated: false, binary: false })
+    expect(await service.read('src/a.ts')).toEqual({ text: 'conteúdo', truncated: false, binary: false, hash: expect.stringMatching(/^[0-9a-f]{64}$/) })
     expect((await service.read('binario.bin')).binary).toBe(true)
     await expect(service.read('../fora.txt')).rejects.toThrow('Fora da pasta')
 
     // A submodule that was never downloaded is an empty folder listed like a file.
     await mkdir(path.join(root, 'nao-baixado'))
     await expect(service.read('nao-baixado')).rejects.toThrow('git submodule update --init')
+  })
+
+  it('saves what the person edited, unless the file changed on disk since it was read', async () => {
+    await writeFile(path.join(root, 'notas.txt'), 'um\r\ndois\r\n')
+    const read = await service.read('notas.txt')
+    const saved = await service.write('notas.txt', 'um\r\ndois\r\ntrês\r\n', read.hash)
+    expect(saved).toMatchObject({ status: 'saved', file: { text: 'um\r\ndois\r\ntrês\r\n' } })
+    expect(await readFile(path.join(root, 'notas.txt'), 'utf8')).toBe('um\r\ndois\r\ntrês\r\n')
+
+    // The agent, or another editor, wrote in between: nothing is overwritten.
+    await writeFile(path.join(root, 'notas.txt'), 'do agente\n')
+    expect(await service.write('notas.txt', 'meu texto\n', read.hash)).toEqual({ status: 'changed' })
+    expect(await readFile(path.join(root, 'notas.txt'), 'utf8')).toBe('do agente\n')
+
+    // Only existing text files inside the project.
+    await expect(service.write('novo.txt', 'x', read.hash)).rejects.toThrow('não existe mais')
+    await expect(service.write('../fora.txt', 'x', read.hash)).rejects.toThrow('Fora da pasta')
+    await writeFile(path.join(root, 'binario.bin'), Buffer.from([1, 0, 2]))
+    await expect(service.write('binario.bin', 'x', (await service.read('binario.bin')).hash)).rejects.toThrow('binários')
+  })
+
+  it('reads a file in another encoding without letting it be saved over', async () => {
+    await writeFile(path.join(root, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9]))
+    expect(await service.read('latin1.txt')).toMatchObject({ binary: false, notUtf8: true })
+    expect((await service.read('README.md')).notUtf8).toBeUndefined()
+  })
+
+  it('sends an image as a data URL typed by its extension, and nothing else', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+    await writeFile(path.join(root, 'logo.png'), png)
+    expect(await service.image('logo.png')).toBe(`data:image/png;base64,${png.toString('base64')}`)
+    await expect(service.image('README.md')).rejects.toThrow('não é uma imagem')
+    await expect(service.image('../fora.png')).rejects.toThrow('Fora da pasta')
   })
 })
 

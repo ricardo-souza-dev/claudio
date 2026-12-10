@@ -69,6 +69,8 @@ Hoje, HTML escrito por modelo nunca é renderizado. Um protótipo precisa ser, e
 
 A janela tem botões de largura (celular 390 px, tablet 768 px, desktop 1440 px), recarrega sozinha quando o arquivo muda e mostra o nome do arquivo, nunca o título definido pelo HTML.
 
+**Atualização de 2026-12-10.** Qualquer HTML do projeto, fora de `prototypes/`, abre na mesma janela pela aba Arquivos (`openPage` em `prototype-window.ts`), com as mesmas garantias. O protocolo serve só a pasta do arquivo e as subpastas dela, então o que a página carrega de uma pasta acima não aparece. A barra não tem "Implementar no projeto", e a recarga observa só essa pasta, sem subpastas, porque ela pode ser a raiz do projeto, com `node_modules`.
+
 ### Na tela
 
 - Quando `write_file` ou `edit_file` altera um arquivo em `prototypes/`, a chamada na conversa ganha o botão "Abrir protótipo".

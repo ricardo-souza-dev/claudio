@@ -54,6 +54,7 @@ Mapa de pastas e arquivos, com o que cada um tem. Fica fora do `CLAUDE.md` para 
 | `src/renderer/src/LivePanel.tsx` | Tarefas, status e fila durante a execução |
 | `src/renderer/src/ContextMeter.tsx` | Medidor de contexto, tokens e custo |
 | `src/renderer/src/ProjectPanel.tsx` | Painel direito: Git, PRs, arquivos e visualizador |
+| `src/renderer/src/CodeEditor.tsx` | Editor de texto do visualizador: números de linha, Tab e recuo automático |
 | `src/renderer/src/GitHubSections.tsx`, `ReviewDialog.tsx`, `PanelSection.tsx` | Seções de CI e issues do painel Git, a janela de revisão de PR com comentários na linha e a seção recolhível que os painéis usam |
 | `src/renderer/src/ProfilePicker.tsx`, `EffortPicker.tsx` | Perfil (econômico, equilibrado, desempenho) e força do modelo |
 | `src/renderer/src/TerminalPanel.tsx` | Painel de terminais, ao lado do painel do projeto |

@@ -135,7 +135,7 @@ O seletor usa a mesma regra para recomendar, desabilita modelos que não cabem (
 - Arquivos que costumam guardar segredos sempre pedem confirmação. Nem o modo do agente nem um "sempre permitir" anterior dispensam a pergunta.
 - Argumentos de ferramenta são validados com Ajv antes de rodar. Chamadas de uma resposta cortada ou recusada nunca rodam.
 - O cartão de aprovação não recebe foco: um Enter destinado à caixa de mensagem não pode aprovar uma ação.
-- A CSP entra só no build de produção e bloqueia imagens remotas, para que o texto de um modelo não consiga enviar dados para fora. HTML escrito por um modelo nunca é renderizado.
+- A CSP entra só no build de produção e bloqueia imagens remotas, para que o texto de um modelo não consiga enviar dados para fora. HTML só renderiza na janela isolada (ADR 0004).
 - Remova credenciais de endereços de repositório antes de enviá-los a um modelo (`withoutCredentials`).
 
 ### Git

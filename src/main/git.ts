@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process'
-import { open, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { GitAction, GitBranch, GitCommit, GitFile, GitOverlap, GitReapply, GitStatus, PrListing, ProjectFile, ProjectRepos, PullRequest, RepoRef } from '../shared/types'
+import { viewerImageType, type GitAction, type GitBranch, type GitCommit, type GitFile, type GitOverlap, type GitReapply, type GitStatus, type PrListing, type ProjectFile, type ProjectRepos, type ProjectSave, type PullRequest, type RepoRef } from '../shared/types'
 import { rollupState } from '../shared/github'
 import { isSensitivePath, resolveInside, SKIPPED_DIRS, walk } from './tools/builtin'
 
@@ -26,6 +27,9 @@ const MAX_FILES_LISTED = 5000
 const MAX_STATUS_ENTRIES = 2000
 const MAX_DIFF_CHARS = 200_000
 const MAX_READ_BYTES = 300_000
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+/** What the file viewer may save. Files it can edit are at most MAX_READ_BYTES when opened. */
+const MAX_WRITE_BYTES = 5 * 1024 * 1024
 const RECENT_COMMITS = 15
 const MAX_BUFFER = 32 * 1024 * 1024
 const PATHS_PER_CALL = 200
@@ -831,11 +835,47 @@ export class GitService {
 
   private async readAbsolute(absolute: string): Promise<ProjectFile> {
     const buffer = await readFile(absolute)
-    if (buffer.subarray(0, 8000).includes(0)) return { text: '', truncated: false, binary: true }
+    const hash = sha256(buffer)
+    if (looksBinary(buffer)) return { text: '', truncated: false, binary: true, hash }
     const truncated = buffer.length > MAX_READ_BYTES
-    return { text: buffer.subarray(0, MAX_READ_BYTES).toString('utf8'), truncated, binary: false }
+    const text = buffer.subarray(0, MAX_READ_BYTES).toString('utf8')
+    // Latin-1 and the like come out with replacement characters: saved back, the file would change where nobody typed.
+    const notUtf8 = !truncated && !Buffer.from(text, 'utf8').equals(buffer)
+    return { text, truncated, binary: false, hash, ...(notUtf8 ? { notUtf8: true } : {}) }
+  }
+
+  /** A raster image as a data URL. Its type comes from the extension, out of a fixed list, never from the bytes. */
+  async image(file: string): Promise<string> {
+    const type = typeof file === 'string' ? viewerImageType(file) : null
+    if (!type) throw new Error('Este arquivo não é uma imagem que o visualizador mostra.')
+    const absolute = await resolveInside(this.root, file)
+    const info = await stat(absolute)
+    if (!info.isFile()) throw new Error('Isto não é um arquivo.')
+    if (info.size > MAX_IMAGE_BYTES) throw new Error(`A imagem tem ${Math.round(info.size / 1024 / 1024)} MB. O visualizador mostra até ${MAX_IMAGE_BYTES / 1024 / 1024} MB.`)
+    return `data:${type};base64,${(await readFile(absolute)).toString('base64')}`
+  }
+
+  /**
+   * Saves what the person edited in the file viewer: an existing text file, and only while it
+   * still has the bytes that were read. An agent or another editor may have changed it since,
+   * and that change must not be overwritten.
+   */
+  async write(file: string, text: string, baseHash: string): Promise<ProjectSave> {
+    if (typeof file !== 'string' || typeof text !== 'string' || typeof baseHash !== 'string') throw new Error('Pedido inválido.')
+    const bytes = Buffer.from(text, 'utf8')
+    if (bytes.length > MAX_WRITE_BYTES) throw new Error(`O texto passa de ${MAX_WRITE_BYTES / 1024 / 1024} MB, o limite do editor.`)
+    const absolute = await resolveInside(this.root, file)
+    if (!(await stat(absolute).catch(() => null))?.isFile()) throw new Error('O arquivo não existe mais. Copie o que escreveu antes de fechar.')
+    const current = await readFile(absolute)
+    if (sha256(current) !== baseHash) return { status: 'changed' }
+    if (looksBinary(current)) throw new Error('Arquivos binários não são editados aqui.')
+    await writeFile(absolute, bytes)
+    return { status: 'saved', file: await this.readAbsolute(absolute) }
   }
 }
+
+const sha256 = (buffer: Buffer): string => createHash('sha256').update(buffer).digest('hex')
+const looksBinary = (buffer: Buffer): boolean => buffer.subarray(0, 8000).includes(0)
 
 const CLONE_TIMEOUT_MS = 10 * 60_000
 // HTTPS, SSH (both spellings) and local file URLs. Anything else, like git's ext:: transport, is refused.

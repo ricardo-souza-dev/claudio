@@ -1735,7 +1735,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await panel.getByLabel('Filtrar arquivos').fill('a.ts')
   await expect(panel.locator('.tree-row')).toHaveCount(1)
   await panel.locator('.tree-row').click()
-  await expect(page.locator('.viewer-text')).toHaveText('export const a = 1\n')
+  await expect(page.getByLabel('Conteúdo de src/a.ts')).toHaveValue('export const a = 1\n')
   await page.keyboard.press('Escape')
 
   // The panel can get out of the way.
@@ -1747,6 +1747,84 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   expect(problems).toEqual([])
   await app.close()
   await rm(remote, { recursive: true, force: true }).catch(() => undefined)
+})
+
+test('files: images drawn, HTML in the isolated preview, and any other text edited and saved by the person', async () => {
+  await seedProviders()
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+  await mkdir(path.join(workspace, 'src'))
+  await writeFile(path.join(workspace, 'src', 'a.ts'), 'export const a = 1\n')
+  await writeFile(path.join(workspace, 'logo.png'), Buffer.from(PNG, 'base64'))
+  await mkdir(path.join(workspace, 'site'))
+  await writeFile(path.join(workspace, 'site', 'index.html'), '<h1 id="t">Página do site</h1>')
+  const { app, page, problems } = await launch()
+  await openProject(app, page)
+  const panel = page.getByRole('complementary', { name: /^Projeto/ })
+  await panel.getByRole('tab', { name: 'Arquivos' }).click()
+  const filter = panel.getByLabel('Filtrar arquivos')
+  const viewer = page.locator('.viewer')
+
+  // An image is drawn in the viewer, with its size.
+  await filter.fill('logo.png')
+  await panel.locator('.tree-row', { hasText: 'logo.png' }).click()
+  await expect(viewer.locator('.viewer-image img')).toBeVisible()
+  await expect(viewer.locator('.viewer-tag')).toHaveText('1 × 1')
+  await expect(viewer.getByRole('button', { name: 'Salvar' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+
+  // HTML renders in the isolated window, served from its own folder, without "Implementar".
+  await filter.fill('index.html')
+  await panel.locator('.tree-row', { hasText: 'index.html' }).click()
+  await expect.poll(() => app.windows().some((entry) => entry.url().startsWith('claudio-prototype:')), { timeout: 10_000 }).toBe(true)
+  const site = app.windows().find((entry) => entry.url().startsWith('claudio-prototype:'))!
+  await expect(site.locator('#t')).toHaveText('Página do site')
+  expect(site.url()).toMatch(/^claudio-prototype:\/\/[0-9a-f-]+\/index\.html$/)
+  const bar = app.windows().find((entry) => entry.url().startsWith('data:text/html'))!
+  await expect(bar.getByRole('button', { name: 'Recarregar' })).toBeVisible()
+  await expect(bar.locator('#implement')).toHaveCount(0)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((window) => window.getTitle().startsWith('index.html')).forEach((window) => window.close()))
+  // Its code is a button away, in the editor.
+  await panel.getByRole('button', { name: 'Ver o código de site/index.html' }).click()
+  await expect(page.getByLabel('Conteúdo de site/index.html')).toHaveValue('<h1 id="t">Página do site</h1>')
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+
+  // Any other text opens in the editor; nothing is written until the person saves.
+  await filter.fill('a.ts')
+  await panel.locator('.tree-row', { hasText: 'a.ts' }).click()
+  const editor = page.getByLabel('Conteúdo de src/a.ts')
+  const save = viewer.getByRole('button', { name: 'Salvar', exact: true })
+  await expect(editor).toHaveValue('export const a = 1\n')
+  await expect(save).toBeDisabled()
+  await editor.press('Control+End')
+  await editor.pressSequentially('export const b = 2')
+  await expect(viewer.locator('.viewer-tag.dirty')).toHaveText('não salvo')
+  await shot(page, '27-editor-de-arquivo')
+  // Closing with unsaved changes asks first.
+  await page.keyboard.press('Escape')
+  const leave = page.getByRole('alertdialog', { name: 'Alterações não salvas' })
+  await expect(leave).toBeVisible()
+  await leave.getByRole('button', { name: 'Continuar editando' }).click()
+  await expect(leave).toHaveCount(0)
+  expect(await readFile(path.join(workspace, 'src', 'a.ts'), 'utf8')).toBe('export const a = 1\n')
+  await editor.press('Control+s')
+  await expect(save).toBeDisabled()
+  expect(await readFile(path.join(workspace, 'src', 'a.ts'), 'utf8')).toBe('export const a = 1\nexport const b = 2')
+
+  // Changed on disk meanwhile, by the agent say: nothing is overwritten.
+  await editor.pressSequentially('\n// minha linha')
+  await writeFile(path.join(workspace, 'src', 'a.ts'), 'export const a = 3\n')
+  await save.click()
+  await expect(viewer.getByRole('alert')).toContainText('mudou no disco')
+  expect(await readFile(path.join(workspace, 'src', 'a.ts'), 'utf8')).toBe('export const a = 3\n')
+  await viewer.getByRole('button', { name: 'Descartar minhas alterações e recarregar' }).click()
+  await expect(editor).toHaveValue('export const a = 3\n')
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+
+  expect(problems).toEqual([])
+  await app.close()
 })
 
 test('GitHub: a CI failure goes to the agent, a review is drafted by both and published by the person, and an issue starts a conversation', async () => {

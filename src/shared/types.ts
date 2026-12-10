@@ -502,6 +502,46 @@ export interface ProjectFile {
   text: string
   truncated: boolean
   binary: boolean
+  /** SHA-256 of the bytes on disk: a save is refused if the file no longer has them. */
+  hash: string
+  /** The bytes aren't UTF-8. The text reads, but saving it would change bytes nobody touched. */
+  notUtf8?: boolean
+}
+
+/** What saving from the file viewer did. `changed`: the file changed on disk since it was read, and nothing was written. */
+export type ProjectSave = { status: 'saved'; file: ProjectFile } | { status: 'changed' }
+
+/** Raster images the file viewer draws, with the type each one is sent as. SVG is text, and is drawn from it. */
+const VIEWER_IMAGES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon'
+}
+
+/** The image type for the viewer, from the file's extension, or null when it is not one it draws. */
+export function viewerImageType(path: string): string | null {
+  const extension = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase()
+  return (extension && VIEWER_IMAGES[extension]) || null
+}
+
+/**
+ * How a project file opens. Images are drawn in the viewer; HTML and PDF are rendered in windows
+ * of their own, isolated from the app; Markdown reads formatted. The rest is text to edit.
+ */
+export type FileView = 'image' | 'svg' | 'pdf' | 'html' | 'markdown' | 'text'
+
+export function fileView(path: string): FileView {
+  if (viewerImageType(path)) return 'image'
+  if (/\.svg$/i.test(path)) return 'svg'
+  if (/\.pdf$/i.test(path)) return 'pdf'
+  if (/\.html?$/i.test(path)) return 'html'
+  if (/\.(md|markdown|mdx)$/i.test(path)) return 'markdown'
+  return 'text'
 }
 
 export type FileOpenMode = 'preview' | 'external' | 'folder'
@@ -720,6 +760,10 @@ export interface UniApi {
     checkSuggestions(threadId: string): Promise<string[]>
     directory(threadId: string, directory: string): Promise<string[]>
     read(threadId: string, path: string): Promise<ProjectFile>
+    /** A raster image of the project as a data URL, for the file viewer. */
+    image(threadId: string, path: string): Promise<string>
+    /** Saves text the person edited, unless the file no longer has the bytes `baseHash` was read from. */
+    write(threadId: string, path: string, text: string, baseHash: string): Promise<ProjectSave>
     /** The given paths that are files inside the project (at most 50 are checked). */
     existingFiles(threadId: string, paths: string[]): Promise<string[]>
     /** Shows a project file in its own window, in the default app, or in its folder. */
@@ -728,6 +772,8 @@ export interface UniApi {
     prototypes(threadId: string): Promise<PrototypeListing>
     /** Opens a screen in the isolated preview window. */
     openPrototype(threadId: string, path: string): Promise<void>
+    /** Opens any HTML file of the project in the same isolated window, served from its own folder. */
+    openPage(threadId: string, path: string): Promise<void>
   }
   system: {
     pickFolder(): Promise<string | null>

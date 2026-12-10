@@ -592,9 +592,10 @@ button:disabled {
   margin: 0 0 6px;
 }
 
-.repo-block + .repo-block,
-.repo-fold + .repo-block,
-.repo-block + .repo-fold {
+/* Closed, the repositories read as one list, rows without lines between them, as editors show
+   it. An open one is set apart from its neighbours. */
+.repo-block.open + .repo-block,
+.repo-block + .repo-block.open {
   border-top: 1px solid var(--rule);
 }
 /* An open repository can be long. Its name stays pinned while scrolling through it, and a guide
@@ -720,27 +721,6 @@ button:disabled {
 .repo-filter input::placeholder {
   color: var(--ink-3);
 }
-.repo-fold {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 4px;
-  border-radius: 4px;
-  text-align: left;
-  font-size: 12.5px;
-  color: var(--ink-3);
-}
-.repo-fold:hover {
-  background: var(--bg-hover);
-  color: var(--ink-2);
-}
-.repo-fold > svg {
-  flex: none;
-}
-.repo-fold > svg:nth-child(2) {
-  color: var(--ok);
-}
 .repo-head {
   display: flex;
   align-items: center;
@@ -753,11 +733,11 @@ button:disabled {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 3px 4px;
+  padding: 2px 4px;
   border-radius: 4px;
   text-align: left;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 /* An open repository's branch and menu, in its own row: the name keeps priority, the branch
    shrinks to an ellipsis before it. */
@@ -811,13 +791,22 @@ button:disabled {
 }
 .repo-branch {
   flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
   max-width: 45%;
+  font: 400 11px var(--mono);
+  color: var(--ink-3);
+}
+.repo-branch > svg {
+  flex: none;
+}
+.repo-branch > span {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font: 400 11px var(--mono);
-  color: var(--ink-3);
 }
 .sync-button {
   flex: none;
@@ -2036,6 +2025,116 @@ button:disabled {
 .viewer-text.wrap {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.viewer-tag.dirty {
+  color: var(--warn);
+}
+.viewer-action {
+  flex: none;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.viewer-action:disabled {
+  opacity: 0.45;
+}
+/* Unsaved changes and a request to leave: the choice, in one row above the text. */
+.viewer-leave {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--warn-soft);
+  font-size: 12.5px;
+}
+.viewer-leave > span {
+  flex: 1;
+  min-width: 180px;
+}
+.viewer-leave .button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.viewer-save-problem {
+  margin: 0 14px 8px;
+}
+.viewer-save-problem p {
+  margin: 0 0 4px;
+}
+/* The editor fills the body and scrolls itself; the gutter follows it. */
+.viewer-body.editing {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.viewer-body.editing > .result {
+  margin: 8px 14px 0;
+}
+.code-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  font: 400 12.5px/1.55 var(--mono);
+}
+.code-gutter {
+  flex: none;
+  margin: 0;
+  padding: 8px 10px 24px 14px;
+  overflow: hidden;
+  border-right: 1px solid var(--rule);
+  background: var(--bg-sunken);
+  font: inherit;
+  text-align: right;
+  color: var(--ink-3);
+  user-select: none;
+}
+.code-area {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 14px;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+  white-space: pre;
+  tab-size: 2;
+}
+/* Images on a light checkerboard, so transparency shows. */
+.viewer-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+  padding: 16px;
+}
+.viewer-image img {
+  max-width: 100%;
+  max-height: calc(100vh - 180px);
+  object-fit: contain;
+  background-color: #fff;
+  background-image: linear-gradient(45deg, #e6e6e6 25%, transparent 25%, transparent 75%, #e6e6e6 75%), linear-gradient(45deg, #e6e6e6 25%, transparent 25%, transparent 75%, #e6e6e6 75%);
+  background-position: 0 0, 8px 8px;
+  background-size: 16px 16px;
+  box-shadow: 0 0 0 1px var(--rule);
+}
+.viewer-outside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.viewer-outside p {
+  margin: 0;
 }
 
 .viewer-mode {

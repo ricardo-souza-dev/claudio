@@ -7,7 +7,7 @@ import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
 import { openProjectFile } from './file-open'
-import { openPrototype, registerPreviewScheme } from './prototype-window'
+import { openPage, openPrototype, registerPreviewScheme } from './prototype-window'
 import { listPrototypes } from './prototypes'
 import { implementRequest } from '../shared/prototypes'
 import { cloneRepository, discoverRepositories, GitService } from './git'
@@ -514,6 +514,9 @@ async function start(): Promise<void> {
   handle('project.files', async (threadId: string) => (await gitFor(threadId)).searchFiles())
   handle('project.checkSuggestions', async (threadId: string) => suggestChecks(await workspaceOf(threadId)))
   handle('project.read', async (threadId: string, file: string) => (await gitFor(threadId)).read(file))
+  handle('project.image', async (threadId: string, file: string) => (await gitFor(threadId)).image(file))
+  // Only on the person's click in the file viewer: models write through their own tools, with approval.
+  handle('project.write', async (threadId: string, file: string, text: string, baseHash: string) => (await gitFor(threadId)).write(file, text, baseHash))
   handle('project.existingFiles', async (threadId: string, paths: unknown) => existingFiles(await workspaceOf(threadId), paths))
   handle('project.open', async (threadId: string, file: string, mode: FileOpenMode) => {
     if (typeof file !== 'string' || !['preview', 'external', 'folder'].includes(mode)) throw new Error('Pedido inválido.')
@@ -540,6 +543,14 @@ async function start(): Promise<void> {
           emit({ type: 'prefill', threadId: target, text: implementRequest(prototype, design) })
         })()
       }
+    })
+  })
+  // Any other HTML of the project: the same isolated window, without "Implementar no projeto".
+  handle('project.openPage', async (threadId: string, file: string) => {
+    await openPage(threadId, await workspaceOf(threadId), file, {
+      icon: ICON,
+      background: palette().background,
+      barPreload: join(__dirname, '../preload/prototype-bar.js')
     })
   })
 

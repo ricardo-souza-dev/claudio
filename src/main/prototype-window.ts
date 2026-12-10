@@ -22,13 +22,15 @@ export interface PreviewOptions {
   background: string
   /** The toolbar's preload, built next to the app's. */
   barPreload: string
-  /** "Implementar no projeto": leave the request in that conversation's message box. */
-  onImplement(threadId: string, path: string): void
+  /** "Implementar no projeto": leave the request in that conversation's message box. Prototypes only. */
+  onImplement?(threadId: string, path: string): void
 }
 
 interface Preview {
   window: BrowserWindow
   page: WebContentsView
+  /** A screen in `prototypes/`, or any other HTML file of the project, which has no "Implementar". */
+  kind: 'prototype' | 'page'
   /** The conversation that opened it last: "Implementar no projeto" goes there. */
   threadId: string
   /** `prototypes/<name>.html`, as the project names it. */
@@ -53,7 +55,7 @@ const JPEG_QUALITY = 90
 /** CSS pixels per inch, for the PDF page size. */
 const CSS_DPI = 96
 
-/** Each window's URL host is a random token that maps to the project's `prototypes/` folder. */
+/** Each window's URL host is a random token that maps to the folder it serves: a `prototypes/`, or the folder of an HTML file. */
 const folders = new Map<string, string>()
 const previews = new Map<string, Preview>()
 let configured: Session | null = null
@@ -72,7 +74,7 @@ function previewSession(): Session {
     const url = new URL(request.url)
     const folder = folders.get(url.host)
     const file = folder && request.method === 'GET' ? await resolvePreviewRequest(folder, url.pathname) : null
-    if (!file) return notFound('Arquivo não encontrado em prototypes/.')
+    if (!file) return notFound('Arquivo não encontrado na pasta desta prévia.')
     const body = await readFile(file).catch(() => null)
     if (!body) return notFound('O arquivo não pôde ser lido.')
     return new Response(new Uint8Array(body), {
@@ -100,7 +102,7 @@ function previewSession(): Session {
     const { type, width } = action as { type?: unknown; width?: unknown }
     if (type === 'width' && PROTOTYPE_WIDTHS.some((entry) => entry.width === width)) fit(preview, width as number)
     else if (type === 'reload') reload(preview)
-    else if (type === 'implement') preview.options.onImplement(preview.threadId, preview.path)
+    else if (type === 'implement' && preview.kind === 'prototype') preview.options.onImplement?.(preview.threadId, preview.path)
     else if (type === 'export') {
       const { format } = action as { format?: unknown }
       if (format === 'pdf' || format === 'jpg') void exportPage(preview, format)
@@ -270,7 +272,45 @@ export async function openPrototype(threadId: string, workspace: string, request
   const address = inner.split('/').map(encodeURIComponent).join('/')
   const file = await resolvePreviewRequest(folder, `/${address}`)
   if (!file) throw new Error('O protótipo não existe mais.')
+  // Recursive: the screen and what it loads may sit in subfolders.
+  await show({ kind: 'prototype', threadId, project, folder, file, address, name, options, recursive: true })
+}
 
+/**
+ * Opens any other HTML file of the project in the same isolated window. It is served from its
+ * own folder, subfolders included: what it loads from above that folder doesn't load.
+ */
+export async function openPage(threadId: string, workspace: string, requested: string, options: PreviewOptions): Promise<void> {
+  if (typeof requested !== 'string' || !/\.html?$/i.test(requested)) throw new Error('Só arquivos .html abrem na prévia.')
+  const project = requested.replace(/\\/g, '/')
+  const real = await resolveInside(workspace, project).then((file) => realpath(file)).catch(() => null)
+  if (!real) throw new Error('O arquivo não existe mais.')
+  const folder = path.dirname(real)
+  const name = path.basename(real)
+  const address = encodeURIComponent(name)
+  const file = await resolvePreviewRequest(folder, `/${address}`)
+  if (!file) throw new Error('O arquivo não existe mais.')
+  // Not recursive: the folder may be the whole project, node_modules included.
+  await show({ kind: 'page', threadId, project, folder, file, address, name, options, recursive: false })
+}
+
+interface Showing {
+  kind: Preview['kind']
+  threadId: string
+  /** The file as the project names it. */
+  project: string
+  /** The folder served: nothing outside it loads. */
+  folder: string
+  file: string
+  /** The file's address inside `folder`, percent-encoded. */
+  address: string
+  name: string
+  options: PreviewOptions
+  /** Watch subfolders for changes too. */
+  recursive: boolean
+}
+
+async function show({ kind, threadId, project, folder, file, address, name, options, recursive }: Showing): Promise<void> {
   const existing = previews.get(file)
   if (existing && !existing.window.isDestroyed()) {
     existing.threadId = threadId
@@ -301,7 +341,7 @@ export async function openPrototype(threadId: string, workspace: string, request
   // The browser's own default: a prototype that sets no background is drawn on white.
   page.setBackgroundColor(PAGE_BACKGROUND)
   window.contentView.addChildView(page)
-  const preview: Preview = { window, page, threadId, path: project, width: DEFAULT_WIDTH, zoom: 1, options, blocked: new Set(), exporting: null, notice: '', noticeTimer: null }
+  const preview: Preview = { window, page, kind, threadId, path: project, width: DEFAULT_WIDTH, zoom: 1, options, blocked: new Set(), exporting: null, notice: '', noticeTimer: null }
   previews.set(file, preview)
 
   const contents = page.webContents
@@ -332,8 +372,7 @@ export async function openPrototype(threadId: string, workspace: string, request
   let timer: NodeJS.Timeout | null = null
   let watcher: FSWatcher | null = null
   try {
-    // Recursive: the screen and what it loads may sit in subfolders.
-    watcher = watch(folder, { recursive: true }, (_event, changed) => {
+    watcher = watch(folder, { recursive }, (_event, changed) => {
       if (changed && path.basename(changed.toString()) !== name) return
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => reload(preview), RELOAD_DELAY_MS)
@@ -354,7 +393,7 @@ export async function openPrototype(threadId: string, workspace: string, request
 
   fit(preview, DEFAULT_WIDTH)
   await Promise.all([
-    window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(barHtml())}`),
+    window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(barHtml({ implement: kind === 'prototype' }))}`),
     contents.loadURL(`${PREVIEW_SCHEME}://${token}/${address}`)
   ])
 }

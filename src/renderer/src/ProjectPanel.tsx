@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleDot, CloudUpload, ExternalLink, FileCode, FileDiff, GitBranch as BranchIcon, GitPullRequest, History, Loader2, Minus, MinusCircle, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleDot, CloudUpload, ExternalLink, Eye, FileCode, FileDiff, GitBranch as BranchIcon, GitPullRequest, History, Loader2, Minus, MinusCircle, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Save, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { GitAction, GitCommit, GitFile, GitStatus, ModelInfo, ModelRef, PrListing, ProjectFile, ProjectRepos, RepoRef } from '../../shared/types'
+import { fileView, type GitAction, type GitCommit, type GitFile, type GitStatus, type ModelInfo, type ModelRef, type PrListing, type ProjectFile, type ProjectRepos, type RepoRef } from '../../shared/types'
 import { prototypePath } from '../../shared/prototypes'
 import { ActivityTab } from './ActivityTab'
+import { CodeEditor } from './CodeEditor'
 import { CHECK_TEXT, CheckIcon, CiRuns, ciShown, ciState, GitHubContext, IssueList, issuesShown, notOnGitHub, useCi, useIssues } from './GitHubSections'
 import { ExtraHead, Section } from './PanelSection'
 import { ReviewDialog } from './ReviewDialog'
@@ -73,8 +74,6 @@ function DiffView({ text }: { text: string }) {
   )
 }
 
-const MARKDOWN_FILE = /\.(md|markdown|mdx)$/i
-
 /** A link in a document points next to the document; absolute paths stay as written. */
 function besideDocument(documentPath: string, href: string): string {
   if (/^([A-Za-z]:[\\/]|[\\/])/.test(href)) return href
@@ -86,30 +85,78 @@ function besideDocument(documentPath: string, href: string): string {
   return parts.join('/')
 }
 
-export function Viewer({ threadId, viewing: requested, onClose }: { threadId: string; viewing: Viewing; onClose(): void }) {
+/** A textarea keeps LF line breaks only: the file's own come back on save. */
+const toLf = (text: string): string => text.replace(/\r\n/g, '\n')
+
+/** Drawn as an image, an SVG runs none of its scripts and loads nothing from outside. */
+const svgUrl = (text: string): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(text)}`
+
+/**
+ * A project file or a diff. Images are drawn here; HTML and PDF open in windows of their own,
+ * isolated from the app; Markdown and SVG show rendered with their code a click away; any other
+ * text opens in an editor that saves on the person's click.
+ */
+export function Viewer({ threadId, viewing: requested, onClose, onSaved }: { threadId: string; viewing: Viewing; onClose(): void; /** A file was saved: the panel reads Git again. */ onSaved?(): void }) {
   // Links inside a document open the next file here, without leaving the viewer.
   const [viewing, setViewing] = useState<Viewing>(requested)
   useEffect(() => setViewing(requested), [requested])
   const [diff, setDiff] = useState<string | null>(null)
   const [file, setFile] = useState<ProjectFile | null>(null)
+  const [image, setImage] = useState<string | null>(null)
+  const [imageSize, setImageSize] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [source, setSource] = useState(false)
+  // The text being edited, with LF line breaks.
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveProblem, setSaveProblem] = useState<{ message: string; changed: boolean } | null>(null)
+  // What waits while unsaved changes are there: closing the viewer, or opening another file.
+  const [leaving, setLeaving] = useState<{ run(): void } | null>(null)
+  const [reloads, setReloads] = useState(0)
   const label = viewing.kind === 'diff' && viewing.repo ? `${viewing.repo}/${viewing.path}` : viewing.path
-  const markdown = viewing.kind === 'file' && MARKDOWN_FILE.test(viewing.path)
+  const view = viewing.kind === 'file' ? fileView(viewing.path) : null
   const documentPath = viewing.kind === 'file' ? viewing.path : ''
-  const links = useMemo<FileLinks>(() => ({ threadId, view: (path) => setViewing({ kind: 'file', path: besideDocument(documentPath, path) }) }), [threadId, documentPath])
   const bodyRef = useRef<HTMLDivElement>(null)
+
+  const editable = !!file && !file.binary && !file.truncated && !file.notUtf8
+  const original = useMemo(() => (file ? toLf(file.text) : ''), [file])
+  const dirty = editable && draft !== original
+  // Markdown and SVG open rendered; their code, and every other text, opens in the editor.
+  const rendered = (view === 'markdown' || view === 'svg') && !source
+  const editing = editable && !rendered
+
+  const guard = (run: () => void): void => {
+    if (dirty) setLeaving({ run })
+    else run()
+  }
+  const guardRef = useRef(guard)
+  guardRef.current = guard
+  const links = useMemo<FileLinks>(() => ({ threadId, view: (path) => guardRef.current(() => setViewing({ kind: 'file', path: besideDocument(documentPath, path) })) }), [threadId, documentPath])
 
   useEffect(() => {
     setDiff(null)
     setFile(null)
+    setImage(null)
+    setImageSize(null)
     setProblem(null)
+    setSaveProblem(null)
+    setLeaving(null)
+    setDraft('')
     bodyRef.current?.scrollTo(0, 0)
     let cancelled = false
+    const kind = viewing.kind === 'file' ? fileView(viewing.path) : null
     const load =
       viewing.kind === 'diff'
         ? api.project.diff(threadId, viewing.repo, viewing.path, viewing.staged).then((text) => !cancelled && setDiff(text))
-        : api.project.read(threadId, viewing.path).then((content) => !cancelled && setFile(content))
+        : kind === 'image'
+          ? api.project.image(threadId, viewing.path).then((url) => !cancelled && setImage(url))
+          : kind === 'pdf'
+            ? Promise.resolve()
+            : api.project.read(threadId, viewing.path).then((content) => {
+                if (cancelled) return
+                setFile(content)
+                setDraft(toLf(content.text))
+              })
     load.catch((error: unknown) => {
       // A link in a message can name a file that was never written, or was removed since.
       const message = remoteErrorMessage(error)
@@ -118,55 +165,175 @@ export function Viewer({ threadId, viewing: requested, onClose }: { threadId: st
     return () => {
       cancelled = true
     }
-  }, [threadId, viewing])
+  }, [threadId, viewing, reloads])
 
+  const save = async (): Promise<boolean> => {
+    if (!file || viewing.kind !== 'file' || !dirty || saving) return false
+    setSaving(true)
+    setSaveProblem(null)
+    // Line breaks go back as the file had them: a CRLF file stays CRLF.
+    const text = file.text.includes('\r\n') ? draft.replace(/\n/g, '\r\n') : draft
+    try {
+      const result = await api.project.write(threadId, viewing.path, text, file.hash)
+      if (result.status === 'changed') {
+        setSaveProblem({ changed: true, message: 'O arquivo mudou no disco depois que você o abriu, talvez pelo agente. Nada foi salvo, para não apagar essa mudança.' })
+        return false
+      }
+      // The draft stays as it is: what was typed while saving is still there, and still unsaved.
+      setFile(result.file)
+      onSaved?.()
+      return true
+    } catch (error) {
+      setSaveProblem({ changed: false, message: remoteErrorMessage(error) })
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // The keys read the latest state without subscribing again on every keystroke.
+  const keys = useRef({ close: () => {}, save: () => {}, leaving: false, stay: () => {} })
+  keys.current = { close: () => guard(onClose), save: () => void save(), leaving: leaving !== null, stay: () => setLeaving(null) }
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        if (keys.current.leaving) keys.current.stay()
+        else keys.current.close()
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        keys.current.save()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
+
+  const openRendered = (open: Promise<void>): void => {
+    setProblem(null)
+    open.catch((error: unknown) => setProblem(remoteErrorMessage(error)))
+  }
+  const openPage = (path: string): void => openRendered(prototypePath(path) ? api.project.openPrototype(threadId, path) : api.project.openPage(threadId, path))
 
   return (
-    <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && guard(onClose)}>
       <div className="viewer" role="dialog" aria-modal="true" aria-label={label}>
         <header className="viewer-head">
           <span className="viewer-path">{label}</span>
           {viewing.kind === 'diff' && <span className="viewer-tag">{viewing.staged ? 'preparado' : 'alterações'}</span>}
-          {markdown && file && !file.binary && (
+          {imageSize && <span className="viewer-tag">{imageSize}</span>}
+          {dirty && <span className="viewer-tag dirty">não salvo</span>}
+          {(view === 'markdown' || view === 'svg') && file && !file.binary && (
             <div className="viewer-mode" role="group" aria-label="Modo de exibição">
               <button className={source ? '' : 'on'} aria-pressed={!source} onClick={() => setSource(false)}>
-                Formatado
+                {view === 'svg' ? 'Imagem' : 'Formatado'}
               </button>
               <button className={source ? 'on' : ''} aria-pressed={source} onClick={() => setSource(true)}>
                 Código
               </button>
             </div>
           )}
-          <button className="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={onClose}>
+          {view === 'html' && viewing.kind === 'file' && (
+            <button className="button viewer-action" title="Abre numa janela isolada, sem internet e sem acesso ao app" onClick={() => openPage(viewing.path)}>
+              <Eye size={13} aria-hidden />
+              Ver página
+            </button>
+          )}
+          {editable && (
+            <button className="button primary viewer-action" disabled={!dirty || saving} title="Salvar (Ctrl+S)" onClick={() => void save()}>
+              {saving ? <Loader2 size={13} className="spin" aria-hidden /> : <Save size={13} aria-hidden />}
+              Salvar
+            </button>
+          )}
+          <button className="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={() => guard(onClose)}>
             <X size={15} />
           </button>
         </header>
-        <div className="viewer-body" ref={bodyRef}>
+        {leaving && (
+          <div className="viewer-leave" role="alertdialog" aria-label="Alterações não salvas">
+            <span>As alterações neste arquivo não foram salvas.</span>
+            <button
+              className="button primary"
+              autoFocus
+              disabled={saving}
+              onClick={async () => {
+                const { run } = leaving
+                if (!(await save())) return setLeaving(null)
+                setLeaving(null)
+                run()
+              }}
+            >
+              Salvar
+            </button>
+            <button
+              className="button"
+              onClick={() => {
+                const { run } = leaving
+                setLeaving(null)
+                setDraft(original)
+                run()
+              }}
+            >
+              Descartar
+            </button>
+            <button className="button quiet" onClick={() => setLeaving(null)}>
+              Continuar editando
+            </button>
+          </div>
+        )}
+        <div className={`viewer-body${editing ? ' editing' : ''}`} ref={bodyRef}>
           {problem && <p className="result failed">{problem}</p>}
+          {saveProblem && (
+            <div className="result failed viewer-save-problem" role="alert">
+              <p>{saveProblem.message}</p>
+              {saveProblem.changed && (
+                <button className="panel-link" onClick={() => setReloads((count) => count + 1)}>
+                  Descartar minhas alterações e recarregar
+                </button>
+              )}
+            </div>
+          )}
           {diff !== null && (diff ? <DiffView text={diff} /> : <p className="panel-empty">Nenhuma diferença.</p>)}
+          {image && (
+            <div className="viewer-image">
+              <img
+                src={image}
+                alt={label}
+                onLoad={(event) => setImageSize(`${event.currentTarget.naturalWidth} × ${event.currentTarget.naturalHeight}`)}
+                onError={() => setProblem('A imagem não pôde ser desenhada. O arquivo pode estar corrompido.')}
+              />
+            </div>
+          )}
+          {view === 'pdf' && viewing.kind === 'file' && (
+            <div className="viewer-outside">
+              <p>PDFs abrem numa janela própria, no leitor de PDF do app.</p>
+              <button className="button" onClick={() => openRendered(api.project.open(threadId, viewing.path, 'preview'))}>
+                Abrir PDF
+              </button>
+            </div>
+          )}
           {file &&
             (file.binary ? (
-              <p className="panel-empty">Arquivo binário.</p>
-            ) : markdown && !source ? (
+              <p className="panel-empty">Arquivo binário: não dá para mostrar nem editar aqui.</p>
+            ) : view === 'markdown' && !source ? (
               // A document is read, not run: its code blocks get no "run" button.
               <FileLinkContext.Provider value={links}>
                 <RunCommandContext.Provider value={null}>
                   <article className="viewer-document">
-                    <Markdown text={file.text} />
+                    <Markdown text={editable ? draft : file.text} />
                   </article>
                 </RunCommandContext.Provider>
               </FileLinkContext.Provider>
+            ) : view === 'svg' && !source ? (
+              <div className="viewer-image">
+                <img src={svgUrl(editable ? draft : file.text)} alt={label} />
+              </div>
+            ) : editing ? (
+              <CodeEditor key={`${viewing.path}:${reloads}`} value={draft} label={`Conteúdo de ${label}`} onChange={setDraft} />
             ) : (
-              <pre className={`viewer-text${markdown ? ' wrap' : ''}`}>{file.text}</pre>
+              <pre className={`viewer-text${view === 'markdown' ? ' wrap' : ''}`}>{file.text}</pre>
             ))}
-          {file?.truncated && <p className="panel-empty">Mostrando só o início do arquivo.</p>}
+          {file?.truncated && <p className="panel-empty">Mostrando só o início do arquivo. Por ser grande, ele não é editado aqui.</p>}
+          {file?.notUtf8 && <p className="panel-empty">Este arquivo não está em UTF-8: dá para ler, mas não editar aqui.</p>}
         </div>
       </div>
     </div>
@@ -1209,15 +1376,24 @@ function buildTree(paths: string[]): TreeNode[] {
 interface ScriptActions {
   launching: boolean
   onRunScript(path: string): void
-  /** The code of a file whose click does something else: a screen in prototypes/ opens in the simulator. */
+  /** The code of a file whose click renders it: an HTML file opens in the isolated preview. */
   onSource(path: string): void
 }
 
+/** What the click on a file in the tree says it does, when it isn't opening it in the viewer. */
+function openTitle(path: string): string | undefined {
+  if (prototypePath(path)) return `Abrir ${path} no simulador`
+  const view = fileView(path)
+  if (view === 'html') return `Abrir ${path} na prévia isolada, sem internet`
+  if (view === 'pdf') return `Abrir ${path} no leitor de PDF`
+  return undefined
+}
+
 function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScript, onSource }: ScriptActions & { path: string; depth: number; code?: string; filtered?: boolean; onFile(path: string): void }) {
-  const screen = prototypePath(path) !== null
+  const screen = fileView(path) === 'html'
   return (
     <div className="tree-file-row">
-      <button className="tree-row" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }} title={screen ? `Abrir ${path} no simulador` : undefined} onClick={() => onFile(path)}>
+      <button className="tree-row" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }} title={openTitle(path)} onClick={() => onFile(path)}>
         <FileIcon path={path} />
         {filtered ? <FileLabel path={path} /> : <span className={`tree-name${code ? ' changed' : ''}`}>{path.split('/').at(-1)}</span>}
         {code && <StatusBadge code={code} />}
@@ -1313,11 +1489,14 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
   const terms = filter.toLowerCase().split(/\s+/).filter(Boolean)
   const matches = terms.length > 0 ? (paths ?? []).filter((path) => terms.every((term) => path.toLowerCase().includes(term))) : null
   const showSource = (path: string): void => onView({ kind: 'file', path })
-  // A screen in prototypes/ opens in the same simulator as the Design tab; its code is one button away.
+  // HTML renders in the isolated preview (a screen in prototypes/ in its simulator), with its code one
+  // button away; a PDF in its reader. Everything else opens in the viewer: images drawn, text to edit.
   const openFile = (path: string): void => {
-    if (!prototypePath(path)) return showSource(path)
+    const view = fileView(path)
+    if (view !== 'html' && view !== 'pdf') return showSource(path)
     setLaunchError(null)
-    api.project.openPrototype(threadId, path).catch((error: unknown) => setLaunchError(remoteErrorMessage(error)))
+    const open = view === 'pdf' ? api.project.open(threadId, path, 'preview') : prototypePath(path) ? api.project.openPrototype(threadId, path) : api.project.openPage(threadId, path)
+    open.catch((error: unknown) => setLaunchError(remoteErrorMessage(error)))
   }
 
   return (
@@ -1363,9 +1542,6 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
   )
 }
 
-const DEFAULT_BRANCHES = new Set(['main', 'master'])
-/** With fewer clean repositories than this, folding them away hides more than it saves. */
-const FOLD_CLEAN_FROM = 4
 const FILTER_FROM = 8
 
 /** Something to do here: changes, or commits to send or bring. */
@@ -1382,14 +1558,6 @@ const repoName = (repoPath: string): string => repoPath.slice(repoPath.lastIndex
 interface RepoGroup {
   repo: RepoRef
   worktrees: RepoRef[]
-}
-
-/** "2 repositórios sem alterações", counting their worktrees when they have any. */
-function cleanLabel(groups: RepoGroup[]): string {
-  const worktrees = groups.reduce((sum, group) => sum + group.worktrees.length, 0)
-  const repos = groups.length === 1 ? '1 repositório' : `${groups.length} repositórios`
-  if (worktrees === 0) return `${repos} sem alterações`
-  return `${repos} e ${worktrees === 1 ? '1 worktree' : `${worktrees} worktrees`} sem alterações`
 }
 
 /** Pulls at a time: enough to be quick, few enough not to flood the remote or the credential manager. */
@@ -1488,7 +1656,7 @@ function RepoBlock({
   status: GitStatus | undefined
   commitModel: CommitModel | null
   agentRunning: boolean
-  /** Folded into "sem alterações": still mounted, so its status keeps loading. */
+  /** Left out by the filter: still mounted, so its status keeps loading. */
   hidden?: boolean
   /** The latest request to open a block, from a submodule's row elsewhere. */
   jump: { path: string; at: number } | null
@@ -1568,9 +1736,11 @@ function RepoBlock({
   if (alone) return body
 
   const changes = status?.files.length ?? 0
-  // The usual branch names say nothing: only a different one is worth the space.
-  // A worktree is there for its branch, so it always shows, whatever the name.
-  const branch = status?.branch && (repo.worktree || !DEFAULT_BRANCHES.has(status.branch)) ? status.branch : ''
+  // Every row says its branch, as editors list repositories; open, the branch picker takes its place.
+  const branch = status?.branch ?? ''
+  // Closed, a row shows the sync button only when there is something to send, bring or publish,
+  // so the branches of quiet rows end at the right edge. Open, the header always has it.
+  const inSync = !!status && status.upstream !== null && status.ahead === 0 && status.behind === 0 && !status.overlap?.length
   const kind = repo.worktree ? (repo.worktreeOf !== undefined ? `Worktree de ${repoName(repo.worktreeOf)}` : 'Worktree') : KIND_LABELS[repo.kind]
   return (
     <section
@@ -1589,14 +1759,19 @@ function RepoBlock({
               {changes}
             </span>
           )}
-          {branch && !open && <span className="repo-branch">{branch}</span>}
+          {branch && !open && (
+            <span className="repo-branch" title={`Branch ${branch}`}>
+              <BranchIcon size={12} aria-hidden />
+              <span>{branch}</span>
+            </span>
+          )}
         </button>
         {open && <span ref={setBranchSlot} className="repo-head-branch" />}
         {status?.reapply
           ? status.reapply.conflicted.length > 0 && (
               <span className="repo-tag">{status.reapply.conflicted.length === 1 ? '1 conflito' : `${status.reapply.conflicted.length} conflitos`}</span>
             )
-          : status && canSync(status) && <SyncButton status={status} busy={pending !== null} onSync={() => void sync()} />}
+          : status && canSync(status) && (open || !inSync || pending !== null) && <SyncButton status={status} busy={pending !== null} onSync={() => void sync()} />}
         {open && <span ref={setMenuSlot} className="repo-head-menu" />}
       </div>
       {problem && <ProblemNote message={problem} />}
@@ -1706,11 +1881,10 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   const hasGit = repos.length > 0
   const repoPaths = useMemo(() => (found?.repos ?? []).map((repo) => repo.path), [found])
 
-  const [showClean, setShowClean] = useState(false)
   const [filter, setFilter] = useState('')
   const [jump, setJump] = useState<{ path: string; at: number } | null>(null)
-  // Once a repository showed up with work, or was opened from a submodule, it stays in place:
-  // committing there must not fold it away from under the person.
+  // Once a repository showed up with work, or was opened from a submodule, it opens by itself:
+  // committing there must not close it from under the person.
   const pinned = useRef(new Set<string>())
   // Which repositories are open lives here, not in each block: the Git tab unmounts on another tab.
   const [openRepos, setOpenRepos] = useState<Record<string, boolean>>({})
@@ -1727,7 +1901,6 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
   const pullRound = useRef(0)
   useEffect(() => {
     pinned.current = new Set()
-    setShowClean(false)
     setFilter('')
     setJump(null)
     setOpenRepos({})
@@ -1745,31 +1918,25 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
     return true
   }, [found])
   const query = filter.trim().toLowerCase()
-  // A repository moves and folds together with its worktrees: they are one entry of the list.
+  // A repository and its worktrees are one entry of the list. Every one shows, in path order
+  // (the project's own first), so none moves when its changes come or go.
   const groups = groupRepos(repos)
   const worktreeCount = repos.length - groups.length
-  const isClean = (repo: RepoRef): boolean => repo.kind !== 'root' && !pinned.current.has(repo.path)
-  const groupClean = (group: RepoGroup): boolean => isClean(group.repo) && group.worktrees.every(isClean)
-  const cleanCount = groups.filter(groupClean).length
-  const folding = !query && cleanCount >= FOLD_CLEAN_FROM
-  // Stable within each group: the main repository, then those with work, then the rest.
-  const orderedGroups = folding ? [...groups.filter((group) => !groupClean(group)), ...groups.filter(groupClean)] : groups
-  const ordered = orderedGroups.flatMap((group) => [group.repo, ...group.worktrees])
+  const ordered = groups.flatMap((group) => [group.repo, ...group.worktrees])
   // The filter also finds a worktree by its branch, the name people know it by.
   const matches = (repo: RepoRef): boolean => repo.name.toLowerCase().includes(query) || (statuses[repo.path]?.branch ?? '').toLowerCase().includes(query)
   const groupOf = (repo: RepoRef): RepoGroup => groups.find((group) => group.repo === repo || group.worktrees.includes(repo)) ?? { repo, worktrees: [] }
   const hiddenRepo = (repo: RepoRef): boolean => {
     const group = groupOf(repo)
     // A matching worktree brings its repository along, for context.
-    if (query) return group.repo === repo ? !matches(repo) && !group.worktrees.some(matches) : !matches(repo) && !matches(group.repo)
-    return folding && !showClean && groupClean(group)
+    if (!query) return false
+    return group.repo === repo ? !matches(repo) && !group.worktrees.some(matches) : !matches(repo) && !matches(group.repo)
   }
-  const firstClean = folding ? orderedGroups.find(groupClean)?.repo : undefined
   // A repository with work opens by itself, its changes in view, until the person closes it.
   const repoOpen = (repo: RepoRef): boolean => openRepos[repo.path] ?? (repo.kind === 'root' || pinned.current.has(repo.path))
   // One button for the whole list: with anything open it closes everything, to see the list
-  // short; with all closed it opens what is in view. Folded or filtered out stays closed, and
-  // so doesn't start polling.
+  // short; with all closed it opens what is in view. Filtered out stays closed, and so doesn't
+  // start polling.
   const shown = ordered.filter((repo) => !hiddenRepo(repo))
   const anyOpen = shown.some(repoOpen)
   const toggleAll = (): void => {
@@ -1970,20 +2137,9 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
         {activeTab === 'git' && pullReport && <PullAllNote report={pullReport} onClose={() => setPullReport(null)} />}
         {activeTab === 'git' && (
           <RepoJumpContext.Provider value={jumpTo}>
-            {ordered.flatMap((repo) => {
-              const block = (
-                <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} agentRunning={running} hidden={hiddenRepo(repo)} jump={jump} open={repoOpen(repo)} onOpenChange={setRepoOpen} extra={openExtras[repo.path] ?? null} onExtraChange={setRepoExtra} onStatus={reportStatus} onView={setViewing} onAskAgent={onAskAgent} />
-              )
-              if (repo !== firstClean) return [block]
-              return [
-                <button key="fold" className="repo-fold" aria-expanded={showClean} onClick={() => setShowClean(!showClean)}>
-                  <ChevronRight size={12} className={`chevron${showClean ? ' rotated' : ''}`} aria-hidden />
-                  <CheckCircle2 size={13} aria-hidden />
-                  <span>{cleanLabel(orderedGroups.filter(groupClean))}</span>
-                </button>,
-                block
-              ]
-            })}
+            {ordered.map((repo) => (
+              <RepoBlock key={repo.path} threadId={threadId} repo={repo} alone={repos.length === 1} refreshKey={refreshKey} status={statuses[repo.path]} commitModel={commitModel} agentRunning={running} hidden={hiddenRepo(repo)} jump={jump} open={repoOpen(repo)} onOpenChange={setRepoOpen} extra={openExtras[repo.path] ?? null} onExtraChange={setRepoExtra} onStatus={reportStatus} onView={setViewing} onAskAgent={onAskAgent} />
+            ))}
             {query && ordered.every(hiddenRepo) && <p className="panel-empty">Nenhum repositório com “{filter.trim()}”.</p>}
           </RepoJumpContext.Provider>
         )}
@@ -1991,7 +2147,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
         {activeTab === 'design' && <DesignTab threadId={threadId} refreshKey={refreshKey} onView={setViewing} onAskAgent={onAskAgent} />}
         {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} repoPaths={repoPaths} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
       </div>
-      {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} onSaved={() => void refresh()} />}
       {resizer}
     </aside>
     </GitHubContext.Provider>

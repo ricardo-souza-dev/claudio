@@ -88,7 +88,7 @@ const SCRIPT = `
 const sizes = [...document.querySelectorAll('[data-width]')]
 for (const button of sizes) button.addEventListener('click', () => window.bar.act({ type: 'width', width: Number(button.dataset.width) }))
 document.getElementById('reload').addEventListener('click', () => window.bar.act({ type: 'reload' }))
-document.getElementById('implement').addEventListener('click', () => window.bar.act({ type: 'implement' }))
+document.getElementById('implement')?.addEventListener('click', () => window.bar.act({ type: 'implement' }))
 const downloads = [...document.querySelectorAll('[data-format]')]
 for (const button of downloads) button.addEventListener('click', () => window.bar.act({ type: 'export', format: button.dataset.format }))
 window.bar.onState(({ width, zoom, blocked, exporting, notice }) => {
@@ -107,8 +107,11 @@ window.bar.onState(({ width, zoom, blocked, exporting, notice }) => {
 })
 `
 
-/** The toolbar page. Static: the state arrives by message, never inside the HTML. */
-export function barHtml(): string {
+/**
+ * The toolbar page. Static: the state arrives by message, never inside the HTML.
+ * `implement`: "Implementar no projeto", for a screen in `prototypes/` only.
+ */
+export function barHtml({ implement }: { implement: boolean }): string {
   const sizes = PROTOTYPE_WIDTHS.map(
     ({ label, width }) =>
       `<button data-width="${width}" aria-pressed="false" title="${label}: ${width} px de largura" aria-label="${label}, ${width} px">${icon(width)}<span class="px">${width}</span></button>`
@@ -124,6 +127,6 @@ export function barHtml(): string {
 <button class="download" data-format="pdf" title="Baixar a tela inteira, nesta largura, como PDF" aria-label="Baixar como PDF">${icon('download')}PDF</button>
 <button class="download" data-format="jpg" title="Baixar a tela inteira, nesta largura, como imagem JPG" aria-label="Baixar como JPG">${icon('download')}JPG</button>
 <button class="ghost" id="reload" title="Recarregar (Ctrl+R)" aria-label="Recarregar">${icon('reload')}</button>
-<button class="primary" id="implement" title="Deixa na caixa de mensagem um pedido para construir esta tela no código do projeto">${icon('implement')}<span class="long">Implementar no projeto</span><span class="short">Implementar</span></button>
+${implement ? `<button class="primary" id="implement" title="Deixa na caixa de mensagem um pedido para construir esta tela no código do projeto">${icon('implement')}<span class="long">Implementar no projeto</span><span class="short">Implementar</span></button>` : ''}
 <script>${SCRIPT}</script></body></html>`
 }
