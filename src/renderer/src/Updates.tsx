@@ -99,7 +99,7 @@ function pillOf(status: UpdateStatus, now: number, platform: string): Pill {
     case 'unavailable':
       // Only the installed app for Windows updates itself: there, this means a development run.
       return platform === 'win32'
-        ? { tone: 'muted', text: 'Desenvolvimento', title: 'Atualizações automáticas só no app instalado. Nesta execução de desenvolvimento, elas estão desativadas.' }
+        ? { tone: 'muted', text: 'Modo dev', title: 'Atualizações automáticas só no app instalado. Nesta execução de desenvolvimento, elas estão desativadas.' }
         : { tone: 'muted', text: 'Manual', title: 'Neste sistema, baixe as versões novas pelo site.' }
   }
 }
@@ -142,12 +142,18 @@ export function VersionCard({ onOpen }: { onOpen(): void }) {
           <span className="version-card-icon" aria-hidden>
             <Mark size={14} />
           </span>
+          {/* With a new version, the path between the two takes the name's place: the icon already says Claudio. */}
           <span className="version-card-title">
-            <span className="version-card-name">Claudio</span>
-            <span className="version-card-version">
-              {status.currentVersion}
-              {incoming && <> <span className="version-card-arrow">→</span> <span className="version-card-next">{status.version}</span></>}
-            </span>
+            {incoming ? (
+              <span className="version-card-version">
+                {status.currentVersion} <span className="version-card-arrow">→</span> <span className="version-card-next">{status.version}</span>
+              </span>
+            ) : (
+              <>
+                <span className="version-card-name">Claudio</span>
+                <span className="version-card-version">{status.currentVersion}</span>
+              </>
+            )}
           </span>
         </button>
         {pill.action ? (

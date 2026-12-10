@@ -2731,7 +2731,7 @@ button:disabled {
   color: var(--ink-3);
 }
 .version-card-arrow { color: var(--ink-3); opacity: 0.7; }
-.version-card-next { font-weight: 600; color: var(--update); }
+.version-card-next { font-size: 12.5px; font-weight: 600; color: var(--update); }
 /* The state, or the next step. */
 .version-card-pill {
   flex: none;

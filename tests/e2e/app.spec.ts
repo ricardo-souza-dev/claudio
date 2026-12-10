@@ -2869,11 +2869,18 @@ test('update settings show installed version without network access in developme
   const title = card.locator('.version-card-title')
   const pill = card.locator('.version-card-pill')
   await expect(title).toHaveText(/^Claudio\s*\d+\.\d+\.\d+$/)
-  await expect(pill).toHaveText('Desenvolvimento')
+  await expect(pill).toHaveText('Modo dev')
   await expect(pill).toHaveAttribute('title', /só no app instalado/)
   await expect(card).toHaveAttribute('data-tone', 'muted')
   await expect(card.getByRole('button', { name: 'Verificar atualizações' })).toHaveCount(0)
-  await shot(page, 'versao-dev')
+  expect(await card.evaluate((element) => [...element.querySelectorAll('.version-card-pill')].every((part) => part.scrollWidth <= part.clientWidth))).toBe(true)
+  if (process.env.E2E_SHOTS) {
+    await shot(page, 'versao-dev')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForTimeout(400)
+    await shot(page, 'versao-dev-escuro')
+    await page.emulateMedia({ colorScheme: 'light' })
+  }
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
   // Updates live in the General tab.
   await page.getByRole('button', { name: 'Geral', exact: true }).click()
@@ -2895,8 +2902,15 @@ test('update settings show installed version without network access in developme
   expect(oneLine).toBeLessThanOrEqual(40)
   const both = async (name: string) => {
     expect(await height()).toBe(oneLine)
+    // Nothing in the card may be cut short.
+    expect(await card.evaluate((element) => [...element.querySelectorAll('.version-card-title, .version-card-version, .version-card-pill')].every((part) => part.scrollWidth <= part.clientWidth))).toBe(true)
+    if (!process.env.E2E_SHOTS) return
+    await page.mouse.move(700, 400)
+    // Colors ease into a new theme: the capture waits for them to settle.
+    await page.waitForTimeout(400)
     await shot(page, name)
     await page.emulateMedia({ colorScheme: 'dark' })
+    await page.waitForTimeout(400)
     await shot(page, `${name}-escuro`)
     await page.emulateMedia({ colorScheme: 'light' })
   }
@@ -2915,7 +2929,7 @@ test('update settings show installed version without network access in developme
   await expect(pill).toHaveText('Verificando')
   await both('versao-verificando')
   await sendStatus({ state: 'available', currentVersion: '0.1.0', version: '0.2.0' })
-  await expect(title).toHaveText('Claudio0.1.0 → 0.2.0')
+  await expect(title).toHaveText('0.1.0 → 0.2.0')
   await expect(card.getByRole('button', { name: 'Baixar atualização', exact: true })).toHaveText('Baixar')
   await expect(card).toHaveAttribute('data-tone', 'new')
   expect(await painted('--update')).toBe(true)
