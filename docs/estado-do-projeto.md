@@ -121,7 +121,11 @@ Ficaram de fora modelos antigos ou pequenos (StarCoder2, Gemma 3, Nemotron 3 Nan
 
 **Atalhos de MCP, de onde vieram (não testados):** os de Chrome baixariam pacotes via `npx`; nomes e opções vêm de pesquisa, e `--autoConnect` do Chrome DevTools só tem fontes de terceiros. Os de Claude Code e Codex (`claude mcp serve` e `codex mcp-server`) vieram de fontes da comunidade, e os dois CLIs não estavam instalados aqui.
 
+**Verificado no Windows (máquina local, 2026-12-10, versão 1.4.3 mais a fase 1 das skills):** `npm run typecheck` sem erros. `npm test`: 498 de 501 passaram. Falharam um teste de submódulos (veja "Submódulos" abaixo) e dois do script de release, que passaram sozinhos, 25 de 25. `npm run test:e2e`: 53 passaram, inclusive o novo de skills, que lê uma skill de `~/.claude/skills`, mostra em Plugins, envia por `/revisar-pr 482` com o argumento no lugar, deixa o modelo simulado carregá-la sem pedir confirmação e a tira do menu ao ser desligada. Nenhum modelo real usou skills.
+
 ## Falhas intermitentes em aberto
+
+**Submódulos no Windows local (2026-12-10):** `keeps the parent and its other repositories working when a submodule is broken` (`tests/git.test.ts`) passou do limite de 15 s em 3 de 3 execuções nesta máquina, inclusive numa cópia do HEAD sem as skills. Na suíte completa, `reports submodules not downloaded yet, and can download them` também falhou uma vez, sem a mensagem ter sido conferida. A causa não foi investigada; a máquina estava com outros processos `git` rodando.
 
 **MCP:** em `MCP: a real server becomes available to any model, with approval`, a suíte completa no Linux falhou uma vez em `getByText('2 ferramentas')` no passo em que o app é reaberto e o servidor MCP salvo precisa reconectar (`tests/e2e/app.spec.ts:804`). Sozinho, o teste passou 3 de 3. A causa não foi investigada: pode ser corrida na reconexão sob carga ou o tempo de 20 s. Se aparecer em uso real, o sintoma seria o servidor não voltar depois de reabrir o app.
 

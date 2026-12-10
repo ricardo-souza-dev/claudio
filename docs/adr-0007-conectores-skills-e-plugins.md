@@ -1,6 +1,6 @@
 # ADR 0007: Conectores, skills e plugins
 
-Status: proposto (2026-12-10). Nada implementado. Escopo e ordem decididos em 2026-12-10 (seção seguinte).
+Status: proposto (2026-12-10). Escopo e ordem decididos em 2026-12-10 (seção seguinte). A fase 1, skills e menu `/`, foi implementada no mesmo dia (veja "Fase 1 implementada"). Conectores com login, ferramentas sob demanda e plugins ainda não existem.
 
 ## Decisões tomadas (2026-12-10)
 
@@ -8,6 +8,18 @@ Status: proposto (2026-12-10). Nada implementado. Escopo e ordem decididos em 20
 2. **Hooks de plugin ficam fora da primeira versão.** Voltam a ser avaliados depois do sandbox (item 5 de "O que falta") ou com uma confirmação por hook na instalação. Antes disso, contar quantos plugins publicados dependem de hooks.
 3. **Ordem.** O teste com modelos reais (item 1 de "O que falta") vem primeiro. Só as skills com o menu `/` andam ao mesmo tempo que ele, porque mexem pouco no Runner. Depois vêm os conectores com OAuth e os plugins. As ferramentas sob demanda só entram se a aba Atividade mostrar que as definições das ferramentas pesam.
 4. **O catálogo começa com Linear, Sentry e Notion.** São muito usados por devs, e a pesquisa indica que os três têm servidor MCP remoto com OAuth e plano grátis, o que permite testar o login sem custo. Isso precisa ser conferido junto com os endereços. Figma, Atlassian, Supabase, Vercel, Stripe e Slack entram depois, cada um conferido na documentação do fornecedor. O GitHub fica para depois, porque o Claudio já cobre CI, issues e PRs pelo `gh`.
+
+## Fase 1 implementada (2026-12-10)
+
+Skills e menu `/`, como na seção 1, com estas diferenças e acréscimos:
+
+- **Registro de atividade:** a entrada `skill` só é gravada quando a pessoa usa `/nome`. Quando o modelo carrega uma skill, a entrada `tool` de `use_skill` já registra o nome.
+- **Argumentos:** só `$ARGUMENTS` e `$ARGUMENTS[N]` são trocados. `$N` sozinho fica como está, porque trechos de shell nas instruções usam `$1`.
+- **Campos a mais do Claude Code:** `when_to_use` vai junto da descrição, e `user-invocable: false` tira a skill do menu `/`.
+- **A aba Plugins** já substitui "Ferramentas MCP". "Adicionar" oferece "Servidor MCP" (o JSON e os atalhos de antes) e "Nova skill", que cria o `SKILL.md` na pasta do Claudio e abre no editor do sistema. Os conectores da lista são os servidores MCP de hoje, ainda sem botão de ligar e desligar, catálogo ou login, que vêm na fase 2.
+- **Testes:** `CLAUDIO_HOME_DIR` troca a pasta pessoal, e o e2e a aponta para a pasta de dados do teste, para as skills de quem roda os testes não entrarem.
+- **Não verificado:** um modelo real escolhendo uma skill pela descrição, "Nova skill" e o botão de abrir no editor (o e2e não abre o editor do sistema), e as pastas no macOS e no Linux.
+- As telas desenhadas antes da implementação ficaram em `.preview/prototipos/claudio-plugins.html`, fora do Git.
 
 ## Contexto
 
