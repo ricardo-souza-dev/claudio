@@ -315,7 +315,7 @@ export class Runner {
           const left = indexed.length - listed.length
           deps.emit({ type: 'notice', threadId: thread.id, text: left > 0
             ? `Há skills demais para o índice: ${left} ficaram de fora nesta conversa, mas continuam no menu /.`
-            : 'Há skills demais para o índice: as descrições foram encurtadas nesta conversa.' })
+            : 'Há skills demais para o índice: só os nomes foram enviados aos modelos nesta conversa.' })
         }
       }
       thread.model = request.model

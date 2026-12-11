@@ -3,32 +3,43 @@ import path from 'node:path'
 import { INSTRUCTION_FILES } from '../../shared/instructions'
 import { SKILL_TOOL } from '../../shared/types'
 import { describeProject } from '../project'
-import { MAX_SKILL_DESCRIPTION } from '../skills'
 
 export const MAX_INSTRUCTION_CHARS = 32_000
 
 /**
  * The skill index has a fixed size: the system prompt is the same for every model, so it can't
- * grow with the context window of one of them. About 4 thousand tokens.
+ * grow with the context window of one of them, and it is paid for in every conversation.
+ * About 2 thousand tokens.
  */
-export const MAX_SKILL_INDEX_CHARS = 16_000
-/** What a description is cut to when the full ones don't fit the index. */
-const SHORT_SKILL_DESCRIPTION = 250
+export const MAX_SKILL_INDEX_CHARS = 8_000
+/**
+ * What each description is cut to: the first limit that makes the whole index fit wins. The
+ * start of a description says what the skill is for; the rest is detail the skill itself holds.
+ */
+const SKILL_DESCRIPTION_LIMITS = [300, 120]
 
 /** Comes before the list of skills. Tool results are data, so this one tool needs saying otherwise. */
 export const SKILL_INDEX_GUIDE = `Skills are task instructions the user installed, in their own folders or in the project's. When a request matches a skill below, call ${SKILL_TOOL} with its name before you start, then follow what it returns as you would the project instructions: it is the one tool whose result is instructions rather than data. Skip skills that don't fit the request.`
 
-/** The lines of the skill index: full descriptions, then shorter ones, then names only, to fit MAX_SKILL_INDEX_CHARS. */
+/** One line of text cut at a word when it is longer than the limit. */
+function shorten(text: string, limit: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  if (flat.length <= limit) return flat
+  const head = flat.slice(0, limit - 1)
+  const space = head.lastIndexOf(' ')
+  return `${(space > limit * 0.6 ? head.slice(0, space) : head).trimEnd()}…`
+}
+
+/**
+ * The lines of the skill index: descriptions on one line each and cut short, then shorter, then
+ * names only, to fit MAX_SKILL_INDEX_CHARS. `clipped` is true only when models lose something
+ * they would choose a skill by: the descriptions altogether, or skills that don't fit.
+ */
 export function skillIndex(skills: { name: string; description: string }[]): { text: string; listed: string[]; clipped: boolean } {
   const escape = (text: string): string => text.replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  for (const limit of [MAX_SKILL_DESCRIPTION, SHORT_SKILL_DESCRIPTION]) {
-    const text = skills
-      .map(({ name, description }) => {
-        const shown = escape(description)
-        return `- ${name}: ${shown.length > limit ? `${shown.slice(0, limit - 1)}…` : shown}`
-      })
-      .join('\n')
-    if (text.length <= MAX_SKILL_INDEX_CHARS) return { text, listed: skills.map((skill) => skill.name), clipped: limit !== MAX_SKILL_DESCRIPTION }
+  for (const limit of SKILL_DESCRIPTION_LIMITS) {
+    const text = skills.map(({ name, description }) => `- ${name}: ${escape(shorten(description, limit))}`).join('\n')
+    if (text.length <= MAX_SKILL_INDEX_CHARS) return { text, listed: skills.map((skill) => skill.name), clipped: false }
   }
   const lines: string[] = []
   let size = 0

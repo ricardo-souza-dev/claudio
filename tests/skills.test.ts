@@ -166,16 +166,26 @@ describe('the skill index', () => {
     expect((await buildSystemPrompt(workspace, '')).system).not.toContain('available_skills')
   })
 
+  it('puts each description on one line and cuts it at a word', () => {
+    const index = skillIndex([{ name: 'a', description: `Primeira linha.\n\n  Segunda   linha. ${'palavra '.repeat(80)}` }])
+    expect(index.text.split('\n')).toHaveLength(1)
+    expect(index.text).toContain('- a: Primeira linha. Segunda linha. palavra')
+    expect(index.text).toMatch(/palavra…$/)
+    expect(index.text.length).toBeLessThanOrEqual(310)
+    expect(index.clipped).toBe(false)
+  })
+
   it('shortens descriptions, then keeps only names, to stay within a fixed size', () => {
     const many = Array.from({ length: 40 }, (_, index) => ({ name: `skill-${index}`, description: 'd'.repeat(1000) }))
     const shortened = skillIndex(many)
-    expect(shortened.clipped).toBe(true)
+    expect(shortened.clipped).toBe(false)
     expect(shortened.listed).toHaveLength(40)
     expect(shortened.text.length).toBeLessThanOrEqual(MAX_SKILL_INDEX_CHARS)
-    expect(shortened.text).toContain(`- skill-0: ${'d'.repeat(249)}…`)
+    expect(shortened.text).toContain(`- skill-0: ${'d'.repeat(119)}…`)
 
     const huge = Array.from({ length: 3000 }, (_, index) => ({ name: `skill-${index}`, description: 'd' }))
     const names = skillIndex(huge)
+    expect(names.clipped).toBe(true)
     expect(names.text.length).toBeLessThanOrEqual(MAX_SKILL_INDEX_CHARS)
     expect(names.listed.length).toBeLessThan(3000)
     expect(names.text.split('\n')).toHaveLength(names.listed.length)
