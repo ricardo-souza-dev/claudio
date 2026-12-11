@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Crie e pesquise nomes para seu negócio com o Claudio.">
+  <meta name="theme-color" content="#0c0e12">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Gerador de marcas — Claudio</title><link rel="icon" href="../favicon.svg"><link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="./marcas.css"><script type="module" src="./marcas.js"></script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+  <header class="navigation wrap"><a class="brand" href="../"><svg width="26" height="30" viewBox="0 0 24 30" aria-hidden="true"><path d="M12 1v28" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="15" r="5.5" fill="currentColor"/></svg>claudio<span class="tag">prévia</span></a><nav aria-label="Principal"><a href="../">Voltar ao site ↗</a></nav></header>
+  <main class="wrap brands" id="conteudo">
+    <div class="intro"><p class="eyebrow"><span class="status-dot"></span> IDEIAS PARA O QUE VEM A SEGUIR</p><h1>Uma ideia.<br><span>Um nome seu.</span></h1><p>Descreva seu negócio, explore nomes com IA e consulte domínios antes de escolher.</p></div>
+    <div class="notice"><strong>Uma primeira triagem, não uma liberação de marca.</strong> Esta versão não consulta o INPI. Confira registros, nomes semelhantes e uso comercial antes de decidir.</div>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="form-title"><div class="section-top"><div><p class="eyebrow">01 / O PONTO DE PARTIDA</p><h2 id="form-title">Conte sobre a ideia</h2></div></div>
+        <form id="generator"><label for="brief">Seu negócio e suas preferências</label><textarea id="brief" required minlength="10" maxlength="1500" rows="5" placeholder="Ex.: plataforma de gestão para cafeterias independentes. Quero um nome curto e acolhedor."></textarea><p class="hint">Inclua público, personalidade e palavras que gostaria de explorar.</p>
+          <label for="key">Chave de API OpenAI</label><input id="key" type="password" autocomplete="off" required placeholder="sk-…"><p class="hint">Usada apenas nesta sessão e enviada ao servidor para chamar a OpenAI. O consumo é cobrado pela OpenAI.</p>
+          <button class="button primary action" id="generate" type="submit">Gerar nomes <span aria-hidden="true">↗</span></button><button class="button secondary action" id="stop" type="button" hidden>Parar pesquisa</button><p id="status" class="hint status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+      <section class="panel results" aria-labelledby="results-title"><div class="section-top"><div><p class="eyebrow">02 / EXPLORE AS POSSIBILIDADES</p><h2 id="results-title">Nomes da rodada</h2></div><span id="count" class="tag">0 nomes</span></div><p class="hint">O domínio é consultado nos registros oficiais. Indisponibilidade na consulta não significa que está livre.</p><div id="results" class="list"><div class="empty">Suas sugestões aparecem aqui depois da geração.</div></div></section>
+    </div>
+    <section class="panel saved" aria-labelledby="saved-title"><div class="section-top"><div><p class="eyebrow">03 / SUA SELEÇÃO</p><h2 id="saved-title">Nomes salvos</h2></div><span id="saved-count" class="tag">0 nomes</span></div><p class="hint">Salvos somente neste navegador. Consulte o INPI e reavalie o domínio antes de tomar uma decisão.</p><div id="saved" class="list"></div></section>
+  </main><footer class="wrap"><div class="footer-bottom"><span>Um projeto independente. Feito para quem constrói.</span><a href="../">Conheça o Claudio ↗</a></div></footer>
+</body></html>

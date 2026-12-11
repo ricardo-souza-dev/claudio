@@ -2,7 +2,7 @@
 
 ## O que existe agora
 
-- Site estático em `site/`, sem backend, com apresentação, perguntas frequentes e downloads consultados no GitHub Releases.
+- Site em `site/`, com apresentação, perguntas frequentes e downloads consultados no GitHub Releases. O gerador de marcas depende da função Vercel em `api/marcas.js`.
 - Instalador NSIS para **Windows x64**, por usuário, sem exigir Node.js instalado.
 - Atualizador com `electron-updater`. O app verifica 20 segundos depois de abrir e a cada seis horas. Também existe **Ajustes → Geral → Atualizações**.
 - **Cartão da versão** (`VersionCard` em `Updates.tsx`), no rodapé da barra lateral, numa linha só: o ícone do Claudio, a versão instalada e uma pílula com o estado. A pílula fica verde em "Em dia", laranja (`--update`) com versão nova (aí o cartão também ganha borda e brilho laranja, e o nome dá lugar a `1.4.0 → 1.5.0`), azul verificando e vermelha com erro. "Em dia" só aparece depois de uma consulta de verdade (`UpdateStatus.checkedAt`); antes disso, a pílula é "Verificar". Fora do instalador do Windows, diz "Modo dev". A pílula é o próximo passo: verificar de novo (o ponto vira o ícone de recarregar sob o mouse), "Baixar", um anel com o progresso do download ou "Reiniciar". O lado esquerdo abre os Ajustes já na aba Geral, onde ficam as novidades da versão.
@@ -31,7 +31,9 @@ O site consulta a API pública do GitHub, sem token. Se não existir release, n�
 
 ## Publicar o site na Vercel
 
-O `vercel.json` na raiz configura um build estático sem instalar as dependências do Electron.
+O `vercel.json` na raiz configura o site sem instalar as dependências do Electron. A página `/marcas/` usa a função Vercel `api/marcas.js` para consultar a OpenAI com a chave fornecida pela pessoa e verificar domínios por RDAP. A chave não é armazenada pelo código do servidor; os nomes salvos ficam no navegador. A consulta ao INPI é manual nesta versão e não há garantia de disponibilidade da marca.
+
+A interface abre com `npm run site:dev`, mas o Vite não executa a função `/api/marcas`: para testar geração e domínios é necessário executar o projeto com Vercel CLI (`vercel dev`) ou usar um deploy de prévia na Vercel. Hospedagem puramente estática, incluindo GitHub Pages, não executa essa função.
 
 1. Envie as alterações, incluindo `vercel.json`, para o GitHub.
 2. Na Vercel, escolha **Add New → Project** e importe `ricardo-souza-dev/claudio`.
