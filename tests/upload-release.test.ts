@@ -9,7 +9,9 @@ const powershells = process.platform === 'win32'
   ? ['powershell.exe', ...(spawnSync('pwsh', ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()']).status === 0 ? ['pwsh'] : [])]
   : []
 
-describe.skipIf(process.platform !== 'win32')('release upload', () => {
+// Up to two runs of the script per test, each allowed 30 s: beside the rest of the suite,
+// starting PowerShell alone passed the global 15 s.
+describe.skipIf(process.platform !== 'win32')('release upload', { timeout: 60_000 }, () => {
   for (const shell of powershells) {
     async function run(scenario: string) {
       const root = await mkdtemp(path.join(tmpdir(), 'claudio-upload-'))

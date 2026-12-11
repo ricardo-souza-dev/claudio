@@ -55,7 +55,10 @@ it('publishes only when started by hand with a destination, after the draft has 
 })
 
 // Exercise the real Windows PowerShell 5.1 parser and control flow, never GitHub or git pushes.
-describe.skipIf(process.platform !== 'win32')('Windows release script', () => {
+// Each test starts powershell.exe, which starts node for every git, npm and gh call. Alone that
+// takes a few seconds; beside the rest of the suite it passed the global 15 s. The limit covers
+// the 20 s the script itself may take.
+describe.skipIf(process.platform !== 'win32')('Windows release script', { timeout: 30_000 }, () => {
   let root: string
   let statePath: string
   let bin: string
