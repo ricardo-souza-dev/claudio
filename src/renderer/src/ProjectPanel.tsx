@@ -1347,15 +1347,7 @@ function GitTab({
         </Section>
       )}
 
-      {changed.length === 0 ? (
-        // Nothing left to list: a heading over an empty section is only noise. When all is staged the list above says it.
-        staged.length === 0 && (
-          <div className="git-clean" role="status">
-            <CheckCircle2 size={12} aria-hidden />
-            <span>Tudo em dia</span>
-          </div>
-        )
-      ) : (
+      {changed.length > 0 && (
       <Section title="Alterações" count={changed.length} actions={
           <span className="panel-section-actions panel-links">
             <DiscardAll files={changed} onAct={(action) => void act(action)} />

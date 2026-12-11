@@ -1606,7 +1606,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await openProject(app, page)
   const panel = page.getByRole('complementary', { name: /^Projeto/ })
   await expect(panel.getByLabel('Branch', { exact: true })).toHaveValue('principal')
-  await expect(panel.getByText('Tudo em dia', { exact: true })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: /^Alterações/ })).toHaveCount(0)
   // History, PRs, CI and issues wait folded in one row under the changes; each opens below it.
   const commitsItem = panel.getByRole('button', { name: 'Commits recentes' })
   await expect(commitsItem).toHaveAttribute('aria-expanded', 'false')
