@@ -9,7 +9,7 @@ export const COLUMNS: readonly Column[] = ['sidebar', 'panel', 'terminal']
 export const COLUMN_LIMITS: Record<Column, { min: number; max: number }> = {
   sidebar: { min: 160, max: 480 },
   panel: { min: 240, max: 640 },
-  terminal: { min: 240, max: 960 }
+  terminal: { min: 240, max: 1600 }
 }
 
 /** A column the person widened never leaves the conversation narrower than this. */
