@@ -3,7 +3,7 @@ import { _electron as electron, expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -62,15 +62,21 @@ try {
   delete env.ELECTRON_RUN_AS_NODE
   // No credential from the development environment may reach the disposable app.
   for (const key of Object.keys(env)) if (/(?:API_KEY|AUTH_TOKEN|SECRET|^GH_TOKEN$|^GITHUB_TOKEN$)/i.test(key)) delete env[key]
-  app = await electron.launch({ args: [path.resolve('out/main/index.js')], env })
+  // Launch the project folder, not out/main/index.js, so the version card reads package.json instead of Electron's version.
+  app = await electron.launch({ args: [path.resolve('.')], env })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1400, height: 820 })
   await expect(page.getByText('Próximos ajustes', { exact: true })).toBeVisible()
   await expect(page.getByText('Revise a autenticação e cubra os cenários de sessão expirada.', { exact: true })).toBeInViewport()
   await expect(page.getByText('As alterações estão no painel Git para você revisar antes do commit.', { exact: true })).toBeInViewport()
-  await expect(page.getByText('test: cobrir acesso sem sessão', { exact: true })).toBeVisible()
+  // The commit history starts folded in the Git panel; open it so the capture shows the project's history.
+  await page.getByRole('button', { name: 'Commits recentes' }).click()
+  await expect(page.locator('.commit-list')).toContainText('cobrir acesso sem sessão')
   await expect(page.getByText('Pessoa Exemplo', { exact: true }).first()).toBeVisible()
+  await expect(page.locator('.version-card-title')).toContainText(JSON.parse(await readFile('package.json', 'utf8')).version)
   await page.evaluate(async () => {
+    // A development run labels its update badge "Modo dev", which the installed app never shows.
+    document.querySelector('.version-card-pill')?.style.setProperty('visibility', 'hidden')
     await document.fonts.ready
     document.activeElement?.blur()
   })

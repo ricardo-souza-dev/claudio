@@ -159,7 +159,7 @@ Os testes usam um servidor local que simula os quatro protocolos, passando pelos
 
 - Só modelos de texto: geração de imagem, áudio e vídeo ainda não entram.
 - Desfazer cobre os arquivos que o agente gravou ou editou. O que um comando mudou (instalar pacotes, apagar arquivos) não volta: use o Git para isso.
-- Conversas muito longas ainda não são compactadas.
+- Conversas longas só são compactadas quando você pede, pelo medidor de contexto. Ainda não há compactação automática.
 - Imagens devolvidas por ferramentas MCP são omitidas, inclusive capturas de tela do navegador.
 - MCP remoto funciona com cabeçalhos fixos. OAuth ainda não é suportado.
 - Usa chaves de API, cobradas à parte das assinaturas como ChatGPT Plus ou Claude Max.
