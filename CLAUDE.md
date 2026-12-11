@@ -228,7 +228,7 @@ Em ordem de prioridade:
 1. **Testar a edição com mais modelos reais,** num projeto de verdade e com Anthropic, OpenAI e Gemini (o Nemotron 3 Ultra já editou um projeto mínimo). Vem primeiro porque pode invalidar partes do que já existe.
 2. **Desfazer alterações.** Pontos de restauração para reverter o que um modelo mudou, inclusive sem Git. Sem isso, ninguém deixa um agente editar sem supervisão.
 3. **Conversas longas.** A compactação manual existe (ADR 0002). Falta compactar sozinho por perfil, modelo barato para o resumo, compactar dentro de uma execução, desfazer uma compactação e validar a qualidade do resumo com modelo real. Um subagente de exploração só de leitura, num modelo mais barato, está proposto em `docs/adr-0003-subagentes.md` e espera o item 1. O que falta sobre cache e tokens está em `docs/desempenho-e-tokens.md`.
-4. **Chrome de primeira classe.** Validar os atalhos e avaliar uma extensão própria, com permissão por site. A prévia do app (ADR 0005) já cobre o servidor local do projeto.
+4. **Chrome de primeira classe.** Validar os atalhos e criar uma extensão própria, com permissão por site (`docs/extensao-chrome.md`). A prévia do app (ADR 0005) já cobre o servidor local do projeto.
 5. **Sandbox para comandos.** Hoje um comando aprovado roda com as permissões do usuário.
 6. **Distribuição, o que falta.** Assinar o app e validar macOS e Linux.
 7. **Uso pelo terminal.** Uma versão em linha de comando sobre o mesmo núcleo, porque é onde boa parte dos devs trabalha.

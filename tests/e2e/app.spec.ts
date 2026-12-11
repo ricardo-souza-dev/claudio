@@ -1607,7 +1607,6 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   const panel = page.getByRole('complementary', { name: /^Projeto/ })
   await expect(panel.getByLabel('Branch', { exact: true })).toHaveValue('principal')
   await expect(panel.getByText('Tudo em dia', { exact: true })).toBeVisible()
-  await expect(panel.getByText('Nenhuma alteração pendente nesta pasta.')).toBeVisible()
   // History, PRs, CI and issues wait folded in one row under the changes; each opens below it.
   const commitsItem = panel.getByRole('button', { name: 'Commits recentes' })
   await expect(commitsItem).toHaveAttribute('aria-expanded', 'false')
@@ -1708,7 +1707,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await panel.getByRole('button', { name: 'Preparar todas' }).click()
   await expect(panel.getByRole('heading', { name: 'Preparadas (1)' })).toBeVisible()
   await expect(panel.getByRole('heading', { name: 'Preparadas (1)' }).locator('.section-count')).toHaveText('1')
-  await expect(panel.getByText('Tudo preparado', { exact: true })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: /^Alterações/ })).toHaveCount(0)
   await expect(panel.getByRole('heading', { name: 'Preparadas (1)' })).toBeVisible()
 
   // A model reads what is staged and writes the message.

@@ -1347,30 +1347,28 @@ function GitTab({
         </Section>
       )}
 
-      <Section title="Alterações" count={changed.length} actions={
-          changed.length > 0 ? (
-            <span className="panel-section-actions panel-links">
-              <DiscardAll files={changed} onAct={(action) => void act(action)} />
-              <button className="panel-link" onClick={() => void act({ type: 'stage', paths: changed.map((file) => file.path) })}>Preparar todas</button>
-            </span>
-          ) : undefined
-        }>
-        {changed.length === 0 ? (
-          <div className="git-clean">
-            <CheckCircle2 size={18} aria-hidden />
-            <div>
-              <strong>{staged.length > 0 ? 'Tudo preparado' : 'Tudo em dia'}</strong>
-              <p>{staged.length > 0 ? 'Nenhuma alteração fora do commit.' : 'Nenhuma alteração pendente nesta pasta.'}</p>
-            </div>
+      {changed.length === 0 ? (
+        // Nothing left to list: a heading over an empty section is only noise. When all is staged the list above says it.
+        staged.length === 0 && (
+          <div className="git-clean" role="status">
+            <CheckCircle2 size={12} aria-hidden />
+            <span>Tudo em dia</span>
           </div>
-        ) : (
-          <ul className="git-files">
-            {changed.map((file) => (
-              <ChangeRow key={file.path} file={file} staged={false} onOpen={() => open(file, false)} onPreview={preview(file)} onAct={(action) => void act(action)} />
-            ))}
-          </ul>
-        )}
+        )
+      ) : (
+      <Section title="Alterações" count={changed.length} actions={
+          <span className="panel-section-actions panel-links">
+            <DiscardAll files={changed} onAct={(action) => void act(action)} />
+            <button className="panel-link" onClick={() => void act({ type: 'stage', paths: changed.map((file) => file.path) })}>Preparar todas</button>
+          </span>
+        }>
+        <ul className="git-files">
+          {changed.map((file) => (
+            <ChangeRow key={file.path} file={file} staged={false} onOpen={() => open(file, false)} onPreview={preview(file)} onAct={(action) => void act(action)} />
+          ))}
+        </ul>
       </Section>
+      )}
 
       <RepoExtras threadId={threadId} repo={repo} status={status} open={extra} onOpen={onExtra} onStatus={onStatus} onError={setProblem} />
 
