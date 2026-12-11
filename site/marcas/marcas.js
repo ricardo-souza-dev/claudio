@@ -6,6 +6,8 @@ try {
   if (Array.isArray(value.saved)) stored.saved = value.saved.filter(x => x && typeof x.name === 'string')
   if (Array.isArray(value.seen)) stored.seen = value.seen.filter(x => typeof x === 'string')
 } catch { /* Navegação privada ou armazenamento indisponível. */ }
+const TARGET = 200
+const MAX_ATTEMPTS = 8
 let rows = []
 let stopping = false
 let running = false
@@ -81,10 +83,22 @@ $('#generator').addEventListener('submit', async (event) => {
   $('#generate').disabled = true; $('#stop').hidden = false
   status.textContent = 'Criando sugestões com a OpenAI…'
   try {
-    const response = await request({ action: 'generate', key: $('#key').value, brief: $('#brief').value, exclude: stored.seen })
-    rows = Array.isArray(response.names) ? response.names : []
+    // Each request returns up to 40 names; repeat until the round reaches TARGET or the AI stops
+    // bringing new ones. Earlier names go in "exclude" so every batch is new.
+    rows = []
+    let attempts = 0
+    while (!stopping && rows.length < TARGET && attempts < MAX_ATTEMPTS) {
+      attempts++
+      const response = await request({ action: 'generate', key: $('#key').value, brief: $('#brief').value, exclude: [...stored.seen, ...rows.map(x => x.name)] })
+      const known = new Set(rows.map(x => x.name))
+      const batch = (Array.isArray(response.names) ? response.names : []).filter(x => !known.has(x.name))
+      if (!batch.length) break
+      rows.push(...batch.slice(0, TARGET - rows.length))
+      status.textContent = `Criando sugestões com a OpenAI: ${rows.length} de ${TARGET}.`
+      render()
+    }
     if (!rows.length) { status.textContent = 'A IA não trouxe nomes novos. Ajuste a descrição e tente novamente.'; return }
-    stored.seen = [...new Set([...stored.seen, ...rows.map(x => x.name)])].slice(-1000)
+    stored.seen = [...new Set([...stored.seen, ...rows.map(x => x.name)])].slice(-1500)
     persist(); render()
     status.textContent = `Consultando domínios: 0 de ${rows.length}.`
     let next = 0; let done = 0
@@ -101,7 +115,7 @@ $('#generator').addEventListener('submit', async (event) => {
         item.checking = false; done++; status.textContent = `Consultando domínios: ${done} de ${rows.length}.`; render()
       }
     }
-    await Promise.all(Array.from({ length: 3 }, worker))
+    await Promise.all(Array.from({ length: 5 }, worker))
     const free = rows.filter(isFree).length
     const unconfirmed = rows.filter(isUnconfirmed).length
     const missing = unconfirmed ? ` Não foi possível confirmar os domínios de ${unconfirmed} ${unconfirmed === 1 ? 'nome' : 'nomes'}.` : ''
