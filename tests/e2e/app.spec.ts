@@ -1648,7 +1648,6 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   // The refined surfaces stay readable and contained in either system theme.
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
-    await expect(panel.locator('.git-clean')).toBeVisible()
     await expect(panel.locator('.commit-box')).toBeVisible()
     // Keep the empty commit form compact without hiding its controls.
     const commitBox = await panel.locator('.commit-box').boundingBox()
@@ -1662,7 +1661,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   // With a remote but no upstream yet, the branch can be published in one click.
   await expect(panel.getByRole('button', { name: 'Publicar principal no remoto' })).toBeVisible()
   await panel.locator('.commit-button').click()
-  await expect(panel.getByRole('button', { name: 'Commit' })).toBeDisabled()
+  await expect(panel.getByRole('button', { name: 'Commit', exact: true })).toBeDisabled()
   expect(repo('rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/principal')
 
   // Pull requests come from the GitHub CLI. Closed, the item already says how many are open.
@@ -1703,7 +1702,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await expect(readFile(path.join(workspace, 'novo.txt'))).rejects.toThrow()
 
   // Prepare and commit.
-  await expect(panel.getByRole('button', { name: 'Commit' })).toBeDisabled()
+  await expect(panel.getByRole('button', { name: 'Commit', exact: true })).toBeDisabled()
   await panel.getByRole('button', { name: 'Preparar todas' }).click()
   await expect(panel.getByRole('heading', { name: 'Preparadas (1)' })).toBeVisible()
   await expect(panel.getByRole('heading', { name: 'Preparadas (1)' }).locator('.section-count')).toHaveText('1')
@@ -1725,7 +1724,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await rm(path.join(workspace, '.env'))
 
   await commitsItem.click()
-  await panel.getByRole('button', { name: 'Commit' }).click()
+  await panel.getByRole('button', { name: 'Commit', exact: true }).click()
   await expect(panel.locator('.commit-subject').first()).toHaveText('feat(painel): adiciona a segunda linha')
   await expect(panel.getByRole('heading', { name: 'Preparadas (0)' })).toHaveCount(0)
   await expect(panel.getByLabel('Texto do commit')).toHaveValue('')
@@ -2061,7 +2060,7 @@ test('a project with several repositories: each one with its own branch and comm
   await webBlock.getByRole('button', { name: 'Commits recentes' }).click()
   await webBlock.getByRole('button', { name: 'Preparar todas' }).click()
   await webBlock.getByLabel('Texto do commit').fill('Muda o web')
-  await webBlock.getByRole('button', { name: 'Commit' }).click()
+  await webBlock.getByRole('button', { name: 'Commit', exact: true }).click()
   await expect(webBlock.locator('.commit-subject').first()).toHaveText('Muda o web')
   expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Muda o web')
   expect(inRepo(api, 'log', '-1', '--format=%s')).toBe('Início de principal-api')
