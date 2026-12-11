@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -54,7 +54,8 @@ describe('copiar e colar', () => {
 
 describe('excluir', () => {
   it('only lets through what is inside the project, and not .git or the project itself', async () => {
-    expect(await resolveForDelete(root, 'a.txt')).toBe(path.join(root, 'a.txt'))
+    // The real path: on the CI runner the temporary folder is a short 8.3 name (RUNNER~1).
+    expect(await resolveForDelete(root, 'a.txt')).toBe(path.join(await realpath(root), 'a.txt'))
     await expect(resolveForDelete(root, '.git')).rejects.toThrow('.git')
     await expect(resolveForDelete(root, '.')).rejects.toThrow('pasta do projeto')
     await expect(resolveForDelete(root, 'nao-existe.txt')).rejects.toThrow('não existe')
