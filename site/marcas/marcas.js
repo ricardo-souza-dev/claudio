@@ -10,6 +10,11 @@ let rows = []
 let stopping = false
 let running = false
 const status = $('#status')
+// The round lists only names whose .com and .com.br were both confirmed free. Names still being
+// checked, taken or with a failed lookup stay out; the failed ones are counted in the status.
+const requiredFree = ['com', 'com.br']
+const isFree = item => requiredFree.every(tld => item.domains?.[tld] === 'livre')
+const isUnconfirmed = item => Boolean(item.domains) && !isFree(item) && !requiredFree.some(tld => item.domains[tld] === 'ocupado')
 const persist = () => {
   try { localStorage.setItem(storageKey, JSON.stringify(stored)) }
   catch { status.textContent = 'Não foi possível salvar neste navegador. Sua seleção pode ser perdida.' }
@@ -60,9 +65,10 @@ function renderRow(item, saved) {
 }
 function render() {
   const results = $('#results'); results.replaceChildren()
-  if (!rows.length) results.append(el('div', 'empty', 'Suas sugestões aparecem aqui depois da geração.'))
-  else rows.forEach(item => results.append(renderRow(item, false)))
-  $('#count').textContent = `${rows.length} ${rows.length === 1 ? 'nome' : 'nomes'}`
+  const free = rows.filter(isFree)
+  if (free.length) free.forEach(item => results.append(renderRow(item, false)))
+  else results.append(el('div', 'empty', !rows.length ? 'Suas sugestões aparecem aqui depois da geração.' : running ? 'Procurando nomes com .com e .com.br livres…' : 'Nenhum nome consultado tem .com e .com.br livres. Gere de novo para ver outras opções.'))
+  $('#count').textContent = `${free.length} ${free.length === 1 ? 'nome' : 'nomes'}`
   const saved = $('#saved'); saved.replaceChildren()
   if (!stored.saved.length) saved.append(el('div', 'empty', 'Nenhum nome salvo por enquanto.'))
   else stored.saved.forEach(item => saved.append(renderRow(item, true)))
@@ -80,6 +86,7 @@ $('#generator').addEventListener('submit', async (event) => {
     if (!rows.length) { status.textContent = 'A IA não trouxe nomes novos. Ajuste a descrição e tente novamente.'; return }
     stored.seen = [...new Set([...stored.seen, ...rows.map(x => x.name)])].slice(-1000)
     persist(); render()
+    status.textContent = `Consultando domínios: 0 de ${rows.length}.`
     let next = 0; let done = 0
     const worker = async () => {
       while (!stopping && next < rows.length) {
@@ -95,11 +102,16 @@ $('#generator').addEventListener('submit', async (event) => {
       }
     }
     await Promise.all(Array.from({ length: 3 }, worker))
-    status.textContent = stopping ? `Pesquisa interrompida. ${done} de ${rows.length} nomes consultados.` : 'Pesquisa concluída. Confira também o INPI antes de escolher.'
+    const free = rows.filter(isFree).length
+    const unconfirmed = rows.filter(isUnconfirmed).length
+    const missing = unconfirmed ? ` Não foi possível confirmar os domínios de ${unconfirmed} ${unconfirmed === 1 ? 'nome' : 'nomes'}.` : ''
+    status.textContent = stopping
+      ? `Pesquisa interrompida. ${done} de ${rows.length} nomes consultados, ${free} com .com e .com.br livres.${missing}`
+      : `Pesquisa concluída. ${free} de ${rows.length} nomes com .com e .com.br livres.${missing} Confira também o INPI antes de escolher.`
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : 'Não foi possível gerar nomes agora.'
   } finally {
-    running = false; $('#generate').disabled = false; $('#stop').hidden = true
+    running = false; $('#generate').disabled = false; $('#stop').hidden = true; render()
   }
 })
 $('#stop').addEventListener('click', () => { stopping = true; status.textContent = 'Parando após as consultas em andamento…' })
