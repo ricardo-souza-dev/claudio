@@ -1617,7 +1617,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await expect(panel.getByText('Primeiro commit', { exact: true })).toBeVisible()
   await expect(panel.locator('.section-count')).toHaveCount(0)
   await expect(panel.getByRole('button', { name: 'Gerar mensagem do commit com IA' })).toBeDisabled()
-  await expect(panel.locator('.commit-button')).toHaveAccessibleName('Fazer Push')
+  await expect(panel.locator('.commit-button')).toHaveAccessibleName('Sync Changes')
   await expect(panel.locator('.commit-button')).toBeEnabled()
   await expect(panel.locator('.commit-hash').first()).toHaveText(repo('rev-parse', '--short=7', 'HEAD'))
   // Secondary actions live in an accessible menu, not an extra toolbar row.
@@ -1663,7 +1663,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   // With a remote but no upstream yet, the branch can be published in one click.
   await expect(panel.getByRole('button', { name: 'Publicar principal no remoto' })).toBeVisible()
   await panel.locator('.commit-button').click()
-  await expect(panel.getByRole('button', { name: 'Fazer Commit' })).toBeDisabled()
+  await expect(panel.getByRole('button', { name: 'Commit' })).toBeDisabled()
   expect(repo('rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/principal')
 
   // Pull requests come from the GitHub CLI. Closed, the item already says how many are open.
@@ -1704,7 +1704,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await expect(readFile(path.join(workspace, 'novo.txt'))).rejects.toThrow()
 
   // Prepare and commit.
-  await expect(panel.getByRole('button', { name: 'Fazer Commit' })).toBeDisabled()
+  await expect(panel.getByRole('button', { name: 'Commit' })).toBeDisabled()
   await panel.getByRole('button', { name: 'Preparar todas' }).click()
   await expect(panel.getByRole('heading', { name: 'Preparadas (1)' })).toBeVisible()
   await expect(panel.getByRole('heading', { name: 'Preparadas (1)' }).locator('.section-count')).toHaveText('1')
@@ -1726,7 +1726,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await rm(path.join(workspace, '.env'))
 
   await commitsItem.click()
-  await panel.getByRole('button', { name: 'Fazer Commit' }).click()
+  await panel.getByRole('button', { name: 'Commit' }).click()
   await expect(panel.locator('.commit-subject').first()).toHaveText('feat(painel): adiciona a segunda linha')
   await expect(panel.getByRole('heading', { name: 'Preparadas (0)' })).toHaveCount(0)
   await expect(panel.getByLabel('Texto do commit')).toHaveValue('')
@@ -1735,7 +1735,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
 
   // The primary action becomes push, but never sends the commit automatically.
   const primaryAction = panel.locator('.commit-button')
-  await expect(primaryAction).toHaveAccessibleName('Fazer Push')
+  await expect(primaryAction).toHaveAccessibleName('Sync Changes')
   await expect(primaryAction).toBeEnabled()
   await expect(primaryAction.locator('kbd')).toHaveText('Ctrl ↵')
   const alignment = await primaryAction.evaluate((button) => {
@@ -1751,17 +1751,17 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await panel.getByRole('button', { name: 'Atualizar painel' }).click()
   await panel.locator('.git-file', { hasText: 'outro.txt' }).hover()
   await expect(panel.getByRole('button', { name: 'Preparar outro.txt', exact: true })).toBeVisible()
-  await expect(primaryAction).toHaveAccessibleName('Fazer Push')
+  await expect(primaryAction).toHaveAccessibleName('Sync Changes')
   await panel.getByRole('button', { name: 'Preparar outro.txt', exact: true }).click()
-  await expect(primaryAction).toHaveAccessibleName('Fazer Commit')
+  await expect(primaryAction).toHaveAccessibleName('Commit')
   await expect(primaryAction).toBeDisabled()
   await panel.locator('.git-file', { hasText: 'outro.txt' }).hover()
   await panel.getByRole('button', { name: 'Tirar outro.txt do commit', exact: true }).click()
-  await expect(primaryAction).toHaveAccessibleName('Fazer Push')
+  await expect(primaryAction).toHaveAccessibleName('Sync Changes')
   await rm(path.join(workspace, 'outro.txt'))
 
   await panel.getByLabel('Texto do commit').press('Control+Enter')
-  await expect(primaryAction).toHaveAccessibleName('Fazer Commit')
+  await expect(primaryAction).toHaveAccessibleName('Commit')
   await expect(primaryAction).toBeDisabled()
   expect(repo('rev-parse', '@{upstream}')).toBe(repo('rev-parse', 'HEAD'))
 
@@ -1776,7 +1776,7 @@ test('project panel: changes, diff, commit, branches, pull requests and files', 
   await expect(panel.getByLabel('Branch', { exact: true })).toHaveValue('recurso/painel')
   expect(repo('branch', '--show-current')).toBe('recurso/painel')
   await expect(panel.getByText('Só local')).toBeVisible()
-  await expect(primaryAction).toHaveAccessibleName('Fazer Push')
+  await expect(primaryAction).toHaveAccessibleName('Sync Changes')
   await primaryAction.click()
   await expect(panel.getByText('Só local')).toHaveCount(0)
   expect(repo('rev-parse', '--abbrev-ref', '@{upstream}')).toBe('origin/recurso/painel')
@@ -1928,7 +1928,7 @@ test('GitHub: a CI failure goes to the agent, a review is drafted by both and pu
   await expect(runs.locator('.ci-run.failure')).toContainText('CI')
   await expect(runs.locator('.ci-run.failure')).toContainText('commit anterior')
   await expect(runs.locator('.ci-run.pending')).toContainText('Deploy')
-  await runs.getByRole('button', { name: 'Consertar com o agente' }).click()
+  await runs.getByRole('button', { name: 'Fix Magic IA' }).click()
   // The log waits in the box: the person reads it before anything goes.
   await expect(box).toHaveValue(/^A CI falhou: CI na branch principal \(commit abc1234, https:\/\/github\.com\/a\/b\/actions\/runs\/901\)\./)
   await expect(box).toHaveValue(/== test › Run npm test\nRun npm test\nnpm test\nFAIL tests\/soma\.test\.ts\n  expected 4, received 5\nerror: Process completed with exit code 1\./)
@@ -2062,7 +2062,7 @@ test('a project with several repositories: each one with its own branch and comm
   await webBlock.getByRole('button', { name: 'Commits recentes' }).click()
   await webBlock.getByRole('button', { name: 'Preparar todas' }).click()
   await webBlock.getByLabel('Texto do commit').fill('Muda o web')
-  await webBlock.getByRole('button', { name: 'Fazer Commit' }).click()
+  await webBlock.getByRole('button', { name: 'Commit' }).click()
   await expect(webBlock.locator('.commit-subject').first()).toHaveText('Muda o web')
   expect(inRepo(web, 'log', '-1', '--format=%s')).toBe('Muda o web')
   expect(inRepo(api, 'log', '-1', '--format=%s')).toBe('Início de principal-api')

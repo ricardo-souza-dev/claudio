@@ -16,6 +16,16 @@ export interface ChangesForMessage {
   recent: string[]
 }
 
+export interface ChangesForPr {
+  base: string
+  commits: string[]
+  stat: string
+  diff: string
+  /** Changed files whose contents aren't sent, because they usually hold secrets. */
+  omitted: string[]
+}
+
+const PR_COMMITS = 50
 const RECENT_SUBJECTS = 10
 const NEW_FILES_SHOWN = 10
 const NEW_FILE_CHARS = 8000
@@ -459,6 +469,31 @@ export class GitService {
    * What a model reads to write the commit message: what is staged, or everything when
    * nothing is. Files that usually hold secrets are named but their contents never leave.
    */
+  /** The remote branch a PR from this one would target: the remote's default, else main or master. */
+  private async prBase(): Promise<string> {
+    const head = (await this.git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).catch(() => '')).trim()
+    if (head) return head
+    for (const candidate of ['origin/main', 'origin/master']) {
+      if ((await this.git(['rev-parse', '--verify', '--quiet', candidate]).catch(() => '')).trim()) return candidate
+    }
+    throw new Error('Não encontrei a branch principal do remoto para comparar.')
+  }
+
+  /** What a model reads to write a PR: the commits and the diff of this branch against the remote's default. */
+  async changesForPr(): Promise<ChangesForPr> {
+    const base = await this.prBase()
+    const names = (await this.git(['diff', '--name-only', '-z', `${base}...HEAD`])).split('\0').filter(Boolean)
+    if (names.length === 0) throw new Error(`Esta branch não tem diferenças em relação a ${base}.`)
+    const omitted = names.filter(isSensitivePath)
+    const pathspec = ['--', '.', ...omitted.map((file) => `:(exclude,literal)${file}`)]
+    const [stat, diff, log] = await Promise.all([
+      this.git(['diff', '--no-color', '--stat', `${base}...HEAD`, ...pathspec]),
+      this.git(['diff', '--no-color', `${base}...HEAD`, ...pathspec]),
+      this.git(['log', `-n${PR_COMMITS}`, '--format=%s', `${base}..HEAD`]).catch(() => '')
+    ])
+    return { base, commits: log.split('\n').filter(Boolean), stat: stat.trim(), diff: diff.trim(), omitted }
+  }
+
   async changesForMessage(): Promise<ChangesForMessage> {
     const names = async (args: string[]): Promise<string[]> => (await this.git(args)).split('\0').filter(Boolean)
     const stagedNames = await names(['diff', '--cached', '--name-only', '-z'])

@@ -948,7 +948,7 @@ function DivergedCard({ status, repo, busy, locked, onRun, onAskAgent }: SyncPro
       </div>
       {onAskAgent && (
         <button
-          className="button diverge-agent"
+          className="button primary diverge-agent"
           disabled={busy || locked}
           title="Deixa o pedido na caixa de mensagem para você revisar e enviar"
           onClick={() => onAskAgent(divergedRequest(repo, upstream, status.behind, status.ahead))}
@@ -1109,6 +1109,40 @@ function GitTab({
   const [newBranch, setNewBranch] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
 
+  // Up to date, on a branch that is not the main one, and without a PR yet: a PR is the next step.
+  const prReady =
+    status.hasRemote && !!status.upstream && !!status.branch && !/^(?:main|master)$/.test(status.branch) && status.ahead === 0 && status.behind === 0 && status.files.length === 0 && !status.reapply
+  const [prFree, setPrFree] = useState(false)
+  const [creatingPr, setCreatingPr] = useState(false)
+  useEffect(() => {
+    setPrFree(false)
+    if (!prReady) return
+    let live = true
+    void api.project
+      .prs(threadId, repo)
+      .then((listing) => live && setPrFree(listing.available && !listing.error && !listing.prs.some((pr) => pr.branch === status.branch)))
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [prReady, threadId, repo, status.branch, status.commits[0]?.hash])
+
+  const createMagicPr = async (): Promise<void> => {
+    if (!commitModel) return
+    setCreatingPr(true)
+    setProblem(null)
+    try {
+      const url = await api.project.magicPr(threadId, repo, commitModel.ref)
+      setPrFree(false)
+      onStatus(await api.project.git(threadId, repo))
+      if (/^https?:\/\//.test(url)) void api.system.openExternal(url)
+    } catch (error) {
+      setProblem(remoteErrorMessage(error))
+    } finally {
+      setCreatingPr(false)
+    }
+  }
+
   const generateMessage = async (): Promise<void> => {
     if (!commitModel) return
     setGenerating(true)
@@ -1227,7 +1261,7 @@ function GitTab({
         />
       )}
 
-      {busy && <p className="panel-empty">{BUSY_LABELS[busy] ?? `Executando ${busy}…`}</p>}
+
       {problem && !(withSync && status.upstream && status.ahead > 0 && status.behind > 0 && /divergiram/.test(problem)) && <ProblemNote message={problem} />}
       {withSync && (
         <SyncArea
@@ -1281,15 +1315,27 @@ function GitTab({
         <button
           className={`button primary commit-button${!pushPending && staged.length === 0 ? ' idle' : ''}`}
           title={!pushPending && staged.length === 0 ? (changed.length > 0 ? 'Prepare as alterações para o commit' : 'Nada para o commit') : undefined}
-          aria-label={pushPending ? 'Fazer Push' : 'Fazer Commit'}
+          aria-label={pushPending ? 'Sync Changes' : 'Commit'}
           disabled={busy !== null || (!pushPending && (staged.length === 0 || !message.trim()))}
           onClick={() => pushPending ? void act({ type: 'push' }) : void act({ type: 'commit', message }, () => setMessage(''))}
         >
-          {busy === 'commit' || busy === 'push' ? <Loader2 size={14} className="spin" aria-hidden /> : pushPending ? <ArrowUp size={14} aria-hidden /> : <Check size={14} aria-hidden />}
-          <span>{busy === 'commit' ? 'Criando commit…' : busy === 'push' ? 'Enviando…' : pushPending ? 'Fazer Push' : 'Fazer Commit'}</span>
+          {busy === 'commit' || busy === 'push' ? <Loader2 size={14} className="spin" aria-hidden /> : pushPending ? <RefreshCw size={14} aria-hidden /> : <Check size={14} aria-hidden />}
+          <span>{busy === 'commit' ? 'Criando commit…' : busy === 'push' ? 'Enviando…' : pushPending ? 'Sync Changes' : 'Commit'}</span>
           <kbd aria-hidden>Ctrl ↵</kbd>
         </button>
       </div>
+
+      {prFree && (
+        <button
+          className="button primary magic-pr"
+          disabled={busy !== null || creatingPr || !commitModel}
+          title={commitModel ? `Um modelo (${commitModel.label}) escreve o título e a descrição a partir dos commits e abre o PR no GitHub` : 'Conecte um modelo para criar o PR'}
+          onClick={() => void createMagicPr()}
+        >
+          {creatingPr ? <Loader2 size={13} className="spin" aria-hidden /> : <Sparkles size={13} aria-hidden />}
+          <span>{creatingPr ? 'Criando PR…' : 'Criar PR Magic IA'}</span>
+        </button>
+      )}
 
       {staged.length > 0 && (
         <Section title="Preparadas" count={staged.length} actions={<button className="panel-link" onClick={() => void act({ type: 'unstage', paths: staged.map((file) => file.path) })}>Tirar todas</button>}>
@@ -1327,6 +1373,15 @@ function GitTab({
       </Section>
 
       <RepoExtras threadId={threadId} repo={repo} status={status} open={extra} onOpen={onExtra} onStatus={onStatus} onError={setProblem} />
+
+      {busy && (
+        <div className="git-busy-dock">
+          <div className="git-busy" role="status">
+            <Loader2 size={13} className="spin" aria-hidden />
+            <span>{BUSY_LABELS[busy] ?? `Executando ${busy}…`}</span>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

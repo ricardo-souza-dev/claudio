@@ -65,6 +65,7 @@ const api: UniApi = {
     createPr: call('project.createPr'),
     checkoutPr: call('project.checkoutPr'),
     commitMessage: call('project.commitMessage'),
+    magicPr: call('project.magicPr'),
     files: call('project.files'),
     checkSuggestions: call('project.checkSuggestions'),
     directory: call('project.directory'),

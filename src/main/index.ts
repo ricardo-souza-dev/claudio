@@ -8,6 +8,7 @@ import { changesFrom, revertChanges, RestoreStore } from './restore'
 import { Runner } from './agent/runner'
 import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
+import { generatePrDraft } from './pr-draft'
 import { openProjectFile } from './file-open'
 import { openPage, openPrototype, registerPreviewScheme } from './prototype-window'
 import { listPrototypes } from './prototypes'
@@ -530,6 +531,13 @@ async function start(): Promise<void> {
     const changes = await (await gitFor(threadId, repo)).changesForMessage()
     const { adapter, info } = await models.resolve(ref)
     return generateCommitMessage(adapter, info, changes)
+  })
+  // A model writes the title and description from the branch, and the PR is opened: the whole path in one click.
+  handle('project.magicPr', async (threadId: string, repo: string, ref: ModelRef) => {
+    const git = await gitFor(threadId, repo)
+    const changes = await git.changesForPr()
+    const { adapter, info } = await models.resolve(ref)
+    return git.createPullRequest(await generatePrDraft(adapter, info, changes))
   })
   handle('project.directory', async (threadId: string, directory: string) => (await gitFor(threadId)).listDirectory(directory))
   handle('project.files', async (threadId: string) => (await gitFor(threadId)).searchFiles())

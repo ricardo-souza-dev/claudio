@@ -793,6 +793,8 @@ export interface UniApi {
     checkoutPr(threadId: string, repo: string, number: number): Promise<GitStatus>
     /** Has a model read the changes and write the commit message. */
     commitMessage(threadId: string, repo: string, model: ModelRef): Promise<string>
+    /** Has a model write the title and description from the branch's commits, and opens the PR. Returns its URL. */
+    magicPr(threadId: string, repo: string, model: ModelRef): Promise<string>
     files(threadId: string): Promise<string[]>
     /** Commands that look like a project check (typecheck, lint, tests), from the project's own files. */
     checkSuggestions(threadId: string): Promise<string[]>

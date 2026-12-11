@@ -308,7 +308,7 @@ export function ReviewDialog({ threadId, repo, number, onClose }: { threadId: st
               </div>
               <span className="review-count">{drafts.length === 0 ? 'nenhum comentário pendente' : drafts.length === 1 ? '1 comentário pendente' : `${drafts.length} comentários pendentes`}</span>
               {askAgent && (
-                <button className="button" title="Põe um pedido de revisão na caixa de mensagem: o agente deixa comentários como rascunho" onClick={() => { askAgent(reviewRequest(number, review.title, repo)); onClose() }}>
+                <button className="button primary" title="Põe um pedido de revisão na caixa de mensagem: o agente deixa comentários como rascunho" onClick={() => { askAgent(reviewRequest(number, review.title, repo)); onClose() }}>
                   <Sparkles size={13} aria-hidden /> Revisar com o agente
                 </button>
               )}

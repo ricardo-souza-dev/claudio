@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleDot, ExternalLink, Hammer, Loader2, MinusCircle, RefreshCw, Wrench, XCircle } from 'lucide-react'
+import { CheckCircle2, CircleDot, ExternalLink, Hammer, Loader2, MinusCircle, RefreshCw, Sparkles, XCircle } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { issueBranchName, type CheckState, type CiListing, type IssueListing } from '../../shared/github'
 import type { GitStatus } from '../../shared/types'
@@ -122,9 +122,9 @@ export function CiRuns({ threadId, repo, listing, onReload, onError }: { threadI
                   <ExternalLink size={11} aria-hidden className="pr-external" />
                 </button>
                 {run.state === 'failure' && askAgent && (
-                  <button className="ci-fix" disabled={fixing !== null} title="Põe o log das etapas que falharam na caixa de mensagem, para você enviar" onClick={() => void fix(run.id)}>
-                    {fixing === run.id ? <Loader2 size={12} className="spin" aria-hidden /> : <Wrench size={12} aria-hidden />}
-                    Consertar com o agente
+                  <button className="button primary ci-fix" disabled={fixing !== null} title="Põe o log das etapas que falharam na caixa de mensagem, para você enviar" onClick={() => void fix(run.id)}>
+                    {fixing === run.id ? <Loader2 size={12} className="spin" aria-hidden /> : <Sparkles size={12} aria-hidden />}
+                    Fix Magic IA
                   </button>
                 )}
               </li>

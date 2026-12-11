@@ -948,19 +948,23 @@ button:disabled {
   font-size: 12px;
   border-radius: 8px;
 }
+.magic-pr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
 .diverge-agent {
   justify-content: center;
   gap: 6px;
   padding: 5px 10px;
   font-size: 12px;
   border-radius: 8px;
-  border-style: dashed;
-  background: transparent;
-  color: var(--ink-2);
-}
-.diverge-agent:hover:not(:disabled) {
-  color: var(--thread);
-  border-color: var(--thread);
 }
 .diverge-help {
   margin: 0;
@@ -1084,7 +1088,44 @@ button:disabled {
 }
 
 .git-workspace {
+  position: relative;
   min-width: 0;
+}
+/* What a running action says floats over the top edge of the panel: nothing below it moves. */
+/* Zero height and sticky: it stays at the bottom of what is on screen, whatever the panel's length. */
+.git-busy-dock {
+  position: sticky;
+  bottom: 14px;
+  z-index: 5;
+  height: 0;
+  pointer-events: none;
+}
+.git-busy {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 16px);
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--thread) 45%, var(--rule-strong));
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.git-busy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-busy > svg {
+  flex: none;
+  color: var(--thread);
 }
 .git-workspace > .panel-section {
   margin-top: 6px;
@@ -1138,7 +1179,18 @@ button:disabled {
   color: var(--thread);
 }
 .repo-extra-body {
+  position: relative;
   margin-top: 4px;
+}
+/* With nothing to say, the head is just its refresh button: it sits in the corner instead of taking a row. */
+.repo-extra-body:has(> .repo-extra-head > .repo-extra-note:empty) {
+  padding-right: 24px;
+}
+.repo-extra-head:has(> .repo-extra-note:empty) {
+  position: absolute;
+  top: 3px;
+  right: 0;
+  min-height: 0;
 }
 .repo-extra-head {
   display: flex;
@@ -1657,15 +1709,15 @@ button:disabled {
 }
 .ci-run {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  gap: 6px;
   border-radius: 4px;
 }
 .ci-run:hover {
   background: var(--bg-hover);
 }
 .ci-run > .pr-open {
-  flex: 1 1 100%;
+  flex: 1 1 auto;
 }
 .ci-run:hover .pr-external,
 .ci-run:focus-within .pr-external {
@@ -1674,18 +1726,12 @@ button:disabled {
 .ci-fix {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 5px;
-  margin: 0 0 5px 23px;
+  margin: 0 4px 0 0;
   padding: 2px 8px;
-  border: 1px solid var(--rule-strong);
   border-radius: 5px;
-  background: var(--bg-raised);
   font-size: 12px;
-  color: var(--ink);
-}
-.ci-fix:not(:disabled):hover {
-  border-color: var(--thread);
-  color: var(--thread);
 }
 .issue {
   list-style: none;
