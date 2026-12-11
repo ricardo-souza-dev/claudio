@@ -10,6 +10,7 @@ import { AttachmentStore } from './attachments'
 import { generateCommitMessage } from './commit-message'
 import { generatePrDraft } from './pr-draft'
 import { openProjectFile } from './file-open'
+import { copyEntries, renameEntry, resolveForDelete } from './file-ops'
 import { openPage, openPrototype, registerPreviewScheme } from './prototype-window'
 import { listPrototypes } from './prototypes'
 import { implementRequest } from '../shared/prototypes'
@@ -175,10 +176,10 @@ async function start(): Promise<void> {
 
   const terminals = new TerminalService(emit)
   handle('terminal.list', () => terminals.list())
-  handle('terminal.create', async (threadId: string, scriptPath?: string) => {
+  handle('terminal.create', async (threadId: string, scriptPath?: string, directory?: string) => {
     const thread = await threads.get(threadId)
     if (!thread?.workspace) throw new Error('Escolha um projeto antes de abrir um terminal.')
-    const terminal = await terminals.create(threadId, thread.workspace, scriptPath)
+    const terminal = await terminals.create(threadId, thread.workspace, scriptPath, directory)
     const current = await threads.get(threadId)
     if (current?.workspace !== terminal.workspace) {
       terminals.close(terminal.id)
@@ -552,6 +553,19 @@ async function start(): Promise<void> {
     const resolved = await resolveInside(await workspaceOf(threadId), file)
     await openProjectFile(resolved, mode, { icon: ICON, background: palette().background })
   })
+  // The file tree's own edits. An agent working in the same folder would lose or overwrite files under them.
+  const editFiles = async <T>(threadId: string, work: (root: string) => Promise<T>): Promise<T> => {
+    if (runner.isRunning(threadId)) throw new Error('Espere o agente terminar, ou interrompa a execução, antes de renomear, copiar ou excluir arquivos.')
+    return work(await workspaceOf(threadId))
+  }
+  handle('project.renameEntry', (threadId: string, file: string, name: string) => editFiles(threadId, (root) => renameEntry(root, file, name)))
+  handle('project.copyEntries', (threadId: string, files: string[], directory: string) => editFiles(threadId, (root) => copyEntries(root, files, directory)))
+  // To the trash, so it can be taken back: nothing here deletes for good.
+  handle('project.trashEntry', (threadId: string, file: string) =>
+    editFiles(threadId, async (root) => {
+      await shell.trashItem(await resolveForDelete(root, file))
+    })
+  )
   handle('project.prototypes', async (threadId: string) => listPrototypes(await workspaceOf(threadId)))
   handle('project.openPrototype', async (threadId: string, file: string) => {
     if (typeof file !== 'string') throw new Error('Pedido inválido.')

@@ -663,35 +663,90 @@ button:disabled {
 }
 .pull-all-note {
   margin-bottom: 8px;
-  padding: 6px 4px 6px 10px;
+  padding: 6px 6px 6px 10px;
   border: 1px solid var(--rule);
-  border-radius: 6px;
-  font-size: 12.5px;
+  border-radius: 10px;
+  background: var(--bg-raised);
+  font-size: 12px;
   color: var(--ink-2);
-}
-.pull-all-note.failed {
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--rule));
 }
 .pull-all-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
 }
-.pull-all-head p {
+/* The totals, one chip each, colored only where something needs a look. */
+.pull-all-stats {
+  display: flex;
   flex: 1;
-  margin: 3px 0 0;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.pull-all-note ul {
-  margin: 4px 0 2px;
-  padding: 0 6px 0 14px;
+.pull-all-stats li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.pull-all-stats li > svg {
+  flex: none;
+}
+.pull-all-stats li.ok > svg {
+  color: var(--ok);
+}
+.pull-all-stats li.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.pull-all-stats li.bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+/* What needs a look: an icon, the repository in bold, the reason under it. Icons share one column. */
+.pull-all-problems {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 2px;
+  padding: 8px 2px 0 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
   overflow-wrap: anywhere;
 }
-.pull-all-note li + li {
-  margin-top: 3px;
+.pull-all-problems li {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  column-gap: 8px;
+  align-items: start;
 }
-.pull-all-note strong {
+.pull-all-problems li > svg {
+  margin-top: 2px;
+}
+.pull-all-problems li.warn > svg {
+  color: var(--warn);
+}
+.pull-all-problems li.bad > svg {
+  color: var(--danger);
+}
+.pull-all-problems li > div {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.pull-all-problems strong {
   font-weight: 600;
   color: var(--ink);
+}
+.pull-all-problems span {
+  line-height: 1.45;
+  color: var(--ink-3);
 }
 /* Light at rest, like a row of the list; the border shows while typing. */
 .repo-filter {
@@ -1229,6 +1284,102 @@ button:disabled {
   border-radius: 6px;
   background: var(--bg-raised);
   box-shadow: 0 6px 20px #0003;
+}
+/* Opened where the click was, over everything: the panel can scroll or clip. */
+.git-menu-items.file-menu {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  min-width: 232px;
+  top: auto;
+  right: auto;
+  padding: 6px;
+  border-color: color-mix(in srgb, var(--rule-strong) 80%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.03) inset;
+}
+/* An icon column, then the label: every row starts on the same line. */
+.git-menu-items.file-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.git-menu-items.file-menu > button > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.git-menu-items.file-menu > button:hover:not(:disabled),
+.git-menu-items.file-menu > button:focus-visible {
+  background: var(--thread-soft);
+  outline: none;
+}
+.git-menu-items.file-menu > button:hover:not(:disabled) > svg,
+.git-menu-items.file-menu > button:focus-visible > svg {
+  color: var(--thread);
+}
+.git-menu-items.file-menu > button.file-menu-danger:hover:not(:disabled),
+.git-menu-items.file-menu > button.file-menu-danger:focus-visible {
+  background: var(--danger-soft);
+}
+.git-menu-items.file-menu > button.file-menu-danger > svg {
+  color: var(--danger);
+}
+.git-menu-items.file-menu > [role='separator'] {
+  margin: 5px 6px;
+}
+.git-menu-items.file-menu > .file-menu-title,
+.git-menu-items.file-menu > .file-menu-note {
+  margin-left: 10px;
+  margin-right: 10px;
+}
+.file-menu-title {
+  margin: 2px 8px 4px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.file-menu-note {
+  max-width: 240px;
+  margin: 4px 8px 2px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.git-menu-items > button.file-menu-danger {
+  color: var(--danger);
+}
+/* The name being edited sits in the row, where the label was. */
+.tree-renaming {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding-right: 6px;
+}
+.tree-rename {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--thread);
+  border-radius: 4px;
+  background: var(--bg);
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--thread-soft);
+}
+.file-menu-detail {
+  margin-left: 6px;
+  font: 400 11px var(--mono);
+  color: var(--ink-3);
 }
 .git-menu-items > button {
   display: block;

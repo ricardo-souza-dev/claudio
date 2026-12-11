@@ -256,6 +256,43 @@ describe('branches', () => {
   })
 })
 
+describe('ignorar arquivo', () => {
+  beforeEach(commitBase)
+
+  it('ignores a new file, or its folder, anchored to the root', async () => {
+    await mkdir(path.join(root, 'saida'), { recursive: true })
+    await writeFile(path.join(root, 'saida', 'log.txt'), 'x\n')
+    await writeFile(path.join(root, 'solto.txt'), 'x\n')
+    await service.act({ type: 'ignore', path: 'solto.txt', scope: 'file' })
+    await service.act({ type: 'ignore', path: 'saida/log.txt', scope: 'folder' })
+    expect(await readFile(path.join(root, '.gitignore'), 'utf8')).toBe('/solto.txt\n/saida/\n')
+    expect((await service.status()).files.map((file) => file.path)).toEqual(['.gitignore'])
+    await writeFile(path.join(root, 'outro.txt'), 'x\n')
+    await expect(service.act({ type: 'ignore', path: 'outro.txt', scope: 'folder' })).rejects.toThrow('raiz do repositório')
+  })
+
+  it('stops tracking what Git already tracked, and keeps the file on disk', async () => {
+    await service.act({ type: 'ignore', path: 'README.md', scope: 'file' }).catch(() => undefined)
+    await writeFile(path.join(root, 'README.md'), 'mudou\n')
+    await service.act({ type: 'ignore', path: 'README.md', scope: 'file' })
+    const files = (await service.status()).files
+    expect(files.find((file) => file.path === 'README.md')?.index).toBe('D')
+    expect(await readFile(path.join(root, 'README.md'), 'utf8')).toBe('mudou\n')
+    expect(await readFile(path.join(root, '.gitignore'), 'utf8')).toBe('/README.md\n')
+  })
+
+  it('ignores a folder that is clean and tracked, from the file tree', async () => {
+    await mkdir(path.join(root, 'dist'), { recursive: true })
+    await writeFile(path.join(root, 'dist', 'a.js'), 'a\n')
+    git('add', 'dist')
+    git('commit', '-q', '-m', 'dist')
+    await service.act({ type: 'ignore', path: 'dist', scope: 'file' })
+    expect(await readFile(path.join(root, '.gitignore'), 'utf8')).toBe('/dist/\n')
+    expect((await service.status()).files.filter((file) => file.index === 'D').map((file) => file.path)).toEqual(['dist/a.js'])
+    expect(await readFile(path.join(root, 'dist', 'a.js'), 'utf8')).toBe('a\n')
+    await expect(service.act({ type: 'ignore', path: '../fora', scope: 'file' })).rejects.toThrow('terminal')
+  })
+})
 describe('remoto', () => {
   beforeEach(commitBase)
 

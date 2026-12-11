@@ -780,6 +780,10 @@ export function App() {
         const session = await api.terminal.create(thread.id, path)
         if (activeThreadId.current === session.threadId) setTerminalOpen(true)
       }}
+        onOpenTerminal={async (directory) => {
+          const session = await api.terminal.create(thread.id, undefined, directory || undefined)
+          if (activeThreadId.current === session.threadId) setTerminalOpen(true)
+        }}
         onAskAgent={(text) => composer.current?.prefill(text)}
         onStartConversation={(text) => {
           // An untouched conversation is already a new one, as with "Nova conversa".

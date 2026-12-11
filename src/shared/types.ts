@@ -490,6 +490,8 @@ export type GitAction =
   | { type: 'pull' }
   | { type: 'push' }
   | { type: 'sync' }
+  /** Adds the file, or the folder it is in, to the repository's .gitignore, and stops tracking what Git tracked. */
+  | { type: 'ignore'; path: string; scope: 'file' | 'folder' }
   /** Both sides have new commits: joins them by rebase or merge, then sends. A conflict undoes it. */
   | { type: 'integrate'; strategy: 'rebase' | 'merge' }
   /**
@@ -729,7 +731,7 @@ export interface UniApi {
   terminal: {
     list(): Promise<TerminalSession[]>
     /** A script opens a dedicated PowerShell session, without shell interpolation. */
-    create(threadId: string, scriptPath?: string): Promise<TerminalSession>
+    create(threadId: string, scriptPath?: string, directory?: string): Promise<TerminalSession>
     read(id: string): Promise<TerminalSnapshot>
     write(id: string, data: string): Promise<void>
     resize(id: string, cols: number, rows: number): Promise<void>
@@ -795,6 +797,12 @@ export interface UniApi {
     commitMessage(threadId: string, repo: string, model: ModelRef): Promise<string>
     /** Has a model write the title and description from the branch's commits, and opens the PR. Returns its URL. */
     magicPr(threadId: string, repo: string, model: ModelRef): Promise<string>
+    /** Renames a file or folder of the project in place. Returns its new path. */
+    renameEntry(threadId: string, path: string, name: string): Promise<string>
+    /** Copies files or folders into a folder of the project, never over what exists. Returns the new paths. */
+    copyEntries(threadId: string, paths: string[], directory: string): Promise<string[]>
+    /** Sends a file or folder of the project to the trash. */
+    trashEntry(threadId: string, path: string): Promise<void>
     files(threadId: string): Promise<string[]>
     /** Commands that look like a project check (typecheck, lint, tests), from the project's own files. */
     checkSuggestions(threadId: string): Promise<string[]>

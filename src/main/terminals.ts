@@ -33,13 +33,20 @@ export class TerminalService {
     return [...this.sessions.values()].map((session) => ({ ...session.info }))
   }
 
-  async create(threadId: string, workspace: string, scriptPath?: string): Promise<TerminalSession> {
+  /** `directory`, relative to the project, is where the shell starts; without it, the project's folder. */
+  async create(threadId: string, workspace: string, scriptPath?: string, directory?: string): Promise<TerminalSession> {
     if (this.disposed) throw new Error('Os terminais estão sendo encerrados.')
     if (this.sessions.size + this.opening >= MAX_SESSIONS) throw new Error('Limite de 16 terminais abertos. Feche uma aba para abrir outra.')
     this.opening++
     try {
       const cwd = await realpath(workspace)
       if (!(await stat(cwd)).isDirectory()) throw new Error('A pasta do projeto não existe.')
+      let start = cwd
+      if (directory !== undefined) {
+        if (typeof directory !== 'string' || /[\x00-\x1f]/.test(directory)) throw new Error('Escolha uma pasta do projeto.')
+        start = await resolveInside(cwd, directory)
+        if (!(await stat(start)).isDirectory()) throw new Error('Escolha uma pasta do projeto.')
+      }
       let script: string | undefined
       if (scriptPath !== undefined) {
         if (typeof scriptPath !== 'string' || !/\.ps1$/i.test(scriptPath) || /[\x00-\x1f]/.test(scriptPath)) throw new Error('Escolha um arquivo .ps1 válido para executar.')
@@ -55,7 +62,7 @@ export class TerminalService {
       // Keep the shell interactive after completion, without bypassing execution policy.
       const args = script ? ['-NoLogo', '-NoProfile', '-NoExit', '-File', script] : windows ? ['-NoLogo', '-NoProfile'] : []
       const pty = spawn(shell, args, {
-        name: 'xterm-256color', cols: 80, rows: 24, cwd,
+        name: 'xterm-256color', cols: 80, rows: 24, cwd: start,
         env: { ...terminalEnvironment(), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
       })
       const number = (this.numbers.get(threadId) ?? 0) + 1

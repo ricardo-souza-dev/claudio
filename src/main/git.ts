@@ -568,6 +568,11 @@ export class GitService {
       case 'sync':
         await this.sync()
         return
+      case 'ignore':
+        if (typeof action.path !== 'string') throw new Error('Pedido inválido.')
+        if (action.scope !== 'file' && action.scope !== 'folder') throw new Error('Pedido inválido.')
+        await this.ignore(action.path, action.scope)
+        return
       case 'integrate':
         if (action.strategy !== 'rebase' && action.strategy !== 'merge') throw new Error('Pedido inválido.')
         await this.integrate(action.strategy)
@@ -606,6 +611,37 @@ export class GitService {
     if (behind > 0 && files.length > 0 && (await this.overlap(files).catch(() => [])).length > 0) return
     if (behind > 0) await this.git(['pull', '--ff-only'], { timeout: NETWORK_TIMEOUT_MS })
     if (ahead > 0) await this.git(['push'], { timeout: NETWORK_TIMEOUT_MS })
+  }
+
+  /**
+   * Adds a file, or the folder it is in, to the repository's `.gitignore`, anchored to the root.
+   * What Git already tracks would keep being tracked, so it is also taken out of the index: the
+   * files stay on disk, and the removal shows up as a change to commit.
+   */
+  private async ignore(file: string, scope: 'file' | 'folder'): Promise<void> {
+    if (typeof file !== 'string' || file === '' || file.startsWith('/') || file.split('/').includes('..') || /[\r\n]/.test(file)) throw new Error('Não dá para ignorar este caminho por aqui: use o terminal.')
+    const info = await stat(path.join(this.root, file)).catch(() => null)
+    const entry = parseStatus(await this.porcelain(['--untracked-files=all'])).files.find((candidate) => candidate.path === file)
+    if (!info && !entry) throw new Error('Esse arquivo não existe mais.')
+    if (entry?.conflicted) throw new Error('Resolva o conflito deste arquivo antes de ignorá-lo.')
+    if (entry?.submodule) throw new Error('Um submódulo não se ignora por aqui.')
+    const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : null
+    if (scope === 'folder' && !folder) throw new Error('Este arquivo está na raiz do repositório: ignore só o arquivo.')
+    const subject = scope === 'folder' ? folder! : file
+    const isFolder = scope === 'folder' || !!info?.isDirectory()
+    const escaped = subject.replace(/[\\*?[\]]/g, '\\$&').replace(/ +$/, (spaces) => spaces.replace(/ /g, '\\ '))
+    const rule = `/${escaped}${isFolder ? '/' : ''}`
+    const target = path.join(this.root, '.gitignore')
+    const current = await readFile(target, 'utf8').catch(() => '')
+    const eol = current.includes('\r\n') ? '\r\n' : '\n'
+    if (!current.split(/\r?\n/).includes(rule)) {
+      const separator = current === '' || current.endsWith('\n') ? '' : eol
+      await writeFile(target, `${current}${separator}${rule}${eol}`, 'utf8')
+    }
+    // Whatever Git tracks there would stay tracked: out of the index, but not off the disk.
+    if ((await this.git(['ls-files', '-z', '--', literal(subject)])).length > 0) {
+      await this.git(['rm', '-r', '-f', '--cached', '-q', '--ignore-unmatch', '--', literal(subject)])
+    }
   }
 
   /**

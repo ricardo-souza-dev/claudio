@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleDot, CloudUpload, ExternalLink, Eye, FileCode, FileDiff, GitBranch as BranchIcon, GitPullRequest, History, Loader2, Minus, MinusCircle, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Save, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown, AtSign, ClipboardPaste, Copy, EyeOff, FolderOpen, Link2, Pencil, Terminal, Trash2, ArrowDownUp, ArrowUp, Check, CheckCircle2, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleDot, CloudUpload, ExternalLink, Eye, FileCode, FileDiff, GitBranch as BranchIcon, GitPullRequest, History, Loader2, Minus, MinusCircle, MoreHorizontal, Play, Plus, RefreshCw, RotateCcw, Save, Search, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { fileView, type GitAction, type GitCommit, type GitFile, type GitStatus, type ModelInfo, type ModelRef, type PrListing, type ProjectFile, type ProjectRepos, type RepoRef } from '../../shared/types'
 import { prototypePath } from '../../shared/prototypes'
@@ -344,10 +344,21 @@ export function Viewer({ threadId, viewing: requested, onClose, onSaved }: { thr
 /** Opens the block of a repository in this project. False when it isn't one of them. */
 const RepoJumpContext = createContext<(path: string) => boolean>(() => false)
 
-function ChangeRow({ file, staged, onOpen, onPreview, onAct }: { file: GitFile; staged: boolean; onOpen(): void; /** A screen in prototypes/: the click opens it in the simulator, and the diff moves to a button. */ onPreview?(): void; onAct(action: GitAction): void }) {
+function ChangeRow({ file, staged, onOpen, onPreview, onAct, onMenu }: { file: GitFile; staged: boolean; onOpen(): void; /** Right click, or the menu key: where to open the file's menu. */ onMenu?(file: GitFile, staged: boolean, x: number, y: number): void; /** A screen in prototypes/: the click opens it in the simulator, and the diff moves to a button. */ onPreview?(): void; onAct(action: GitAction): void }) {
   const [confirming, setConfirming] = useState(false)
   return (
-    <li className={`git-file${file.submodule ? ' submodule' : ''}`} onMouseLeave={() => setConfirming(false)}>
+    <li
+      className={`git-file${file.submodule ? ' submodule' : ''}`}
+      onMouseLeave={() => setConfirming(false)}
+      onContextMenu={(event) => {
+        if (!onMenu) return
+        event.preventDefault()
+        // From the keyboard the event has no position: the menu opens at the row.
+        const box = event.currentTarget.getBoundingClientRect()
+        const keyboard = event.clientX === 0 && event.clientY === 0
+        onMenu(file, staged, keyboard ? box.left + 24 : event.clientX, keyboard ? box.bottom : event.clientY)
+      }}
+    >
       <button className="git-file-open" title={onPreview ? `Abrir ${file.path} no simulador` : undefined} onClick={onPreview ?? onOpen}>
         {file.submodule ? (
           <>
@@ -993,6 +1004,234 @@ function SyncArea(props: SyncProps & { open: boolean; onOpenChange(open: boolean
   )
 }
 
+/** What "Pedir ao agente" leaves in the box for a changed file. The person reads it, and sends it or not. */
+function reviewRequest(path: string, file: GitFile, staged: boolean): string {
+  if (file.conflicted) {
+    return `Resolva o conflito de Git em \`${path}\`. Junte as duas mudanças quando fizer sentido, remova todos os marcadores (\`<<<<<<<\`, \`=======\` e \`>>>>>>>\`) e não faça commit: eu concluo pelo painel.`
+  }
+  const what = file.untracked ? `o arquivo novo \`${path}\`` : `a minha alteração ${staged ? 'preparada' : 'ainda não commitada'} em \`${path}\` (veja com \`git diff${staged ? ' --cached' : ''}\` nesse arquivo)`
+  return `Revise ${what}. Aponte bugs, riscos e o que falta, e não edite nada.`
+}
+
+interface FileMenuState {
+  file: GitFile
+  staged: boolean
+  x: number
+  y: number
+}
+
+/**
+ * A context menu where the click was: over everything, kept inside the window, closed by Esc, a
+ * click outside, scrolling or resizing, and walked with the arrow keys. `resetKey` refocuses the
+ * first item when the menu swaps its content.
+ */
+function PopupMenu({ x, y, label, resetKey, onClose, children }: { x: number; y: number; label: string; resetKey?: string; onClose(): void; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null)
+  const [place, setPlace] = useState({ left: x, top: y })
+  useLayoutEffect(() => {
+    const box = root.current?.getBoundingClientRect()
+    if (!box) return
+    setPlace({ left: Math.max(4, Math.min(x, window.innerWidth - box.width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - box.height - 4)) })
+    root.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
+  }, [x, y, resetKey])
+  useEffect(() => {
+    const outside = (event: PointerEvent): void => {
+      if (!root.current?.contains(event.target as Node)) onClose()
+    }
+    const escape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape, true)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('blur', onClose)
+    document.addEventListener('scroll', onClose, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', escape, true)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('blur', onClose)
+      document.removeEventListener('scroll', onClose, true)
+    }
+  }, [onClose])
+  return createPortal(
+    <div
+      ref={root}
+      className="git-menu-items file-menu"
+      role="menu"
+      aria-label={label}
+      style={place}
+      onKeyDown={(event) => {
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        const index = items.indexOf(document.activeElement as HTMLButtonElement)
+        let next: number
+        if (event.key === 'ArrowDown') next = (index + 1) % items.length
+        else if (event.key === 'ArrowUp') next = (index - 1 + items.length) % items.length
+        else if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = items.length - 1
+        else return
+        event.preventDefault()
+        items[next]?.focus()
+      }}
+    >
+      {children}
+    </div>,
+    document.body
+  )
+}
+
+/** "Adicionar ao .gitignore" asks what to ignore: the file, or the folder it is in. */
+function IgnoreChoices({ name, folder, tracked, onChoose, onBack }: { name: string; folder: string | null; tracked: boolean; onChoose(scope: 'file' | 'folder'): void; onBack(): void }) {
+  return (
+    <>
+      <p className="file-menu-title">Ignorar no Git</p>
+      <button role="menuitem" onClick={() => onChoose('file')}>
+        Só este arquivo <span className="file-menu-detail">{name}</span>
+      </button>
+      {folder && (
+        <button role="menuitem" onClick={() => onChoose('folder')}>
+          A pasta <span className="file-menu-detail">{folder.slice(folder.lastIndexOf('/') + 1)}/</span>
+        </button>
+      )}
+      {tracked && <p className="file-menu-note">O Git deixa de acompanhar o que já estava versionado. Os arquivos continuam no disco, e a remoção aparece para você fazer o commit.</p>}
+      <div role="separator" />
+      <button role="menuitem" onClick={onBack}>Voltar</button>
+    </>
+  )
+}
+
+/** The right-click menu of a changed file: what the row's buttons don't do. */
+function FileMenu({ menu, projectPath, onAct, onAskAgent, onFolder, onCopy, onClose }: { menu: FileMenuState; projectPath: string; onAct(action: GitAction): void; onAskAgent?(text: string): void; onFolder(): void; onCopy(): void; onClose(): void }) {
+  const { file, staged } = menu
+  const [step, setStep] = useState<'main' | 'ignore'>('main')
+  const choose = (action: () => void): void => {
+    onClose()
+    action()
+  }
+  const deleted = file.index === 'D' || file.worktree === 'D'
+  const name = file.path.slice(file.path.lastIndexOf('/') + 1)
+  const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : null
+  return (
+    <PopupMenu x={menu.x} y={menu.y} label={`Ações de ${file.path}`} resetKey={step} onClose={onClose}>
+      {step === 'ignore' ? (
+        <IgnoreChoices name={name} folder={folder} tracked={!file.untracked} onChoose={(scope) => choose(() => onAct({ type: 'ignore', path: file.path, scope }))} onBack={() => setStep('main')} />
+      ) : (
+        <>
+          {!file.submodule && !file.conflicted && (
+            <button role="menuitem" onClick={() => setStep('ignore')}><EyeOff size={13} aria-hidden />Adicionar ao .gitignore…</button>
+          )}
+          {onAskAgent && !file.submodule && (
+            <button role="menuitem" onClick={() => choose(() => onAskAgent(reviewRequest(projectPath, file, staged)))}>
+              <Sparkles size={13} aria-hidden />{file.conflicted ? 'Resolver com o agente' : 'Pedir ao agente para revisar'}
+            </button>
+          )}
+          {!file.submodule && <div role="separator" />}
+          <button role="menuitem" onClick={() => choose(onCopy)}><Link2 size={13} aria-hidden />Copiar caminho</button>
+          {!file.submodule && (
+            <button role="menuitem" disabled={deleted} onClick={() => choose(onFolder)}><FolderOpen size={13} aria-hidden />Mostrar na pasta</button>
+          )}
+        </>
+      )}
+    </PopupMenu>
+  )
+}
+
+interface TreeMenuState {
+  /** Relative to the project. */
+  path: string
+  directory: boolean
+  x: number
+  y: number
+}
+
+/** The right-click menu of the file tree: edit the item, copy where it is, show it, open a terminal there, ignore it. */
+function TreeMenu({
+  menu,
+  repo,
+  canPaste,
+  onMention,
+  onCopyEntry,
+  onPaste,
+  onRename,
+  onDelete,
+  onCopy,
+  onFolder,
+  onTerminal,
+  onIgnore,
+  onClose
+}: {
+  menu: TreeMenuState
+  /** The repository the item belongs to, and its path inside it; null outside any repository. */
+  repo: { path: string; inside: string } | null
+  canPaste: boolean
+  onMention?(path: string): void
+  onCopyEntry(): void
+  onPaste(): void
+  onRename(): void
+  onDelete(): void
+  onCopy(kind: 'absolute' | 'relative'): void
+  onFolder(): void
+  onTerminal(directory: string): void
+  onIgnore(scope: 'file' | 'folder'): void
+  onClose(): void
+}) {
+  const { path: file, directory } = menu
+  const [step, setStep] = useState<'main' | 'ignore' | 'delete'>('main')
+  const choose = (action: () => void): void => {
+    onClose()
+    action()
+  }
+  const name = file.slice(file.lastIndexOf('/') + 1)
+  const parent = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : ''
+  // Inside the repository, the folder to offer is the file's own, unless the file sits at its root.
+  const folderInside = repo && repo.inside.includes('/') ? repo.inside.slice(0, repo.inside.lastIndexOf('/')) : null
+  return (
+    <PopupMenu x={menu.x} y={menu.y} label={`Ações de ${file}`} resetKey={step} onClose={onClose}>
+      {step === 'ignore' ? (
+        <IgnoreChoices name={name} folder={folderInside} tracked={false} onChoose={(scope) => choose(() => onIgnore(scope))} onBack={() => setStep('main')} />
+      ) : step === 'delete' ? (
+        <>
+          <p className="file-menu-title">{directory ? `Excluir a pasta ${name}/?` : `Excluir ${name}?`}</p>
+          <p className="file-menu-note">{directory ? 'A pasta e tudo que está dentro dela vão' : 'O arquivo vai'} para a Lixeira, de onde dá para recuperar.</p>
+          <button role="menuitem" className="file-menu-danger" onClick={() => choose(onDelete)}>Mover para a Lixeira</button>
+          <div role="separator" />
+          <button role="menuitem" onClick={() => setStep('main')}>Cancelar</button>
+        </>
+      ) : (
+        <>
+          {onMention && <button role="menuitem" onClick={() => choose(() => onMention(file))}><AtSign size={13} aria-hidden />Mencionar na conversa</button>}
+          {onMention && <div role="separator" />}
+          <button role="menuitem" onClick={() => choose(onCopyEntry)}><Copy size={13} aria-hidden />Copiar</button>
+          <button role="menuitem" disabled={!canPaste} onClick={() => choose(onPaste)}><ClipboardPaste size={13} aria-hidden />Colar</button>
+          <div role="separator" />
+          <button role="menuitem" onClick={() => choose(() => onCopy('absolute'))}><Link2 size={13} aria-hidden />Copiar caminho</button>
+          <button role="menuitem" onClick={() => choose(() => onCopy('relative'))}><Link2 size={13} aria-hidden />Copiar caminho relativo</button>
+          <div role="separator" />
+          <button role="menuitem" onClick={() => choose(onFolder)}><FolderOpen size={13} aria-hidden />{directory ? 'Abrir a pasta' : 'Mostrar na pasta'}</button>
+          <button role="menuitem" onClick={() => choose(() => onTerminal(directory ? file : parent))}><Terminal size={13} aria-hidden />Abrir no terminal</button>
+          <div role="separator" />
+          <button role="menuitem" onClick={() => choose(onRename)}><Pencil size={13} aria-hidden />Renomear</button>
+          <button role="menuitem" className="file-menu-danger" onClick={() => setStep('delete')}><Trash2 size={13} aria-hidden />Excluir…</button>
+          {repo && (
+            <>
+              <div role="separator" />
+              {directory ? (
+                <button role="menuitem" onClick={() => choose(() => onIgnore('file'))}><EyeOff size={13} aria-hidden />Adicionar ao .gitignore</button>
+              ) : (
+                <button role="menuitem" onClick={() => setStep('ignore')}><EyeOff size={13} aria-hidden />Adicionar ao .gitignore…</button>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </PopupMenu>
+  )
+}
+
 function GitMenu({ status, busy, onAct, onNewBranch }: { status: GitStatus; busy: boolean; onAct(action: GitAction): void; onNewBranch(): void }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -1112,6 +1351,9 @@ function GitTab({
   // Up to date, on a branch that is not the main one, and without a PR yet: a PR is the next step.
   const prReady =
     status.hasRemote && !!status.upstream && !!status.branch && !/^(?:main|master)$/.test(status.branch) && status.ahead === 0 && status.behind === 0 && status.files.length === 0 && !status.reapply
+  const [fileMenu, setFileMenu] = useState<FileMenuState | null>(null)
+  const closeFileMenu = useCallback(() => setFileMenu(null), [])
+  const projectPathOf = (file: GitFile): string => (repo ? `${repo}/${file.path}` : file.path)
   const [prFree, setPrFree] = useState(false)
   const [creatingPr, setCreatingPr] = useState(false)
   useEffect(() => {
@@ -1337,11 +1579,23 @@ function GitTab({
         </button>
       )}
 
+      {fileMenu && (
+        <FileMenu
+          menu={fileMenu}
+          projectPath={projectPathOf(fileMenu.file)}
+          onAct={(action) => void act(action)}
+          onAskAgent={onAskAgent}
+          onCopy={() => void api.system.copyText(projectPathOf(fileMenu.file)).catch((error: unknown) => setProblem(remoteErrorMessage(error)))}
+          onFolder={() => void api.project.open(threadId, projectPathOf(fileMenu.file), 'folder').catch((error: unknown) => setProblem(remoteErrorMessage(error)))}
+          onClose={closeFileMenu}
+        />
+      )}
+
       {staged.length > 0 && (
         <Section title="Preparadas" count={staged.length} actions={<button className="panel-link" onClick={() => void act({ type: 'unstage', paths: staged.map((file) => file.path) })}>Tirar todas</button>}>
           <ul className="git-files">
             {staged.map((file) => (
-              <ChangeRow key={file.path} file={file} staged onOpen={() => open(file, true)} onPreview={preview(file)} onAct={(action) => void act(action)} />
+              <ChangeRow key={file.path} file={file} staged onOpen={() => open(file, true)} onPreview={preview(file)} onAct={(action) => void act(action)} onMenu={(f, s, x, y) => setFileMenu({ file: f, staged: s, x, y })} />
             ))}
           </ul>
         </Section>
@@ -1356,7 +1610,7 @@ function GitTab({
         }>
         <ul className="git-files">
           {changed.map((file) => (
-            <ChangeRow key={file.path} file={file} staged={false} onOpen={() => open(file, false)} onPreview={preview(file)} onAct={(action) => void act(action)} />
+            <ChangeRow key={file.path} file={file} staged={false} onOpen={() => open(file, false)} onPreview={preview(file)} onAct={(action) => void act(action)} onMenu={(f, s, x, y) => setFileMenu({ file: f, staged: s, x, y })} />
           ))}
         </ul>
       </Section>
@@ -1475,11 +1729,27 @@ function buildTree(paths: string[]): TreeNode[] {
   return sort(root.children!)
 }
 
+let copiedEntries: { threadId: string; paths: string[] } | null = null
+
 interface ScriptActions {
   launching: boolean
   onRunScript(path: string): void
   /** The code of a file whose click renders it: an HTML file opens in the isolated preview. */
   onSource(path: string): void
+  /** Right click, or the menu key, on a file or a folder. */
+  onMenu(path: string, directory: boolean, x: number, y: number): void
+  /** The item whose name is being edited in the tree. */
+  renaming: string | null
+  /** The new name, or null when the person gave up. */
+  onRenamed(path: string, name: string | null): void
+}
+
+/** Where a context menu opens: at the click, or at the row when it came from the keyboard. */
+function menuPoint(event: ReactMouseEvent<HTMLElement>): [number, number] {
+  event.preventDefault()
+  event.stopPropagation()
+  const box = event.currentTarget.getBoundingClientRect()
+  return event.clientX === 0 && event.clientY === 0 ? [box.left + 24, box.bottom] : [event.clientX, event.clientY]
 }
 
 /** What the click on a file in the tree says it does, when it isn't opening it in the viewer. */
@@ -1491,15 +1761,58 @@ function openTitle(path: string): string | undefined {
   return undefined
 }
 
-function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScript, onSource }: ScriptActions & { path: string; depth: number; code?: string; filtered?: boolean; onFile(path: string): void }) {
+/** The name of an item being renamed, in the row itself. Enter or leaving it confirms; Esc gives up. */
+function RenameInput({ path, onDone }: { path: string; onDone(name: string | null): void }) {
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  const finished = useRef(false)
+  const finish = (value: string | null): void => {
+    if (finished.current) return
+    finished.current = true
+    onDone(value)
+  }
+  return (
+    <input
+      className="tree-rename"
+      aria-label={`Novo nome de ${name}`}
+      defaultValue={name}
+      spellCheck={false}
+      autoFocus
+      onFocus={(event) => {
+        // Without the extension, as editors do: the name is what people change.
+        const dot = name.lastIndexOf('.')
+        event.currentTarget.setSelectionRange(0, dot > 0 ? dot : name.length)
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          finish(event.currentTarget.value)
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          finish(null)
+        }
+      }}
+      onBlur={(event) => finish(event.currentTarget.value)}
+    />
+  )
+}
+
+function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScript, onSource, onMenu, renaming, onRenamed }: ScriptActions & { path: string; depth: number; code?: string; filtered?: boolean; onFile(path: string): void }) {
   const screen = fileView(path) === 'html'
   return (
-    <div className="tree-file-row">
-      <button className="tree-row" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }} title={openTitle(path)} onClick={() => onFile(path)}>
-        <FileIcon path={path} />
-        {filtered ? <FileLabel path={path} /> : <span className={`tree-name${code ? ' changed' : ''}`}>{path.split('/').at(-1)}</span>}
-        {code && <StatusBadge code={code} />}
-      </button>
+    <div className="tree-file-row" onContextMenu={(event) => onMenu(path, false, ...menuPoint(event))}>
+      {renaming === path ? (
+        <div className="tree-row tree-renaming" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }}>
+          <FileIcon path={path} />
+          <RenameInput path={path} onDone={(name) => onRenamed(path, name)} />
+        </div>
+      ) : (
+        <button className="tree-row" style={{ paddingLeft: filtered ? 6 : 18 + depth * 12 }} title={openTitle(path)} onClick={() => onFile(path)}>
+          <FileIcon path={path} />
+          {filtered ? <FileLabel path={path} /> : <span className={`tree-name${code ? ' changed' : ''}`}>{path.split('/').at(-1)}</span>}
+          {code && <StatusBadge code={code} />}
+        </button>
+      )}
       {screen && <button className="tree-run" aria-label={`Ver o código de ${path}`} title="Ver o código" onClick={() => onSource(path)}>
         <FileCode size={12} aria-hidden />
       </button>}
@@ -1510,7 +1823,7 @@ function FileTreeRow({ path, depth, code, filtered, launching, onFile, onRunScri
   )
 }
 
-function TreeRows({ nodes, depth, codes, repos, open, onToggle, onFile, launching, onRunScript, onSource }: ScriptActions & { nodes: TreeNode[]; depth: number; codes: Map<string, string>; repos: Set<string>; open: Set<string>; onToggle(path: string): void; onFile(path: string): void }) {
+function TreeRows({ nodes, depth, codes, repos, open, onToggle, onFile, launching, onRunScript, onSource, onMenu, renaming, onRenamed }: ScriptActions & { nodes: TreeNode[]; depth: number; codes: Map<string, string>; repos: Set<string>; open: Set<string>; onToggle(path: string): void; onFile(path: string): void }) {
   return (
     <>
       {nodes.map((node) => {
@@ -1520,24 +1833,38 @@ function TreeRows({ nodes, depth, codes, repos, open, onToggle, onFile, launchin
           const changedInside = [...codes.keys()].some((path) => path.startsWith(`${node.path}/`))
           return (
             <div key={node.path}>
-              <button className="tree-row" style={{ paddingLeft: 6 + depth * 12 }} aria-expanded={expanded} onClick={() => onToggle(node.path)}>
-                <ChevronRight size={12} className={`chevron${expanded ? ' rotated' : ''}`} aria-hidden />
-                <FolderIcon name={node.name} open={expanded} repository={repos.has(node.path)} />
-                <span className={`tree-name${changedInside ? ' changed' : ''}`}>{node.name}</span>
-              </button>
-              {expanded && <TreeRows nodes={node.children} depth={depth + 1} codes={codes} repos={repos} open={open} onToggle={onToggle} onFile={onFile} launching={launching} onRunScript={onRunScript} onSource={onSource} />}
+              {renaming === node.path ? (
+                <div className="tree-row tree-renaming" style={{ paddingLeft: 6 + depth * 12 }}>
+                  <ChevronRight size={12} className={`chevron${expanded ? ' rotated' : ''}`} aria-hidden />
+                  <FolderIcon name={node.name} open={expanded} repository={repos.has(node.path)} />
+                  <RenameInput path={node.path} onDone={(name) => onRenamed(node.path, name)} />
+                </div>
+              ) : (
+                <button className="tree-row" style={{ paddingLeft: 6 + depth * 12 }} aria-expanded={expanded} onClick={() => onToggle(node.path)} onContextMenu={(event) => onMenu(node.path, true, ...menuPoint(event))}>
+                  <ChevronRight size={12} className={`chevron${expanded ? ' rotated' : ''}`} aria-hidden />
+                  <FolderIcon name={node.name} open={expanded} repository={repos.has(node.path)} />
+                  <span className={`tree-name${changedInside ? ' changed' : ''}`}>{node.name}</span>
+                </button>
+              )}
+              {expanded && <TreeRows nodes={node.children} depth={depth + 1} codes={codes} repos={repos} open={open} onToggle={onToggle} onFile={onFile} launching={launching} onRunScript={onRunScript} onSource={onSource} onMenu={onMenu} renaming={renaming} onRenamed={onRenamed} />}
             </div>
           )
         }
         return (
-          <FileTreeRow key={node.path} path={node.path} depth={depth} code={code} onFile={onFile} launching={launching} onRunScript={onRunScript} onSource={onSource} />
+          <FileTreeRow key={node.path} path={node.path} depth={depth} code={code} onFile={onFile} launching={launching} onRunScript={onRunScript} onSource={onSource} onMenu={onMenu} renaming={renaming} onRenamed={onRenamed} />
         )
       })}
     </>
   )
 }
 
-function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScript }: { threadId: string; statuses: Record<string, GitStatus>; repoPaths: string[]; refreshKey: number; onView(viewing: Viewing): void; onRunScript(path: string): Promise<void> }) {
+function FilesTab({ threadId, workspace, statuses, repoPaths, refreshKey, onView, onRunScript, onOpenTerminal, onMention, onChanged }: { threadId: string; workspace: string; statuses: Record<string, GitStatus>; repoPaths: string[]; refreshKey: number; onView(viewing: Viewing): void; onRunScript(path: string): Promise<void>; onOpenTerminal(directory: string): Promise<void>; onMention?(text: string): void; /** The files' state in Git changed: the panel reads it again. */ onChanged(): void }) {
+  const [menu, setMenu] = useState<TreeMenuState | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const openMenu = (path: string, directory: boolean, x: number, y: number): void => setMenu({ path, directory, x, y })
+  const [renaming, setRenaming] = useState<string | null>(null)
+  // What "Copiar" took: kept outside the component so it survives a change of tab.
+  const [copied, setCopied] = useState<string[]>(() => (copiedEntries?.threadId === threadId ? copiedEntries.paths : []))
   const [directories, setDirectories] = useState<Record<string, string[]>>({})
   const [treeError, setTreeError] = useState<string | null>(null)
   const [paths, setPaths] = useState<string[] | null>(null)
@@ -1555,8 +1882,53 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
   }
   const [filter, setFilter] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
+  // Open folders follow a rename, and a deleted one is forgotten.
+  const remapOpen = (from: string, to: string | null): void =>
+    setOpen((current) => {
+      const next = new Set<string>()
+      for (const path of current) {
+        if (path !== from && !path.startsWith(`${from}/`)) next.add(path)
+        else if (to !== null) next.add(`${to}${path.slice(from.length)}`)
+      }
+      return next
+    })
+  const failed = (error: unknown): void => setLaunchError(remoteErrorMessage(error))
+  const finishRename = (path: string, name: string | null): void => {
+    setRenaming(null)
+    if (name === null || !name.trim() || name.trim() === path.slice(path.lastIndexOf('/') + 1)) return
+    setLaunchError(null)
+    void api.project.renameEntry(threadId, path, name).then((to) => {
+      remapOpen(path, to)
+      onChanged()
+    }, failed)
+  }
+  const trash = (path: string): void => {
+    setLaunchError(null)
+    void api.project.trashEntry(threadId, path).then(() => {
+      remapOpen(path, null)
+      onChanged()
+    }, failed)
+  }
+  const paste = (directory: string): void => {
+    setLaunchError(null)
+    void api.project.copyEntries(threadId, copied, directory).then(() => {
+      if (directory) setOpen((current) => new Set(current).add(directory))
+      onChanged()
+    }, failed)
+  }
   // Folders that are repositories of their own (submodules, nested clones).
   const repos = useMemo(() => new Set(repoPaths.filter(Boolean)), [repoPaths])
+  // The innermost repository an item belongs to, and where the item is inside it. The repository's own folder is not ignorable from here.
+  const repoOf = (path: string): { path: string; inside: string } | null => {
+    let best: string | null = null
+    for (const candidate of repoPaths) {
+      const holds = candidate === '' || path === candidate || path.startsWith(`${candidate}/`)
+      if (holds && (best === null || candidate.length > best.length)) best = candidate
+    }
+    if (best === null) return null
+    const inside = best === '' ? path : path.slice(best.length + 1)
+    return inside ? { path: best, inside } : null
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -1611,7 +1983,7 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
             <p className="panel-empty">Nenhum arquivo com “{filter}”.</p>
           ) : (
             matches.map((path) => (
-              <FileTreeRow key={path} path={path} depth={0} code={codes.get(path)} filtered onFile={openFile} launching={launching} onRunScript={(path) => void runScript(path)} onSource={showSource} />
+              <FileTreeRow key={path} path={path} depth={0} code={codes.get(path)} filtered onFile={openFile} launching={launching} onRunScript={(path) => void runScript(path)} onSource={showSource} onMenu={openMenu} renaming={renaming} onRenamed={finishRename} />
             ))
           )
         ) : (
@@ -1625,6 +1997,9 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
             launching={launching}
             onRunScript={(path) => void runScript(path)}
             onSource={showSource}
+            onMenu={openMenu}
+            renaming={renaming}
+            onRenamed={finishRename}
             onToggle={(path) => {
               if (!directories[path]) void api.project.directory(threadId, path)
                 .then((entries) => setDirectories((current) => ({ ...current, [path]: entries })))
@@ -1640,6 +2015,41 @@ function FilesTab({ threadId, statuses, repoPaths, refreshKey, onView, onRunScri
         )}
         {directories['']?.length === 0 && <p className="panel-empty">Pasta vazia.</p>}
       </div>
+      {menu && (
+        <TreeMenu
+          menu={menu}
+          repo={repoOf(menu.path)}
+          canPaste={copied.length > 0}
+          onCopyEntry={() => {
+            copiedEntries = { threadId, paths: [menu.path] }
+            setCopied([menu.path])
+          }}
+          onPaste={() => paste(menu.directory ? menu.path : menu.path.includes('/') ? menu.path.slice(0, menu.path.lastIndexOf('/')) : '')}
+          onRename={() => setRenaming(menu.path)}
+          onDelete={() => trash(menu.path)}
+          onMention={onMention && ((path) => onMention(`\`${path}${menu.directory ? '/' : ''}\``))}
+          onCopy={(kind) => {
+            const separator = window.uni.platform === 'win32' ? '\\' : '/'
+            const text = kind === 'relative' ? menu.path : `${workspace.replace(/[\\/]+$/, '')}${separator}${menu.path.replaceAll('/', separator)}`
+            void api.system.copyText(text).catch((error: unknown) => setLaunchError(remoteErrorMessage(error)))
+          }}
+          onFolder={() => {
+            setLaunchError(null)
+            void api.project.open(threadId, menu.path, 'folder').catch((error: unknown) => setLaunchError(remoteErrorMessage(error)))
+          }}
+          onTerminal={(directory) => {
+            setLaunchError(null)
+            void onOpenTerminal(directory).catch((error: unknown) => setLaunchError(remoteErrorMessage(error)))
+          }}
+          onIgnore={(scope) => {
+            const repo = repoOf(menu.path)
+            if (!repo) return
+            setLaunchError(null)
+            void api.project.act(threadId, repo.path, { type: 'ignore', path: repo.inside, scope }).then(onChanged, (error: unknown) => setLaunchError(remoteErrorMessage(error)))
+          }}
+          onClose={closeMenu}
+        />
+      )}
     </>
   )
 }
@@ -1691,20 +2101,54 @@ function pullAllSummary(report: PullAllReport): string {
 }
 
 function PullAllNote({ report, onClose }: { report: PullAllReport; onClose(): void }) {
-  const problems = [...report.skipped, ...report.failed]
+  const problems = [
+    ...report.skipped.map((problem) => ({ ...problem, kind: 'warn' as const })),
+    ...report.failed.map((problem) => ({ ...problem, kind: 'bad' as const }))
+  ]
+  const count = (n: number, one: string, many: string): string => (n === 1 ? `1 ${one}` : `${n} ${many}`)
   return (
-    <div className={`pull-all-note${report.failed.length > 0 ? ' failed' : ''}`} role="status" aria-label="Resultado do pull em todos">
+    <div className={`pull-all-note${report.failed.length > 0 ? ' failed' : ''}`} role="status" aria-label="Resultado do pull em todos" title={pullAllSummary(report)}>
       <div className="pull-all-head">
-        <p>{pullAllSummary(report)}</p>
+        <ul className="pull-all-stats">
+          {report.updated.length > 0 && (
+            <li className="ok">
+              <Check size={12} aria-hidden />
+              {count(report.updated.length, 'atualizado', 'atualizados')}
+            </li>
+          )}
+          {report.current > 0 && (
+            <li>
+              <CheckCircle2 size={12} aria-hidden />
+              {report.current} em dia
+            </li>
+          )}
+          {report.skipped.length > 0 && (
+            <li className="warn">
+              <TriangleAlert size={12} aria-hidden />
+              {count(report.skipped.length, 'de fora', 'de fora')}
+            </li>
+          )}
+          {report.failed.length > 0 && (
+            <li className="bad">
+              <X size={12} aria-hidden />
+              {count(report.failed.length, 'falhou', 'falharam')}
+            </li>
+          )}
+          {report.updated.length + report.current + problems.length === 0 && <li>Nenhum repositório para atualizar.</li>}
+        </ul>
         <button className="icon-button" aria-label="Fechar resultado do pull" title="Fechar" onClick={onClose}>
           <X size={12} />
         </button>
       </div>
       {problems.length > 0 && (
-        <ul>
+        <ul className="pull-all-problems">
           {problems.map((problem, index) => (
-            <li key={`${index}-${problem.name}`}>
-              <strong>{problem.name}</strong>: {problem.reason}
+            <li key={`${index}-${problem.name}`} className={problem.kind}>
+              {problem.kind === 'bad' ? <X size={12} aria-hidden /> : <TriangleAlert size={12} aria-hidden />}
+              <div>
+                <strong>{problem.name}</strong>
+                <span>{problem.reason}</span>
+              </div>
             </li>
           ))}
         </ul>
@@ -1712,7 +2156,6 @@ function PullAllNote({ report, onClose }: { report: PullAllReport; onClose(): vo
     </div>
   )
 }
-
 function groupRepos(repos: RepoRef[]): RepoGroup[] {
   const owners = new Set(repos.filter((repo) => !repo.worktreeOf).map((repo) => repo.path))
   const groups = new Map<string, RepoGroup>()
@@ -1951,7 +2394,7 @@ function CheckSettings({ threadId, check, onCheck, onClose }: { threadId: string
   )
 }
 
-export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript, onAskAgent, onStartConversation, resizer }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void>; /** Leaves a message in the box for the person to send. */ onAskAgent?(text: string): void; /** Opens a new conversation in this project with a message waiting in its box. */ onStartConversation?(text: string): void; /** The edge that changes the panel's width. */ resizer?: ReactNode }) {
+export function ProjectPanel({ threadId, workspace, running, commitModel, models, check = '', onCheck, onClose, onRunScript, onOpenTerminal, onAskAgent, onStartConversation, resizer }: { threadId: string; workspace: string; running: boolean; commitModel: CommitModel | null; models: ModelInfo[]; check?: string; onCheck?(command: string): void; onClose(): void; onRunScript(path: string): Promise<void>; /** Opens a terminal that starts in a folder of the project ('' is the project's own). */ onOpenTerminal(directory: string): Promise<void>; /** Leaves a message in the box for the person to send. */ onAskAgent?(text: string): void; /** Opens a new conversation in this project with a message waiting in its box. */ onStartConversation?(text: string): void; /** The edge that changes the panel's width. */ resizer?: ReactNode }) {
   const [checkOpen, setCheckOpen] = useState(false)
   const github = useMemo(() => ({ askAgent: onAskAgent, startConversation: onStartConversation }), [onAskAgent, onStartConversation])
   const [found, setFound] = useState<ProjectRepos | null>(null)
@@ -2100,12 +2543,12 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
         return
       }
       if (fetched.ahead > 0) {
-        report.skipped.push({ name: repo.name, reason: `divergiu de ${fetched.upstream}: ${fetched.behind === 1 ? '1 commit novo' : `${fetched.behind} commits novos`} no remoto e ${commitCount(fetched.ahead)} aqui. Escolha entre merge e rebase no terminal.` })
+        report.skipped.push({ name: repo.name, reason: `divergiu de ${fetched.upstream}: ${fetched.behind === 1 ? '1 commit novo' : `${fetched.behind} commits novos`} no remoto e ${commitCount(fetched.ahead)} aqui. Abra o repositório para reaplicar ou mesclar.` })
         return
       }
       if (fetched.overlap?.length) {
         const summary = overlapSummary(fetched)
-        report.skipped.push({ name: repo.name, reason: `${summary.charAt(0).toLowerCase()}${summary.slice(1)}. Sincronize por ele para guardar e reaplicar.` })
+        report.skipped.push({ name: repo.name, reason: `${summary.charAt(0).toLowerCase()}${summary.slice(1)}. Abra o repositório para guardar e reaplicar.` })
         return
       }
       const pulled = await api.project.act(threadId, repo.path, { type: 'pull' })
@@ -2254,7 +2697,7 @@ export function ProjectPanel({ threadId, workspace, running, commitModel, models
         )}
         {activeTab === 'activity' && <ActivityTab threadId={threadId} running={running} refreshKey={refreshKey} models={models} />}
         {activeTab === 'design' && <DesignTab threadId={threadId} refreshKey={refreshKey} onView={setViewing} onAskAgent={onAskAgent} />}
-        {activeTab === 'files' && <FilesTab threadId={threadId} statuses={statuses} repoPaths={repoPaths} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} />}
+        {activeTab === 'files' && <FilesTab threadId={threadId} workspace={workspace} statuses={statuses} repoPaths={repoPaths} refreshKey={refreshKey} onView={setViewing} onRunScript={onRunScript} onOpenTerminal={onOpenTerminal} onMention={onAskAgent} onChanged={() => void refresh()} />}
       </div>
       {viewing && <Viewer threadId={threadId} viewing={viewing} onClose={() => setViewing(null)} onSaved={() => void refresh()} />}
       {resizer}

@@ -44,6 +44,12 @@ function preview(file: string, options: { icon: string; background: string }): v
 /** `file` is already resolved inside the project. */
 export async function openProjectFile(file: string, mode: FileOpenMode, options: { icon: string; background: string }): Promise<void> {
   const info = await stat(file).catch(() => null)
+  // A folder is shown by opening it; a file, by selecting it in its folder.
+  if (mode === 'folder' && info?.isDirectory()) {
+    const problem = await shell.openPath(file)
+    if (problem) throw new Error(problem)
+    return
+  }
   if (!info?.isFile()) throw new Error('O arquivo não existe mais.')
   if (mode === 'folder') {
     shell.showItemInFolder(file)
