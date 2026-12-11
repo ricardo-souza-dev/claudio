@@ -490,6 +490,8 @@ export type GitAction =
   | { type: 'pull' }
   | { type: 'push' }
   | { type: 'sync' }
+  /** Both sides have new commits: joins them by rebase or merge, then sends. A conflict undoes it. */
+  | { type: 'integrate'; strategy: 'rebase' | 'merge' }
   /**
    * Sets aside the local changes the incoming commits touch, fast-forwards, and puts them back.
    * `replace` names new files that differ from the incoming ones: the person's copy goes to the stash.

@@ -48,7 +48,7 @@ const PROJECT_CHECK_TIMEOUT_MS = 5 * 60_000
  */
 const MCP_SETTLE_MS = 15_000
 /** Panel actions that set local changes aside or put them back. */
-const SETS_ASIDE = new Set<GitAction['type'] | undefined>(['stash-and-sync', 'take', 'finish-reapply', 'cancel-reapply'])
+const SETS_ASIDE = new Set<GitAction['type'] | undefined>(['stash-and-sync', 'integrate', 'take', 'finish-reapply', 'cancel-reapply'])
 const ICON = join(__dirname, '../../resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png')
 
 const vault: Vault = {

@@ -67,7 +67,7 @@ function fileNames(paths: string[]): string {
 
 function divergedError(upstream: string, ahead: number, behind: number): Error {
   const incoming = behind === 1 ? '1 commit novo' : `${behind} commits novos`
-  return new Error(`Esta branch e ${upstream} divergiram: há ${incoming} no remoto e ${commitCount(ahead)} aqui. Escolha entre merge e rebase no terminal e sincronize de novo.`)
+  return new Error(`Esta branch e ${upstream} divergiram: há ${incoming} no remoto e ${commitCount(ahead)} aqui. Junte os dois históricos: reaplicar seus commits por cima dos do remoto (rebase) ou mesclar (merge).`)
 }
 
 export interface RunOptions {
@@ -533,6 +533,10 @@ export class GitService {
       case 'sync':
         await this.sync()
         return
+      case 'integrate':
+        if (action.strategy !== 'rebase' && action.strategy !== 'merge') throw new Error('Pedido inválido.')
+        await this.integrate(action.strategy)
+        return
       case 'stash-and-sync':
         if (!Array.isArray(action.replace) || action.replace.some((file) => typeof file !== 'string')) throw new Error('Pedido inválido.')
         await this.stashAndSync(action.replace)
@@ -567,6 +571,36 @@ export class GitService {
     if (behind > 0 && files.length > 0 && (await this.overlap(files).catch(() => [])).length > 0) return
     if (behind > 0) await this.git(['pull', '--ff-only'], { timeout: NETWORK_TIMEOUT_MS })
     if (ahead > 0) await this.git(['push'], { timeout: NETWORK_TIMEOUT_MS })
+  }
+
+  /**
+   * Joins a diverged branch with its remote, then sends it. Rebase puts the local commits on top
+   * of the remote's; merge adds a commit that ties both. Never forced. A conflict aborts the
+   * operation, so the repository is left exactly as it was, and says which files collided.
+   */
+  private async integrate(strategy: 'rebase' | 'merge'): Promise<void> {
+    if (await this.operationInProgress()) throw new Error('Há um merge, rebase ou cherry-pick em andamento nesta pasta. Conclua ou cancele antes.')
+    if (!parseStatus(await this.porcelain()).upstream) throw new Error('Esta branch não acompanha uma branch remota.')
+    await this.git(['fetch', '--prune'], { timeout: NETWORK_TIMEOUT_MS })
+    const { upstream, ahead, behind, files } = parseStatus(await this.porcelain(['--untracked-files=all']))
+    if (!upstream) throw new Error('Esta branch não acompanha uma branch remota.')
+    if (files.some((file) => !file.untracked)) {
+      throw new Error('Há alterações em arquivos já versionados. Faça o commit ou desfaça essas alterações antes de juntar os históricos.')
+    }
+    if (behind > 0 && ahead === 0) await this.git(['pull', '--ff-only'], { timeout: NETWORK_TIMEOUT_MS })
+    else if (behind > 0) {
+      try {
+        await this.git(strategy === 'rebase' ? ['rebase', upstream] : ['merge', '--no-edit', upstream], { timeout: NETWORK_TIMEOUT_MS })
+      } catch (error) {
+        if (!(await this.operationInProgress().catch(() => false))) throw error
+        const conflicted = await this.unmerged()
+        await this.git([strategy, '--abort']).catch(() => undefined)
+        const where = conflicted.length > 0 ? `em ${fileNames(conflicted)}` : 'nos mesmos arquivos'
+        throw new Error(`Os dois lados mudaram as mesmas linhas ${where}, e o Git não sabe qual versão manter. Nada foi alterado aqui. Resolva pelo terminal ou peça ao agente para fazer o ${strategy} e resolver.`)
+      }
+    }
+    const after = parseStatus(await this.porcelain())
+    if (after.ahead > 0) await this.git(['push'], { timeout: NETWORK_TIMEOUT_MS })
   }
 
   /**
@@ -731,7 +765,17 @@ export class GitService {
   private async push(): Promise<void> {
     const { upstream } = parseStatus(await this.porcelain())
     if (upstream) {
-      await this.git(['push'], { timeout: NETWORK_TIMEOUT_MS })
+      try {
+        await this.git(['push'], { timeout: NETWORK_TIMEOUT_MS })
+      } catch (error) {
+        // Rejected: the remote moved. Look at it now, so the panel can offer to join the two histories.
+        if (/\[rejected\]|non-fast-forward|fetch first/.test((error as Error).message)) {
+          await this.git(['fetch', '--prune'], { timeout: NETWORK_TIMEOUT_MS }).catch(() => undefined)
+          const after = parseStatus(await this.porcelain())
+          if (after.upstream && after.ahead > 0 && after.behind > 0) throw divergedError(after.upstream, after.ahead, after.behind)
+        }
+        throw error
+      }
       return
     }
     const remote = await this.remoteName()

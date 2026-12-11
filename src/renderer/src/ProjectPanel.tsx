@@ -746,6 +746,7 @@ function useNoticeOpen(status: GitStatus | undefined): [boolean, (open: boolean)
 
 const BUSY_LABELS: Partial<Record<GitAction['type'], string>> = {
   sync: 'Sincronizando…',
+  integrate: 'Juntando os históricos e enviando…',
   'stash-and-sync': 'Guardando, trazendo e reaplicando…',
   take: 'Escolhendo a versão…',
   'finish-reapply': 'Concluindo…',
@@ -758,6 +759,16 @@ function conflictRequest(files: string[]): string {
   return [
     `Resolva ${which}`,
     'Em cada bloco, o trecho entre `<<<<<<< Updated upstream` e `=======` é a versão que veio do remoto, e o trecho entre `=======` e `>>>>>>> Stashed changes` é a minha. Junte as duas mudanças quando fizer sentido, remova todos os marcadores e não rode comandos do Git: eu concluo pelo painel.'
+  ].join('\n\n')
+}
+
+/** What "Resolver com o agente" leaves in the box for a diverged branch. The person reads it, and sends it or not. */
+function divergedRequest(repo: string, upstream: string, behind: number, ahead: number): string {
+  const where = repo ? `no repositório \`${repo}\`` : 'neste repositório'
+  return [
+    `A branch atual ${where} divergiu de \`${upstream}\`: o remoto tem ${commitCount(behind)} que não tenho e eu tenho ${commitCount(ahead)} que o remoto não tem.`,
+    `Junte os dois históricos com \`git fetch\` e \`git rebase ${upstream}\`. Se houver conflitos, resolva-os mantendo as mudanças dos dois lados, e rode os testes ou o build do projeto se existirem. Se não conseguir resolver com segurança, rode \`git rebase --abort\` e me explique.`,
+    'Não use `--force` e não faça push: me mostre o resultado e eu envio pelo painel.'
   ].join('\n\n')
 }
 
@@ -911,6 +922,46 @@ function ReapplyCard({ status, repo, busy, locked, onRun, onView, onAskAgent }: 
   )
 }
 
+/** Both sides have new commits: one click joins them and sends, and a conflict leaves everything as it was. */
+function DivergedCard({ status, repo, busy, locked, onRun, onAskAgent }: SyncProps) {
+  const dirty = status.files.some((file) => !file.untracked)
+  const disabled = busy || locked || dirty
+  const upstream = status.upstream ?? 'o remoto'
+  return (
+    <section className="diverge-card" aria-label={`Histórico divergente de ${upstream}`}>
+      <header className="diverge-head">
+        <ArrowDownUp size={13} aria-hidden />
+        <strong>Divergiu de {upstream}</strong>
+        <span className="diverge-counts" title={`${commitCount(status.behind)} no remoto, ${commitCount(status.ahead)} aqui`}>
+          <span><ArrowDown size={10} aria-hidden />{status.behind}</span>
+          <span><ArrowUp size={10} aria-hidden />{status.ahead}</span>
+        </span>
+      </header>
+      <div className="diverge-actions">
+        <button className="button primary" disabled={disabled} title="Coloca seus commits por cima dos do remoto e envia, sem commit de merge" onClick={() => void onRun({ type: 'integrate', strategy: 'rebase' })}>
+          {busy ? <Loader2 size={12} className="spin" aria-hidden /> : null}
+          Reaplicar e enviar
+        </button>
+        <button className="button" disabled={disabled} title="Cria um commit de merge que une os dois lados e envia" onClick={() => void onRun({ type: 'integrate', strategy: 'merge' })}>
+          Mesclar e enviar
+        </button>
+      </div>
+      {onAskAgent && (
+        <button
+          className="button diverge-agent"
+          disabled={busy || locked}
+          title="Deixa o pedido na caixa de mensagem para você revisar e enviar"
+          onClick={() => onAskAgent(divergedRequest(repo, upstream, status.behind, status.ahead))}
+        >
+          <Sparkles size={12} aria-hidden />
+          Resolver com o agente
+        </button>
+      )}
+      {(locked || dirty) && <p className="diverge-help">{locked ? 'Espere o agente terminar.' : 'Faça o commit ou desfaça as alterações antes.'}</p>}
+    </section>
+  )
+}
+
 /** Between a repository's sync button and its files: the warning, a reapply in progress, and what was kept. */
 function SyncArea(props: SyncProps & { open: boolean; onOpenChange(open: boolean): void }) {
   const { status, onRun } = props
@@ -931,7 +982,13 @@ function SyncArea(props: SyncProps & { open: boolean; onOpenChange(open: boolean
           </button>
         </p>
       )}
-      {status.reapply ? <ReapplyCard {...props} /> : (status.overlap?.length ?? 0) > 0 ? <SyncNotice {...props} onKeep={(replace) => void keep(replace)} /> : null}
+      {status.reapply ? (
+        <ReapplyCard {...props} />
+      ) : status.upstream && status.ahead > 0 && status.behind > 0 ? (
+        <DivergedCard {...props} />
+      ) : (status.overlap?.length ?? 0) > 0 ? (
+        <SyncNotice {...props} onKeep={(replace) => void keep(replace)} />
+      ) : null}
     </>
   )
 }
@@ -1171,7 +1228,7 @@ function GitTab({
       )}
 
       {busy && <p className="panel-empty">{BUSY_LABELS[busy] ?? `Executando ${busy}…`}</p>}
-      {problem && <ProblemNote message={problem} />}
+      {problem && !(withSync && status.upstream && status.ahead > 0 && status.behind > 0 && /divergiram/.test(problem)) && <ProblemNote message={problem} />}
       {withSync && (
         <SyncArea
           status={status}
@@ -1224,12 +1281,12 @@ function GitTab({
         <button
           className={`button primary commit-button${!pushPending && staged.length === 0 ? ' idle' : ''}`}
           title={!pushPending && staged.length === 0 ? (changed.length > 0 ? 'Prepare as alterações para o commit' : 'Nada para o commit') : undefined}
-          aria-label={pushPending ? 'Push' : 'Fazer commit'}
+          aria-label={pushPending ? 'Fazer Push' : 'Fazer Commit'}
           disabled={busy !== null || (!pushPending && (staged.length === 0 || !message.trim()))}
           onClick={() => pushPending ? void act({ type: 'push' }) : void act({ type: 'commit', message }, () => setMessage(''))}
         >
           {busy === 'commit' || busy === 'push' ? <Loader2 size={14} className="spin" aria-hidden /> : pushPending ? <ArrowUp size={14} aria-hidden /> : <Check size={14} aria-hidden />}
-          <span>{busy === 'commit' ? 'Criando commit…' : busy === 'push' ? 'Enviando…' : pushPending ? 'Push' : 'Fazer commit'}</span>
+          <span>{busy === 'commit' ? 'Criando commit…' : busy === 'push' ? 'Enviando…' : pushPending ? 'Fazer Push' : 'Fazer Commit'}</span>
           <kbd aria-hidden>Ctrl ↵</kbd>
         </button>
       </div>
@@ -1774,21 +1831,28 @@ function RepoBlock({
           : status && canSync(status) && (open || !inSync || pending !== null) && <SyncButton status={status} busy={pending !== null} onSync={() => void sync()} />}
         {open && <span ref={setMenuSlot} className="repo-head-menu" />}
       </div>
-      {problem && <ProblemNote message={problem} />}
-      {status && (
-        <SyncArea
-          status={status}
-          repo={repo.path}
-          busy={pending !== null}
-          locked={agentRunning}
-          open={noticeOpen}
-          onOpenChange={setNoticeOpen}
-          onRun={run}
-          onView={onView}
-          onAskAgent={onAskAgent}
-        />
-      )}
-      {open && <div className="repo-body">{body}</div>}
+      {/* Open, the notes sit inside the indented body, on the same line as the commit box below them. */}
+      {(() => {
+        const notes = (
+          <>
+            {problem && !(status?.upstream && status.ahead > 0 && status.behind > 0 && /divergiram/.test(problem)) && <ProblemNote message={problem} />}
+            {status && (
+              <SyncArea
+                status={status}
+                repo={repo.path}
+                busy={pending !== null}
+                locked={agentRunning}
+                open={noticeOpen}
+                onOpenChange={setNoticeOpen}
+                onRun={run}
+                onView={onView}
+                onAskAgent={onAskAgent}
+              />
+            )}
+          </>
+        )
+        return open ? <div className="repo-body">{notes}{body}</div> : notes
+      })()}
     </section>
   )
 }
