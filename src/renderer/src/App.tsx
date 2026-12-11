@@ -157,6 +157,25 @@ export function App() {
   useEffect(() => api.on((event) => {
     if (event.type === 'preview-show' && event.workspace === activeWorkspace.current) setDock('preview')
   }), [])
+  // The preview panel comes back as it was left. Asked once, for the project the app opens on; until
+  // the answer arrives, nothing is written, so the closed panel of a fresh start never overwrites it.
+  const dockRestored = useRef(false)
+  const dockReady = useRef(false)
+  const firstProjectThread = thread?.workspace ? thread.id : null
+  useEffect(() => {
+    if (dockRestored.current || !firstProjectThread) return
+    dockRestored.current = true
+    api.preview.remembered(firstProjectThread)
+      .then((saved) => {
+        dockReady.current = true
+        if (saved.open) setDock((current) => current ?? 'preview')
+      })
+      .catch(() => { dockReady.current = true })
+  }, [firstProjectThread])
+  useEffect(() => {
+    const id = activeThreadId.current
+    if (dockReady.current && id && activeWorkspace.current) void api.preview.setOpen(id, previewOpen).catch(() => undefined)
+  }, [previewOpen])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Set only by what opens a particular tab; the rest open on the default one.

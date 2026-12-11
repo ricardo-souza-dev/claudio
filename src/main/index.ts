@@ -27,6 +27,7 @@ import { UpdateService } from './updates'
 import { TerminalService } from './terminals'
 import { ProcessService } from './processes'
 import { PreviewService } from './app-preview'
+import { PreviewMemoryStore } from './preview-memory'
 import { appTools } from './tools/app-tools'
 import { githubTools } from './tools/github-tools'
 import { GitHubService } from './github'
@@ -196,14 +197,32 @@ async function start(): Promise<void> {
     for (const terminal of terminals.list()) terminals.close(terminal.id)
   })
 
-  const processes = new ProcessService(emit)
-  const previews = new PreviewService(() => window, emit)
+  // What the preview had, kept for the next time the app opens. Servers are only remembered, never
+  // restarted: nothing runs in the background that the person did not start again.
+  const previewMemory = new PreviewMemoryStore(dataDir)
+  let quitting = false
+  const remembering = (event: UniEvent): void => {
+    emit(event)
+    // Closing the window and quitting end the page and stop the servers: that is not the person's doing.
+    if (quitting || !window) return
+    if (event.type === 'preview-state') {
+      const url = event.state.url && /^https?:\/\//i.test(event.state.url) ? event.state.url : null
+      previewMemory.update(event.workspace, { width: event.state.width, ...(url ? { url } : {}) })
+    } else if (event.type === 'process-changed' && event.process.origin === 'user') {
+      previewMemory.track(event.process.workspace, event.process.command, event.process.status === 'running')
+    }
+  }
+  const processes = new ProcessService(remembering)
+  const previews = new PreviewService(() => window, remembering)
+  for (const [workspace, saved] of previewMemory.entries()) if (saved.width !== null) previews.setWidth(workspace, saved.width)
   windowClosed.push(() => previews.dispose())
   // On Windows a helper ends each process tree while the app goes on closing, and a server left
   // behind keeps the project folder busy and holds on to the app's own output. So quitting waits for
   // the stop (bounded by its timeout), with the window already gone, and then quits for real.
   let processesStopped = false
   app.on('before-quit', (event) => {
+    quitting = true
+    previewMemory.flush()
     if (processesStopped) return
     processesStopped = true
     const busy = processes.list().some((info) => info.status === 'running')
@@ -604,7 +623,19 @@ async function start(): Promise<void> {
   handle('processes.restart', (id: string) => processes.restart(id))
   handle('processes.remove', (id: string) => processes.remove(id))
   handle('processes.read', (id: string) => processes.read(id))
-  handle('processes.suggestions', async (threadId: string) => suggestProcesses(await workspaceOf(threadId)))
+  // The servers left running last time come first, one click from running again.
+  handle('processes.suggestions', async (threadId: string) => {
+    const workspace = await workspaceOf(threadId)
+    const before = previewMemory.get(workspace).commands.reverse()
+    return [...new Set([...before, ...(await suggestProcesses(workspace))])]
+  })
+  handle('preview.remembered', async (threadId: string) => {
+    const { open, url, commands } = previewMemory.get(await workspaceOf(threadId))
+    return { open, url, commands }
+  })
+  handle('preview.setOpen', async (threadId: string, open: unknown) => {
+    previewMemory.update(await workspaceOf(threadId), { open: open === true })
+  })
   handle('preview.state', async (threadId: string) => previews.state(await workspaceOf(threadId)))
   handle('preview.open', async (threadId: string, typed: string) => {
     const url = typeof typed === 'string' ? previewAddress(typed) : null

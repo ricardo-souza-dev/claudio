@@ -53,7 +53,8 @@ const api: UniApi = {
   },
   preview: {
     state: call('preview.state'), open: call('preview.open'), reload: call('preview.reload'), back: call('preview.back'), forward: call('preview.forward'),
-    setWidth: call('preview.setWidth'), place: call('preview.place'), logs: call('preview.logs'), clearLogs: call('preview.clearLogs'), openExternal: call('preview.openExternal')
+    setWidth: call('preview.setWidth'), place: call('preview.place'), logs: call('preview.logs'), clearLogs: call('preview.clearLogs'), openExternal: call('preview.openExternal'),
+    remembered: call('preview.remembered'), setOpen: call('preview.setOpen')
   },
   attachments: { preview: call('attachments.preview') },
   project: {

@@ -780,6 +780,10 @@ export interface UniApi {
     clearLogs(threadId: string): Promise<void>
     /** Opens the page on screen in the system browser. */
     openExternal(threadId: string): Promise<void>
+    /** What the project's preview had when the app was last closed. Servers are offered again, never started. */
+    remembered(threadId: string): Promise<{ open: boolean; url: string | null; commands: string[] }>
+    /** Tells the app whether the panel is showing, to restore it next time. */
+    setOpen(threadId: string, open: boolean): Promise<void>
   }
   attachments: {
     /** A data URL for showing a stored image. */

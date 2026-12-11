@@ -78,6 +78,8 @@ export function PreviewPanel({ threadId, workspace, open, projectOpen, onToggleP
   const consoleList = useRef<HTMLOListElement>(null)
   const workspaceRef = useRef(workspace)
   workspaceRef.current = workspace
+  // What this project's preview had when the app was last closed, read with the rest of its state.
+  const remembered = useRef<{ url: string | null; commands: string[] } | null>(null)
   // Like a browser's console: what the page on screen reported. The agent can still read earlier pages'.
   const pageLogs = state.openedAt === null ? logs : logs.filter((entry) => entry.at >= state.openedAt!)
   const errors = pageLogs.filter((entry) => entry.level === 'error').length
@@ -99,9 +101,10 @@ export function PreviewPanel({ threadId, workspace, open, projectOpen, onToggleP
       if (event.type === 'preview-state' && event.workspace === workspaceRef.current) setState(event.state)
       if (event.type === 'preview-log' && event.workspace === workspaceRef.current) setLogs((all) => [...all, event.entry].slice(-MAX_LOGS))
     })
-    void Promise.all([api.processes.list(threadId), api.preview.state(threadId), api.preview.logs(threadId), api.processes.suggestions(threadId)])
-      .then(([list, current, entries, offered]) => {
+    void Promise.all([api.processes.list(threadId), api.preview.state(threadId), api.preview.logs(threadId), api.processes.suggestions(threadId), api.preview.remembered(threadId)])
+      .then(([list, current, entries, offered, saved]) => {
         if (!alive) return
+        remembered.current = saved
         setProcesses(list)
         setState(current)
         setLogs(entries.slice(-MAX_LOGS))
@@ -148,6 +151,17 @@ export function PreviewPanel({ threadId, workspace, open, projectOpen, onToggleP
     setOutputOf((current) => (current === ready.id ? null : current))
     void navigate(ready.url)
   }, [processes, open, loaded, state.url, opening]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // After a restart the last page opens again, once per project and only while the panel is showing:
+  // a hidden panel loads nothing. A server the app started is not running then, so its page waits for
+  // the person to start it again, and the address it prints opens it (the effect above).
+  const restoredPages = useRef(new Set<string>())
+  useEffect(() => {
+    if (!open || !loaded || state.url || opening || restoredPages.current.has(workspace)) return
+    restoredPages.current.add(workspace)
+    const saved = remembered.current
+    if (saved?.url && saved.commands.length === 0 && !processes.some((entry) => entry.status === 'running')) void navigate(saved.url)
+  }, [open, loaded, state.url, opening, workspace]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The page is a native layer: it follows the viewport, and hides under dialogs, which it would cover.
   const hasPage = state.url !== null
